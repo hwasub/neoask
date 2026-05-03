@@ -3,6 +3,7 @@ import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
 import { execa } from "execa";
+import { z, type ZodType } from "zod";
 import { getNeoaskPaths, type NeoaskPaths } from "../core/paths.js";
 import { SafetyError } from "../utils/errors.js";
 import { detectArch, detectOS, type RuntimeArch, type RuntimeOS } from "../utils/platform.js";
@@ -31,15 +32,22 @@ export interface TirithInstallResult {
   sourceUrl: string;
 }
 
-interface GitHubReleaseAsset {
-  name: string;
-  browser_download_url: string;
-}
+const GitHubReleaseAssetSchema = z
+  .object({
+    name: z.string().min(1),
+    browser_download_url: z.string().url()
+  })
+  .passthrough();
 
-interface GitHubRelease {
-  tag_name: string;
-  assets: GitHubReleaseAsset[];
-}
+const GitHubReleaseSchema = z
+  .object({
+    tag_name: z.string().min(1),
+    assets: z.array(GitHubReleaseAssetSchema)
+  })
+  .passthrough();
+
+type GitHubReleaseAsset = z.infer<typeof GitHubReleaseAssetSchema>;
+type GitHubRelease = z.infer<typeof GitHubReleaseSchema>;
 
 export async function findTirithExecutable(tirithPath = "auto", env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
   if (tirithPath !== "auto") return (await isExecutable(tirithPath)) ? tirithPath : null;
@@ -70,7 +78,7 @@ async function installOrUpdateTirithBinary(mode: "install" | "update", options: 
   assertHttps(TIRITH_LATEST_RELEASE_API_URL);
 
   const fetchFn = options.fetchFn ?? fetch;
-  const release = await fetchJson<GitHubRelease>(fetchFn, TIRITH_LATEST_RELEASE_API_URL);
+  const release = await fetchJson(fetchFn, TIRITH_LATEST_RELEASE_API_URL, GitHubReleaseSchema);
   const platform = options.platform ?? detectOS();
   const arch = options.arch ?? detectArch();
   const assetName = assetNameForPlatform(platform, arch);
@@ -131,10 +139,17 @@ function findAsset(release: GitHubRelease, name: string): GitHubReleaseAsset {
   return asset;
 }
 
-async function fetchJson<T>(fetchFn: FetchLike, url: string): Promise<T> {
+async function fetchJson<T>(fetchFn: FetchLike, url: string, schema: ZodType<T>): Promise<T> {
   const response = await fetchFn(url, { headers: { Accept: "application/vnd.github+json" } });
   if (!response.ok) throw new SafetyError(`Unable to fetch tirith release metadata: HTTP ${response.status}`);
-  return (await response.json()) as T;
+  const payload = await response.json();
+  const result = schema.safeParse(payload);
+  if (!result.success) {
+    throw new SafetyError(
+      `tirith release metadata did not match expected schema.\n\nSource: ${url}\nReason: ${result.error.message}`
+    );
+  }
+  return result.data;
 }
 
 async function fetchText(fetchFn: FetchLike, url: string): Promise<string> {

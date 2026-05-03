@@ -72,7 +72,7 @@ export async function readHistoryEntries(filePath: string): Promise<HistoryEntry
   return text
     .split("\n")
     .filter((line) => line.trim().length > 0)
-    .map((line) => HistoryEntrySchema.parse(parseJsonLine<unknown>(line)));
+    .map((line) => parseJsonLine(HistoryEntrySchema, line));
 }
 
 export function createHistoryId(now = new Date()): string {
