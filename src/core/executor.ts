@@ -122,13 +122,20 @@ function pipeAndCapture(
   maxBytes: number
 ): void {
   if (stream === null || stream === undefined) return;
+  let capturedBytes = 0;
+  const pausable = stream as NodeJS.ReadableStream & { pause?: () => void; resume?: () => void };
   stream.on("data", (chunk: Buffer | string) => {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    destination.write(buffer);
-    const currentBytes = chunks.reduce((sum, existing) => sum + existing.byteLength, 0);
-    if (currentBytes >= maxBytes) return;
-    const remaining = maxBytes - currentBytes;
-    chunks.push(buffer.subarray(0, remaining));
+    const ok = destination.write(buffer);
+    if (!ok && typeof pausable.pause === "function" && typeof pausable.resume === "function") {
+      pausable.pause();
+      destination.once("drain", () => pausable.resume?.());
+    }
+    if (capturedBytes >= maxBytes) return;
+    const remaining = maxBytes - capturedBytes;
+    const slice = buffer.byteLength <= remaining ? buffer : buffer.subarray(0, remaining);
+    chunks.push(slice);
+    capturedBytes += slice.byteLength;
   });
   stream.on("error", () => undefined);
 }

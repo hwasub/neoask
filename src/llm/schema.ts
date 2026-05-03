@@ -39,7 +39,7 @@ export const CommandProposalSchema = z
           command: z.string().min(1)
         })
         .strict()
-    ).max(3),
+    ).max(3).default([]),
     requiresClarification: z.boolean(),
     clarificationQuestion: z.string().nullable(),
     clarificationOptions: z.array(ClarificationOptionSchema).max(4).default([])

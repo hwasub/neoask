@@ -41,7 +41,7 @@ import {
 } from "../ui/prompts.js";
 import { shouldUseRichUI } from "../ui/runtime.js";
 import { withStatus } from "../ui/status.js";
-import { formatUserFacingError } from "../utils/errors.js";
+import { formatUserFacingError, UserCancelledError } from "../utils/errors.js";
 import { detectArch, detectOS, detectShell } from "../utils/platform.js";
 import { redactText, truncateUtf8 } from "../utils/redact.js";
 import {
@@ -526,6 +526,11 @@ export async function runAskCommand(request: string, options: AskCliOptions = {}
   try {
     await runAskFlow(request, options);
   } catch (error) {
+    if (error instanceof UserCancelledError) {
+      process.stderr.write("Cancelled\n");
+      process.exitCode = 0;
+      return;
+    }
     process.stderr.write(`${redactText(formatUserFacingError(error))}\n`);
     process.exitCode = 1;
   }
