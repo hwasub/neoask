@@ -7,7 +7,9 @@ const ANSI = {
   red: "\u001b[31m",
   yellow: "\u001b[33m",
   green: "\u001b[32m",
-  cyan: "\u001b[36m"
+  cyan: "\u001b[36m",
+  black: "\u001b[30m",
+  bgCyan: "\u001b[46m"
 } as const;
 
 export function shouldColor(mode: ColorMode = "auto", stream: NodeJS.WriteStream = process.stdout): boolean {
@@ -34,7 +36,7 @@ export function label(text: string, enabled = shouldColor()): string {
 }
 
 export function commandLine(command: string, enabled = shouldColor()): string {
-  return `${muted("$", enabled)} ${command}`;
+  return `${muted("$", enabled)} ${highlightPlaceholders(command, enabled)}`;
 }
 
 export function sectionTitle(text: string, enabled = shouldColor()): string {
@@ -57,4 +59,9 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function highlightPlaceholders(command: string, enabled: boolean): string {
+  if (!enabled) return command;
+  return command.replace(/<([A-Z][A-Z0-9_]*)>/g, (token) => `${ANSI.black}${ANSI.bgCyan}${token}${ANSI.reset}`);
 }

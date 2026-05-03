@@ -34,6 +34,8 @@ describe("prompt builder", () => {
   test("system instruction branches by responseMode", () => {
     expect(buildSystemInstruction("command")).toContain("Return one CommandProposal");
     expect(buildSystemInstruction("command")).toContain("CommandProposal has no preflight field");
+    expect(buildSystemInstruction("command")).toContain("placeholder token like <REPO_URL>");
+    expect(buildSystemInstruction("command")).toContain("clarificationOptions");
     expect(buildSystemInstruction("command")).toContain("set `alternatives` to [] by default");
     expect(buildSystemInstruction("command")).not.toContain("Return one AnswerResponse");
     expect(buildSystemInstruction("answer")).toContain("Return one AnswerResponse");

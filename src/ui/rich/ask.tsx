@@ -2,20 +2,25 @@ import type { Writable } from "node:stream";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Box, Text, render, useInput } from "ink";
 import type { UIConfig } from "../../core/config.js";
-import type { CommandProposal } from "../../llm/schema.js";
+import type { ClarificationOption, CommandPlaceholder, CommandProposal } from "../../llm/schema.js";
 import type { StdinContext } from "../../llm/types.js";
 import type { SafetyCheckResult, SafetyFinding, SafetyVerdict } from "../../safety/types.js";
 import type { FollowUpNote } from "../followUp.js";
 import { formatBytes } from "../formatting.js";
 import {
   getDecisionChoices,
+  getPlaceholderDecisionChoices,
+  promptForClarification,
   promptForDecision,
   promptForEditedCommand,
   promptForFollowUp,
+  promptForPlaceholderDecision,
+  promptForPlaceholderValues,
   type Decision,
   type DecisionChoice
 } from "../prompts.js";
 import { UserCancelledError } from "../../utils/errors.js";
+import { placeholdersForCommand } from "../../utils/shell.js";
 
 type OutputStream = Writable & { isTTY?: boolean; columns?: number };
 type InputStream = NodeJS.ReadStream & { isTTY?: boolean };
@@ -30,7 +35,7 @@ export interface RichPromptOptions {
 
 export interface RichProposalState {
   proposal: CommandProposal;
-  safety: SafetyCheckResult;
+  safety?: SafetyCheckResult | undefined;
   followUpNotes?: FollowUpNote[];
 }
 
@@ -101,6 +106,48 @@ export async function promptForRichDecision(
   }
 }
 
+export async function promptForRichPlaceholderDecision(
+  proposal: CommandProposal,
+  options: RichPromptOptions,
+  followUpNotes: FollowUpNote[] = []
+): Promise<Decision> {
+  try {
+    const choices = getPlaceholderDecisionChoices(proposal);
+    const cancelChoice = choices.find((choice) => choice.value === "cancel") ?? choices[0];
+    const choice = await promptForRichChoice<DecisionChoice>({
+      title: "Fill required values?",
+      choices,
+      renderChoice: (item) => item.name,
+      header: (
+        <ProposalScreen
+          request={options.request}
+          proposal={proposal}
+          safety={undefined}
+          stdin={options.stdin}
+          width={streamColumns(options.output)}
+          followUpNotes={followUpNotes}
+        />
+      ),
+      output: options.output,
+      input: options.input,
+      cancelValue: cancelChoice,
+      hotkeyFor: (item) => decisionHotkey(item.value)
+    });
+
+    if (choice.value === "run_alternative") {
+      return {
+        type: choice.value,
+        index: await promptForSuggestedCommand("Alternative command", proposal.alternatives, options)
+      };
+    }
+
+    return { type: choice.value };
+  } catch (error) {
+    if (error instanceof UserCancelledError) return { type: "cancel" };
+    return promptForPlaceholderDecision(proposal);
+  }
+}
+
 export async function promptForRichEditedCommand(command: string, options: RichPromptOptions): Promise<string> {
   try {
     return await promptForRichInput({
@@ -113,6 +160,62 @@ export async function promptForRichEditedCommand(command: string, options: RichP
   } catch (error) {
     if (error instanceof UserCancelledError) throw error;
     return promptForEditedCommand(command);
+  }
+}
+
+export async function promptForRichClarification(
+  question: string,
+  clarificationOptions: ClarificationOption[],
+  options: RichPromptOptions,
+  screen?: RichProposalState
+): Promise<string> {
+  try {
+    if (clarificationOptions.length > 0) {
+      const other = { label: "Other", value: "__neoask_other__", description: null, index: clarificationOptions.length };
+      const selected = await promptForRichChoice({
+        title: question,
+        choices: [...clarificationOptions.map((option, index) => ({ ...option, index })), other],
+        renderChoice: (item) => `${item.index + 1}. ${item.label}${item.description === null ? "" : ` - ${item.description}`}`,
+        header:
+          screen === undefined ? undefined : (
+            <ProposalScreen
+              request={options.request}
+              proposal={screen.proposal}
+              safety={screen.safety}
+              stdin={options.stdin}
+              width={streamColumns(options.output)}
+              followUpNotes={screen.followUpNotes ?? []}
+            />
+          ),
+        output: options.output,
+        input: options.input,
+        cancelValue: other,
+        hotkeyFor: (_item, index) => String(index + 1)
+      });
+      if (selected.value !== other.value) return selected.value;
+    }
+
+    return await promptForRichInput({
+      title: clarificationOptions.length > 0 ? "Other" : question,
+      initialValue: "",
+      submitLabel: "Continue",
+      output: options.output,
+      input: options.input,
+      header:
+        screen === undefined ? undefined : (
+          <ProposalScreen
+            request={options.request}
+            proposal={screen.proposal}
+            safety={screen.safety}
+            stdin={options.stdin}
+            width={streamColumns(options.output)}
+            followUpNotes={screen.followUpNotes ?? []}
+          />
+        )
+    });
+  } catch (error) {
+    if (error instanceof UserCancelledError) throw error;
+    return promptForClarification(question, clarificationOptions);
   }
 }
 
@@ -142,6 +245,42 @@ export async function promptForRichFollowUp(
   } catch (error) {
     if (error instanceof UserCancelledError) throw error;
     return promptForFollowUp();
+  }
+}
+
+export async function promptForRichPlaceholderValues(
+  placeholders: CommandPlaceholder[],
+  options: RichPromptOptions,
+  screen: RichProposalState
+): Promise<Record<string, string>> {
+  try {
+    const values: Record<string, string> = {};
+    let currentScreen = screen;
+    for (const placeholder of placeholders) {
+      values[placeholder.name] = await promptForRichInput({
+        title: placeholder.prompt,
+        description: placeholder.description ?? undefined,
+        initialValue: placeholder.defaultValue ?? "",
+        submitLabel: "Use value",
+        output: options.output,
+        input: options.input,
+        header: (
+          <ProposalScreen
+            request={options.request}
+            proposal={currentScreen.proposal}
+            safety={currentScreen.safety}
+            stdin={options.stdin}
+            width={streamColumns(options.output)}
+            followUpNotes={currentScreen.followUpNotes ?? []}
+          />
+        )
+      });
+      currentScreen = { ...currentScreen };
+    }
+    return values;
+  } catch (error) {
+    if (error instanceof UserCancelledError) throw error;
+    return promptForPlaceholderValues(placeholders);
   }
 }
 
@@ -199,6 +338,7 @@ function promptForRichChoice<T>(props: ChoicePromptProps<T>): Promise<T> {
 
 interface InputPromptProps {
   title: string;
+  description?: string | undefined;
   initialValue: string;
   submitLabel: string;
   output: OutputStream;
@@ -221,6 +361,7 @@ function promptForRichInput(props: InputPromptProps): Promise<string> {
     instance = render(
       <TextInputPrompt
         title={props.title}
+        description={props.description}
         initialValue={props.initialValue}
         submitLabel={props.submitLabel}
         header={props.header}
@@ -281,12 +422,13 @@ function LoadingScreen(props: {
 function ProposalScreen(props: {
   request: string;
   proposal: CommandProposal;
-  safety: SafetyCheckResult;
+  safety?: SafetyCheckResult | undefined;
   stdin?: StdinContext | undefined;
   width: number;
   followUpNotes?: FollowUpNote[] | undefined;
 }): ReactElement {
   const wide = props.width >= 96;
+  const placeholders = placeholdersForCommand(props.proposal);
   return (
     <Frame width={props.width}>
       <Header />
@@ -298,12 +440,13 @@ function ProposalScreen(props: {
             Proposed command
           </Text>
           <Box marginY={1} borderStyle="single" borderColor="gray" paddingX={1}>
-            <Text color="green">{props.proposal.command}</Text>
+            <CommandText command={props.proposal.command} />
           </Box>
           <Text color="white" bold>
             Explanation
           </Text>
           <Text>{props.proposal.explanation}</Text>
+          {placeholders.length > 0 ? <PlaceholderList placeholders={placeholders} /> : null}
           {props.followUpNotes !== undefined && props.followUpNotes.length > 0 ? <FollowUpNotes notes={props.followUpNotes} /> : null}
           {props.proposal.alternatives.length > 0 ? <SuggestionList title="Alternatives" items={props.proposal.alternatives} /> : null}
         </Box>
@@ -365,6 +508,7 @@ function ChoicePrompt<T>(props: {
 
 function TextInputPrompt(props: {
   title: string;
+  description?: string | undefined;
   initialValue: string;
   submitLabel: string;
   header?: ReactNode;
@@ -400,6 +544,7 @@ function TextInputPrompt(props: {
       <Text color="cyan" bold>
         {props.title}
       </Text>
+      {props.description !== undefined ? <Text color="gray">{props.description}</Text> : null}
       <Box marginTop={1} borderStyle="single" borderColor="gray" paddingX={1}>
         <Text color="green">{value}</Text>
         <Text color="cyan">_</Text>
@@ -410,6 +555,24 @@ function TextInputPrompt(props: {
       </Box>
     </Box>
   );
+}
+
+function CommandText(props: { command: string }): ReactElement {
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  for (const match of props.command.matchAll(/<([A-Z][A-Z0-9_]*)>/g)) {
+    if (match.index === undefined) continue;
+    if (match.index > lastIndex) parts.push(props.command.slice(lastIndex, match.index));
+    const token = match[0];
+    parts.push(
+      <Text key={`${match.index}:${token}`} color="black" backgroundColor="cyan">
+        {token}
+      </Text>
+    );
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < props.command.length) parts.push(props.command.slice(lastIndex));
+  return <Text color="green">{parts}</Text>;
 }
 
 function ActionList<T>(props: { choices: T[]; selected: number; renderChoice: (choice: T) => string; hotkeys: Array<string | undefined> }): ReactElement {
@@ -460,6 +623,24 @@ function SuggestionList(props: { title: string; items: Array<{ command: string; 
   );
 }
 
+function PlaceholderList(props: { placeholders: CommandPlaceholder[] }): ReactElement {
+  return (
+    <Box marginTop={1} flexDirection="column">
+      <Text color="cyan">Values required</Text>
+      {props.placeholders.map((placeholder) => (
+        <Box key={placeholder.name} flexDirection="column">
+          <Text>
+            <Text color="black" backgroundColor="cyan">
+              {`<${placeholder.name}>`}
+            </Text>{" "}
+            {placeholder.description ?? "Value required before safety check and execution."}
+          </Text>
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
 function FollowUpNotes(props: { notes: FollowUpNote[] }): ReactElement {
   return (
     <Box marginTop={1} flexDirection="column">
@@ -480,7 +661,21 @@ function FollowUpNotes(props: { notes: FollowUpNote[] }): ReactElement {
   );
 }
 
-function SafetyPanel(props: { safety: SafetyCheckResult }): ReactElement {
+function SafetyPanel(props: { safety?: SafetyCheckResult | undefined }): ReactElement {
+  if (props.safety === undefined) {
+    return (
+      <Box width={34} flexDirection="column" borderStyle="single" borderColor="gray" paddingX={1}>
+        <Text color="cyan" bold>
+          Safety
+        </Text>
+        <Text>
+          Result <Text color="cyan">pending</Text>
+        </Text>
+        <Text>Fill required values before the safety check.</Text>
+      </Box>
+    );
+  }
+
   return (
     <Box width={34} flexDirection="column" borderStyle="single" borderColor="gray" paddingX={1}>
       <Text color="cyan" bold>

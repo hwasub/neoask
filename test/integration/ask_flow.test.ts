@@ -36,21 +36,42 @@ describe("ask flow acceptance scenarios", () => {
     expect(history.at(-1)?.execution?.command).toBe("git branch --show-current");
   });
 
-  test("A-2 ambiguous request asks one clarification and does not execute", async () => {
-    let executed = false;
+  test("A-2 ambiguous request offers clarification choices and continues with the selected turn", async () => {
+    let captured: ConversationInput | undefined;
+    let promptOptions: Array<{ label: string; value: string }> = [];
     await runAskFlow("rebase this", {}, {
       config: config(),
-      llm: fakeLLM({ ...command("git branch --show-current"), requiresClarification: true, clarificationQuestion: "Which branch?" }),
+      llm: {
+        ...fakeLLM({
+          ...command("git branch --show-current"),
+          requiresClarification: true,
+          clarificationQuestion: "Which branch?",
+          clarificationOptions: [
+            { label: "origin/main", value: "Rebase onto origin/main", description: "Use the tracked main branch." },
+            { label: "Other branch", value: "Use a different branch", description: "Pick another branch name." }
+          ]
+        }),
+        async continueConversation(input) {
+          captured = input;
+          return { kind: "command", ...command("git fetch origin main && git rebase origin/main") };
+        }
+      },
       safety: sequenceSafety([allow()]),
       output: sink(),
       stdinStream: tty(),
+      promptClarification: async (_question, options) => {
+        promptOptions = options;
+        return options[0]?.value ?? "origin/main";
+      },
+      promptDecision: async () => ({ type: "run" }),
       execute: async () => {
-        executed = true;
-        return execResult("never");
+        return execResult("git fetch origin main && git rebase origin/main");
       },
       appendHistory: async () => undefined
     });
-    expect(executed).toBe(false);
+    expect(promptOptions.map((option) => option.label)).toEqual(["origin/main", "Other branch"]);
+    expect(captured?.userMessage).toBe("Rebase onto origin/main");
+    expect(captured?.turns.some((turn) => turn.role === "assistant" && turn.content.includes("Which branch?"))).toBe(true);
   });
 
   test("A-3 blocked command records blocked when Run is unavailable", async () => {
@@ -112,6 +133,49 @@ describe("ask flow acceptance scenarios", () => {
     expect(safety.calls).toEqual(["deploy --prod", "deploy --prod --dry-run"]);
     expect(history.map((entry) => entry.decision)).toEqual(["edited", "ran"]);
     expect(history.at(-1)?.proposal?.command).toBe("deploy --prod --dry-run");
+  });
+
+  test("placeholder command asks for values before safety check and execution", async () => {
+    const history: HistoryEntry[] = [];
+    const safety = sequenceSafety([allow()]);
+    const output = captureSink();
+    let prompted: string[] = [];
+    await runAskFlow("clone the repo", {}, {
+      config: config(),
+      llm: fakeLLM({
+        ...command("git clone <REPO_URL>"),
+        executionMode: "shell",
+        argv: null,
+        placeholders: [
+          {
+            name: "REPO_URL",
+            prompt: "Repository URL",
+            description: "The Git repository URL to clone.",
+            defaultValue: null
+          }
+        ]
+      }),
+      safety,
+      output,
+      stdinStream: tty(),
+      promptPlaceholderDecision: async () => ({ type: "run" }),
+      promptPlaceholderValues: async (placeholders) => {
+        prompted = placeholders.map((placeholder) => placeholder.name);
+        return { REPO_URL: "https://github.com/acme/repo.git" };
+      },
+      promptDecision: async () => ({ type: "run" }),
+      execute: async (proposal) => execResult(proposal.command),
+      appendHistory: async (entry) => {
+        history.push(entry);
+      }
+    });
+
+    expect(prompted).toEqual(["REPO_URL"]);
+    expect(safety.calls).toEqual(["git clone https://github.com/acme/repo.git"]);
+    expect(output.text()).toContain("Values required");
+    expect(output.text()).toContain("<REPO_URL>");
+    expect(output.text()).toContain("Executed command : git clone https://github.com/acme/repo.git");
+    expect(history.at(-1)?.proposal?.command).toBe("git clone https://github.com/acme/repo.git");
   });
 
   test("warned command can be cancelled without execution", async () => {
@@ -266,7 +330,8 @@ describe("ask flow acceptance scenarios", () => {
             citations: [],
             warnings: [],
             requiresClarification: false,
-            clarificationQuestion: null
+            clarificationQuestion: null,
+            clarificationOptions: []
           };
         }
       },
@@ -333,9 +398,11 @@ function command(commandText: string): CommandProposal {
     argv: { program: commandText.split(" ")[0] ?? commandText, args: commandText.split(" ").slice(1) },
     cwdRequired: false,
     explanation: "test",
+    placeholders: [],
     alternatives: [],
     requiresClarification: false,
-    clarificationQuestion: null
+    clarificationQuestion: null,
+    clarificationOptions: []
   };
 }
 
@@ -354,7 +421,8 @@ function fakeLLM(proposal: CommandProposal): LLMBackend {
         citations: [],
         warnings: [],
         requiresClarification: false,
-        clarificationQuestion: null
+        clarificationQuestion: null,
+        clarificationOptions: []
       };
     },
     async continueConversation() {

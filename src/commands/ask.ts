@@ -16,20 +16,42 @@ import {
 import { formatLLMDebugEvent } from "../llm/debug.js";
 import { buildSaferAlternativeConversationInput } from "../llm/prompt.js";
 import { createLLMBackend } from "../llm/registry.js";
-import { AnswerResponseSchema, CommandProposalSchema, type CommandProposal, type LLMResponse } from "../llm/schema.js";
+import {
+  AnswerResponseSchema,
+  CommandProposalSchema,
+  type ClarificationOption,
+  type CommandPlaceholder,
+  type CommandProposal,
+  type LLMResponse
+} from "../llm/schema.js";
 import type { LLMBackend, ResponseMode, StdinContext } from "../llm/types.js";
 import { createSafetyEngine } from "../safety/registry.js";
 import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
 import { renderAnswer } from "../ui/answer.js";
 import type { FollowUpNote } from "../ui/followUp.js";
 import { renderProposal } from "../ui/proposal.js";
-import { promptForDecision, promptForEditedCommand, promptForFollowUp, type Decision } from "../ui/prompts.js";
+import {
+  promptForClarification,
+  promptForDecision,
+  promptForEditedCommand,
+  promptForFollowUp,
+  promptForPlaceholderDecision,
+  promptForPlaceholderValues,
+  type Decision
+} from "../ui/prompts.js";
 import { shouldUseRichUI } from "../ui/runtime.js";
 import { withStatus } from "../ui/status.js";
 import { formatUserFacingError } from "../utils/errors.js";
 import { detectArch, detectOS, detectShell } from "../utils/platform.js";
 import { redactText, truncateUtf8 } from "../utils/redact.js";
-import { detectExecutionMode, parseSimpleArgv, proposalFromEditedCommand, proposalFromSuggestedCommand } from "../utils/shell.js";
+import {
+  detectExecutionMode,
+  parseSimpleArgv,
+  placeholdersForCommand,
+  proposalFromEditedCommand,
+  proposalFromPlaceholderValues,
+  proposalFromSuggestedCommand
+} from "../utils/shell.js";
 
 export interface AskCliOptions {
   command?: boolean;
@@ -53,7 +75,10 @@ export interface AskFlowDependencies {
   errorOutput?: Writable;
   stdinStream?: NodeJS.ReadableStream & { isTTY?: boolean };
   promptDecision?: (safety: SafetyCheckResult, proposal: CommandProposal) => Promise<Decision>;
+  promptPlaceholderDecision?: (proposal: CommandProposal) => Promise<Decision>;
   promptEdit?: (command: string) => Promise<string>;
+  promptClarification?: (question: string, options: ClarificationOption[]) => Promise<string>;
+  promptPlaceholderValues?: (placeholders: CommandPlaceholder[]) => Promise<Record<string, string>>;
   promptFollowUp?: () => Promise<string>;
   execute?: (proposal: CommandProposal) => Promise<ExecutionResult>;
   appendHistory?: (entry: HistoryEntry) => Promise<void>;
@@ -145,17 +170,161 @@ export async function runAskFlow(
       )
     );
 
-  if (proposal.requiresClarification) {
-    output.write(`${proposal.clarificationQuestion ?? "Clarification required."}\n`);
-    return;
-  }
-
   let session = recordProposal(addTurn(createSession(), { role: "user", content: request }), proposal);
   let activeSafety: SafetyCheckResult | undefined;
   let activeSafetyCommand: string | undefined;
   let followUpNotes: FollowUpNote[] = [];
 
   while (true) {
+    if (proposal.requiresClarification) {
+      const question = proposal.clarificationQuestion ?? "Clarification required.";
+      const sessionWithQuestion = addTurn(session, summarizeAssistantTurn({ proposal }));
+      const clarification = await (dependencies.promptClarification ??
+        (rich !== undefined
+          ? (currentQuestion, options) => rich.module.promptForRichClarification(currentQuestion, options, rich.options, { proposal, safety: activeSafety, followUpNotes })
+          : promptForClarification))(question, proposal.clarificationOptions);
+      const response = await withModelStatus(
+        "Asking model",
+        () =>
+          llm.continueConversation({
+            sessionId: session.id,
+            userMessage: clarification,
+            responseMode: "command",
+            cwd,
+            os: context.os,
+            shell: context.shell,
+            context,
+            turns: sessionWithQuestion.turns,
+            lastProposal: proposal,
+            ...(activeSafety !== undefined ? { lastSafetyResult: activeSafety } : {})
+          }),
+        errorOutput,
+        options.verbose,
+        rich,
+        { proposal, safety: activeSafety, followUpNotes }
+      );
+      const handled = await handleContinuationResponse(
+        response,
+        config,
+        request,
+        cwd,
+        stdin,
+        appendHistory,
+        addTurn(sessionWithQuestion, { role: "user", content: clarification }),
+        clarification
+      );
+      if (handled.kind === "answer") {
+        followUpNotes = [...followUpNotes, handled.note];
+        session = handled.session;
+        output.write(`${renderProposal(proposal, undefined, stdin, ui, followUpNotes)}\n`);
+        return;
+      }
+      proposal = handled.proposal;
+      session = handled.session;
+      activeSafety = undefined;
+      activeSafetyCommand = undefined;
+      followUpNotes = [];
+      continue;
+    }
+
+    const unresolvedPlaceholders = placeholdersForCommand(proposal);
+    if (unresolvedPlaceholders.length > 0) {
+      const useRichPlaceholderPrompt = rich !== undefined && dependencies.promptPlaceholderDecision === undefined && options.dryRun !== true;
+      if (!useRichPlaceholderPrompt) output.write(`${renderProposal(proposal, undefined, stdin, ui, followUpNotes)}\n`);
+
+      if (options.dryRun === true) {
+        return;
+      }
+
+      const decision = await (
+        dependencies.promptPlaceholderDecision ??
+        (useRichPlaceholderPrompt
+          ? (current) => rich.module.promptForRichPlaceholderDecision(current, rich.options, followUpNotes)
+          : promptForPlaceholderDecision)
+      )(proposal);
+
+      if (decision.type === "run") {
+        const values = await promptForValues(unresolvedPlaceholders, dependencies, rich, { proposal, safety: undefined, followUpNotes });
+        proposal = proposalFromPlaceholderValues(proposal, values);
+        activeSafety = undefined;
+        activeSafetyCommand = undefined;
+        session = recordProposal(addTurn(session, { role: "user", content: `Fill placeholders: ${Object.keys(values).join(", ")}` }), proposal);
+        continue;
+      }
+
+      if (decision.type === "edit") {
+        await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, decision: "edited" }));
+        const edited = await (dependencies.promptEdit ??
+          (rich !== undefined ? (command) => rich.module.promptForRichEditedCommand(command, rich.options) : promptForEditedCommand))(proposal.command);
+        proposal = proposalFromEditedCommand(proposal, edited, context.shell);
+        activeSafety = undefined;
+        activeSafetyCommand = undefined;
+        followUpNotes = [];
+        session = recordProposal(addTurn(session, { role: "user", content: `Edit command: ${edited}` }), proposal);
+        continue;
+      }
+
+      if (decision.type === "run_alternative") {
+        await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, decision: "edited" }));
+        const selected = selectedSuggestedCommand(proposal, decision);
+        if (selected === undefined) continue;
+        proposal = proposalFromSuggestedCommand(proposal, selected.command, "alternative");
+        activeSafety = undefined;
+        activeSafetyCommand = undefined;
+        followUpNotes = [];
+        session = recordProposal(addTurn(session, { role: "user", content: `Select ${decision.type}: ${selected.command}` }), proposal);
+        continue;
+      }
+
+      if (decision.type === "follow_up") {
+        await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, decision: "followed_up" }));
+        const followUp = await (dependencies.promptFollowUp ??
+          (rich !== undefined ? () => rich.module.promptForRichFollowUp(rich.options, { proposal, safety: undefined, followUpNotes }) : promptForFollowUp))();
+        const response = await withModelStatus(
+          "Asking model",
+          () =>
+            llm.continueConversation({
+              sessionId: session.id,
+              userMessage: followUp,
+              cwd,
+              os: context.os,
+              shell: context.shell,
+              context,
+              turns: session.turns,
+              lastProposal: proposal
+            }),
+          errorOutput,
+          options.verbose,
+          rich,
+          { proposal, safety: undefined, followUpNotes }
+        );
+        const handled = await handleContinuationResponse(
+          response,
+          config,
+          request,
+          cwd,
+          stdin,
+          appendHistory,
+          addTurn(session, { role: "user", content: followUp }),
+          followUp
+        );
+        if (handled.kind === "answer") {
+          followUpNotes = [...followUpNotes, handled.note];
+          session = handled.session;
+        } else {
+          proposal = handled.proposal;
+          session = handled.session;
+          activeSafety = undefined;
+          activeSafetyCommand = undefined;
+          followUpNotes = [];
+        }
+        continue;
+      }
+
+      await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, decision: "cancelled" }));
+      return;
+    }
+
     if (activeSafety === undefined || activeSafetyCommand !== proposal.command) {
       activeSafety = await safety.checkCommand(proposal.command);
       activeSafetyCommand = proposal.command;
@@ -335,6 +504,17 @@ async function handleContinuationResponse(
   };
 }
 
+async function promptForValues(
+  placeholders: CommandPlaceholder[],
+  dependencies: AskFlowDependencies,
+  rich: { module: RichAskModule; options: RichPromptOptions } | undefined,
+  screen: { proposal: CommandProposal; safety?: SafetyCheckResult | undefined; followUpNotes?: FollowUpNote[] }
+): Promise<Record<string, string>> {
+  if (dependencies.promptPlaceholderValues !== undefined) return dependencies.promptPlaceholderValues(placeholders);
+  if (rich !== undefined) return rich.module.promptForRichPlaceholderValues(placeholders, rich.options, screen);
+  return promptForPlaceholderValues(placeholders);
+}
+
 export function decideResponseMode(request: string, stdin: StdinContext, options: AskCliOptions): ResponseMode {
   if (options.command === true) return "command";
   if (options.answer === true) return "answer";
@@ -390,7 +570,7 @@ function withModelStatus<T>(
   stream: Writable,
   verbose: boolean | undefined,
   rich: { module: RichAskModule; options: RichPromptOptions } | undefined,
-  richScreen?: { proposal: CommandProposal; safety: SafetyCheckResult; followUpNotes?: FollowUpNote[] }
+  richScreen?: { proposal: CommandProposal; safety?: SafetyCheckResult | undefined; followUpNotes?: FollowUpNote[] }
 ): Promise<T> {
   if (verbose === true) return task();
   if (rich !== undefined) return rich.module.withRichStatus(label, task, rich.options, richScreen);
@@ -442,9 +622,11 @@ function createDryRunBackend(provider: NeoaskConfig["llm"]["provider"], model: s
         argv,
         cwdRequired: false,
         explanation: "Dry run proposal; no command will be executed.",
+        placeholders: [],
         alternatives: [],
         requiresClarification: false,
-        clarificationQuestion: null
+        clarificationQuestion: null,
+        clarificationOptions: []
       };
     },
     async generateAnswer(input) {
@@ -455,7 +637,8 @@ function createDryRunBackend(provider: NeoaskConfig["llm"]["provider"], model: s
         citations: [],
         warnings: input.stdin?.truncated === true ? ["input was truncated"] : [],
         requiresClarification: false,
-        clarificationQuestion: null
+        clarificationQuestion: null,
+        clarificationOptions: []
       };
     },
     async continueConversation() {
@@ -467,9 +650,11 @@ function createDryRunBackend(provider: NeoaskConfig["llm"]["provider"], model: s
         argv: { program: "true", args: [] },
         cwdRequired: false,
         explanation: "Dry run follow-up proposal.",
+        placeholders: [],
         alternatives: [],
         requiresClarification: false,
-        clarificationQuestion: null
+        clarificationQuestion: null,
+        clarificationOptions: []
       };
     },
     async validateConfig() {

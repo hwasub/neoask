@@ -1,5 +1,22 @@
 import { z } from "zod";
 
+export const CommandPlaceholderSchema = z
+  .object({
+    name: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+    prompt: z.string().min(1),
+    description: z.string().nullable().default(null),
+    defaultValue: z.string().nullable().default(null)
+  })
+  .strict();
+
+export const ClarificationOptionSchema = z
+  .object({
+    label: z.string().min(1),
+    value: z.string().min(1),
+    description: z.string().nullable().default(null)
+  })
+  .strict();
+
 export const CommandProposalSchema = z
   .object({
     intent: z.string().min(1),
@@ -14,6 +31,7 @@ export const CommandProposalSchema = z
       .nullable(),
     cwdRequired: z.boolean(),
     explanation: z.string().min(1),
+    placeholders: z.array(CommandPlaceholderSchema).max(8).default([]),
     alternatives: z.array(
       z
         .object({
@@ -23,7 +41,8 @@ export const CommandProposalSchema = z
         .strict()
     ).max(3),
     requiresClarification: z.boolean(),
-    clarificationQuestion: z.string().nullable()
+    clarificationQuestion: z.string().nullable(),
+    clarificationOptions: z.array(ClarificationOptionSchema).max(4).default([])
   })
   .strict();
 
@@ -35,7 +54,8 @@ export const AnswerResponseSchema = z
     citations: z.array(z.string()).default([]),
     warnings: z.array(z.string()).default([]),
     requiresClarification: z.boolean(),
-    clarificationQuestion: z.string().nullable()
+    clarificationQuestion: z.string().nullable(),
+    clarificationOptions: z.array(ClarificationOptionSchema).max(4).default([])
   })
   .strict();
 
@@ -54,6 +74,8 @@ export const LLMResponseSchema = z.discriminatedUnion("kind", [
 
 export const ContinuationPayloadSchema = z.union([CommandProposalSchema, AnswerResponseSchema]);
 
+export type CommandPlaceholder = z.infer<typeof CommandPlaceholderSchema>;
+export type ClarificationOption = z.infer<typeof ClarificationOptionSchema>;
 export type CommandProposal = z.infer<typeof CommandProposalSchema>;
 export type AnswerResponse = z.infer<typeof AnswerResponseSchema>;
 export type CommandLLMResponse = z.infer<typeof CommandLLMResponseSchema>;

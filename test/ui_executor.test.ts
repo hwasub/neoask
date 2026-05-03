@@ -10,7 +10,7 @@ import { renderProposal } from "../src/ui/proposal.js";
 import { shouldUseRichUI } from "../src/ui/runtime.js";
 import { renderSafety } from "../src/ui/safety.js";
 import { withStatus } from "../src/ui/status.js";
-import { detectExecutionMode, parseSimpleArgv } from "../src/utils/shell.js";
+import { detectExecutionMode, parseSimpleArgv, placeholdersForCommand, proposalFromPlaceholderValues } from "../src/utils/shell.js";
 
 const proposal: CommandProposal = {
   intent: "echo",
@@ -19,9 +19,11 @@ const proposal: CommandProposal = {
   argv: { program: "echo", args: ["hi"] },
   cwdRequired: false,
   explanation: "Prints hi.",
+  placeholders: [],
   alternatives: [],
   requiresClarification: false,
-  clarificationQuestion: null
+  clarificationQuestion: null,
+  clarificationOptions: []
 };
 
 describe("UI decisions and renderers", () => {
@@ -57,7 +59,8 @@ describe("UI decisions and renderers", () => {
       citations: ["line 1"],
       warnings: ["truncated"],
       requiresClarification: false,
-      clarificationQuestion: null
+      clarificationQuestion: null,
+      clarificationOptions: []
     });
     expect(rendered).toContain("Answer");
     expect(rendered).not.toContain("Run this command");
@@ -85,6 +88,25 @@ describe("UI decisions and renderers", () => {
     expect(rendered).toContain("Follow-up answers");
     expect(rendered).toContain("Q what does this do?");
     expect(rendered).toContain("A It prints a greeting.");
+  });
+
+  test("proposal rendering marks placeholder values before safety", () => {
+    const rendered = renderProposal(
+      {
+        ...proposal,
+        command: "git clone <REPO_URL>",
+        executionMode: "shell",
+        argv: null,
+        placeholders: [{ name: "REPO_URL", prompt: "Repository URL", description: "The Git repository URL.", defaultValue: null }]
+      },
+      undefined,
+      undefined,
+      { mode: "plain", color: "never", compact: false }
+    );
+    expect(rendered).toContain("Values required");
+    expect(rendered).toContain("<REPO_URL>");
+    expect(rendered).toContain("The Git repository URL.");
+    expect(rendered).toContain("[PENDING]");
   });
 
   test("rich UI is TTY-only and respects plain/CI fallbacks", () => {
@@ -157,6 +179,25 @@ describe("shell command parsing", () => {
     expect(detectExecutionMode("echo $HOME")).toBe("shell");
     expect(detectExecutionMode("echo ${HOME}")).toBe("shell");
     expect(parseSimpleArgv("echo \"hello world\"")).toEqual({ program: "echo", args: ["hello world"] });
+  });
+
+  test("placeholder substitution recomputes argv and keeps alternatives deferred", () => {
+    const withPlaceholder = {
+      ...proposal,
+      command: "git clone <REPO_URL>",
+      executionMode: "shell" as const,
+      argv: null,
+      placeholders: [
+        { name: "REPO_URL", prompt: "Repository URL", description: "The Git repository URL.", defaultValue: null },
+        { name: "BRANCH_NAME", prompt: "Branch name", description: "The branch to clone.", defaultValue: "main" }
+      ],
+      alternatives: [{ label: "Specific branch", command: "git clone --branch <BRANCH_NAME> <REPO_URL>" }]
+    };
+    const resolved = proposalFromPlaceholderValues(withPlaceholder, { REPO_URL: "https://github.com/acme/repo.git" });
+    expect(resolved.executionMode).toBe("argv");
+    expect(resolved.argv).toEqual({ program: "git", args: ["clone", "https://github.com/acme/repo.git"] });
+    expect(placeholdersForCommand(resolved)).toEqual([]);
+    expect(placeholdersForCommand(resolved, resolved.alternatives[0]?.command ?? "")[0]?.name).toBe("BRANCH_NAME");
   });
 });
 

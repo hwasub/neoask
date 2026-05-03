@@ -26,14 +26,23 @@ const proposal: CommandProposal = {
   argv: { program: "git", args: ["branch", "--show-current"] },
   cwdRequired: false,
   explanation: "Shows the current Git branch.",
+  placeholders: [],
   alternatives: [],
   requiresClarification: false,
-  clarificationQuestion: null
+  clarificationQuestion: null,
+  clarificationOptions: []
 };
 
 describe("schemas and config", () => {
   test("CommandProposalSchema accepts valid proposals and rejects forbidden safety fields", () => {
     expect(CommandProposalSchema.parse(proposal).command).toBe("git branch --show-current");
+    expect(
+      CommandProposalSchema.parse({
+        ...proposal,
+        command: "git clone <REPO_URL>",
+        placeholders: [{ name: "REPO_URL", prompt: "Repository URL", description: "The Git repository URL.", defaultValue: null }]
+      }).placeholders[0]?.description
+    ).toBe("The Git repository URL.");
     expect(CommandProposalSchema.safeParse({ ...proposal, risk: "low" }).success).toBe(false);
     expect(CommandProposalSchema.safeParse({ ...proposal, safety: { verdict: "allow" } }).success).toBe(false);
     expect(CommandProposalSchema.safeParse({ ...proposal, command: "" }).success).toBe(false);
@@ -62,7 +71,8 @@ describe("schemas and config", () => {
         answer: "Done.",
         inputSummary: null,
         requiresClarification: false,
-        clarificationQuestion: null
+        clarificationQuestion: null,
+        clarificationOptions: []
       }).kind
     ).toBe("answer");
     expect(LLMResponseSchema.safeParse({ ...proposal }).success).toBe(false);

@@ -57,6 +57,8 @@ neoask ask "find files larger than 100MB here"
 cat README.md | neoask "summarize this"
 ```
 
+When a command needs a concrete value such as a repository URL or branch name, neoask renders placeholders like `<REPO_URL>`, asks for those values before the safety check, then confirms the resolved command. For true ambiguity, neoask can show recommended clarification choices plus `Other`.
+
 Debug provider structured-output issues with:
 
 ```sh
