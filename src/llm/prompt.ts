@@ -8,20 +8,20 @@ export interface PromptMessage {
   content: string;
 }
 
-export function buildSystemInstruction(responseMode: ResponseMode): string {
-  const preamble = [
-    "You are neoask, a terminal assistant.",
-    "Do not execute anything.",
-    "Do not assess safety or risk.",
-    "Do not include risk, allow, warn, or block fields.",
-    "If the request is ambiguous, ask exactly one clarifying question (set requiresClarification=true and put the question in clarificationQuestion).",
-    "Keep outputs short.",
-    "Return only the requested structured object."
-  ].join("\n");
+const SYSTEM_PREAMBLE = [
+  "You are neoask, a terminal assistant.",
+  "Do not execute anything.",
+  "Do not assess safety or risk.",
+  "Do not include risk, allow, warn, or block fields.",
+  "If the request is ambiguous, ask exactly one clarifying question (set requiresClarification=true and put the question in clarificationQuestion).",
+  "Keep outputs short.",
+  "Return only the requested structured object."
+].join("\n");
 
+export function buildSystemInstruction(responseMode: ResponseMode): string {
   if (responseMode === "answer") {
     return [
-      preamble,
+      SYSTEM_PREAMBLE,
       "The user wants an answer derived from the provided context (often piped stdin). Return one AnswerResponse:",
       "- put the user-facing answer in `answer` (markdown allowed, concise),",
       "- summarize what you treated as input in `inputSummary` (one short line, e.g. \"stdin: 12.4 KB README.md\"),",
@@ -32,13 +32,24 @@ export function buildSystemInstruction(responseMode: ResponseMode): string {
   }
 
   return [
-    preamble,
+    SYSTEM_PREAMBLE,
     "The user wants a shell command. Return one CommandProposal:",
     "- one primary command in `command`,",
     "- short `explanation`,",
     "- prefer inspect-first commands when the task is ambiguous or potentially destructive,",
     "- preflightCommands and alternatives are display-only — neoask will not auto-run them,",
     "- do not return text outside the structured object."
+  ].join("\n");
+}
+
+export function buildContinuationSystemInstruction(): string {
+  return [
+    SYSTEM_PREAMBLE,
+    "The user is continuing an existing neoask session.",
+    "Return one CommandProposal when the latest user message needs a shell command or safer command alternative.",
+    "Return one AnswerResponse when the latest user message asks for explanation, analysis, summarization, or clarification.",
+    "Do not include a `kind` field; neoask will add it after validation.",
+    "Do not return text outside the structured object."
   ].join("\n");
 }
 
@@ -85,7 +96,13 @@ export function buildPromptMessages(input: CommandGenerationInput): PromptMessag
 
 export function buildConversationMessages(input: ConversationInput): PromptMessage[] {
   const messages: PromptMessage[] = [
-    { role: "system", content: buildSystemInstruction("command") },
+    {
+      role: "system",
+      content:
+        input.responseMode === "command" || input.responseMode === "answer"
+          ? buildSystemInstruction(input.responseMode)
+          : buildContinuationSystemInstruction()
+    },
     {
       role: "user",
       content: redactText(
@@ -131,6 +148,7 @@ export function buildSaferAlternativeConversationInput(
   return {
     ...base,
     userMessage: saferAlternativeUserMessage(),
+    responseMode: "command",
     lastProposal,
     lastSafetyResult: summarizeSafetyForPrompt(lastSafetyResult)
   };

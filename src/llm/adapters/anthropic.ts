@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ModelConfig } from "../../core/config.js";
 import { LLMError, SchemaValidationError } from "../../utils/errors.js";
 import { redactText } from "../../utils/redact.js";
-import { AnswerResponseSchema, CommandProposalSchema, LLMResponseSchema } from "../schema.js";
+import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema, parseLLMResponsePayload } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
 import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
@@ -59,7 +59,7 @@ export class AnthropicAdapter implements LLMBackend {
   }
 
   continueConversation(_input: ConversationInput): Promise<LLMResponse> {
-    return this.requestAndValidate(buildConversationMessages(_input), LLMResponseSchema, CONTINUE_RESPONSE_TOOL);
+    return this.requestAndValidateContinuation(buildConversationMessages(_input));
   }
 
   async validateConfig(_config: ModelConfig): Promise<ModelValidationResult> {
@@ -89,6 +89,46 @@ export class AnthropicAdapter implements LLMBackend {
       model: this.model,
       cause: repaired.error
     });
+  }
+
+  private async requestAndValidateContinuation(messages: PromptMessage[]): Promise<LLMResponse> {
+    const first = await this.requestAndParseContinuationTool(messages);
+    if (first.ok) return first.value;
+    this.emitDebug("validation", "First continuation tool output failed schema validation; retrying with repair instruction.", {
+      error: first.error instanceof Error ? first.error.message : String(first.error)
+    });
+
+    const repaired = await this.requestAndParseContinuationTool([...messages, schemaRepairInstruction()]);
+    if (repaired.ok) return repaired.value;
+    this.emitDebug("validation", "Repaired continuation tool output failed schema validation.", {
+      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error)
+    });
+
+    throw new SchemaValidationError("Anthropic returned invalid continuation tool output after one repair retry.", {
+      provider: this.provider,
+      model: this.model,
+      cause: repaired.error
+    });
+  }
+
+  private async requestAndParseContinuationTool(
+    messages: PromptMessage[]
+  ): Promise<{ ok: true; value: LLMResponse } | { ok: false; error: unknown }> {
+    const response = await this.requestToolWithTransientRetry(messages, ContinuationPayloadSchema, CONTINUE_RESPONSE_TOOL);
+    const toolInput = extractToolInput(response, CONTINUE_RESPONSE_TOOL);
+    if (!toolInput.ok) {
+      this.emitDebug("response", "Continuation tool-use input was missing.", {
+        error: toolInput.error instanceof Error ? toolInput.error.message : String(toolInput.error)
+      });
+      return toolInput;
+    }
+    this.emitDebug("response", "Extracted continuation tool-use input.", { kind: "tool", input: toolInput.value });
+
+    try {
+      return { ok: true, value: parseLLMResponsePayload(toolInput.value) };
+    } catch (error) {
+      return { ok: false, error };
+    }
   }
 
   private async requestAndParseTool<T>(
@@ -197,7 +237,7 @@ function buildTool(name: string, schema: z.ZodType<unknown>): Record<string, unk
 
 function toolDescription(name: string): string {
   if (name === ANSWER_RESPONSE_TOOL) return "Return one AnswerResponse for the user's answer-mode request.";
-  if (name === CONTINUE_RESPONSE_TOOL) return "Return one LLMResponse for the current conversation turn.";
+  if (name === CONTINUE_RESPONSE_TOOL) return "Return one CommandProposal or AnswerResponse for the current conversation turn without a kind field.";
   return "Return one CommandProposal for the user's command-mode request.";
 }
 

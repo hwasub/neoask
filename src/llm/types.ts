@@ -73,6 +73,7 @@ export interface CommandGenerationInput {
 export interface ConversationInput {
   sessionId: string;
   userMessage: string;
+  responseMode?: ResponseMode | "auto";
   cwd: string;
   os: RuntimeOS;
   shell: RuntimeShell;

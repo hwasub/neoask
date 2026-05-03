@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { NeoaskConfigSchema, type ModelConfig } from "../../src/core/config.js";
 import { createLLMBackend } from "../../src/llm/registry.js";
-import type { CommandGenerationInput } from "../../src/llm/types.js";
+import type { CommandGenerationInput, ConversationInput } from "../../src/llm/types.js";
 import { AnthropicAdapter, type AnthropicClientLike } from "../../src/llm/adapters/anthropic.js";
 import { OpenAIAdapter, type OpenAIClientLike } from "../../src/llm/adapters/openai.js";
 import { OpenAICompatibleAdapter } from "../../src/llm/adapters/openai-compatible.js";
-import { buildPromptMessages, buildSystemInstruction } from "../../src/llm/prompt.js";
+import { buildConversationMessages, buildPromptMessages, buildSystemInstruction } from "../../src/llm/prompt.js";
 import { ConfigError, LLMError, SchemaValidationError } from "../../src/utils/errors.js";
 
 const commandJson = JSON.stringify({
@@ -46,6 +46,13 @@ describe("prompt builder", () => {
     expect(joined).toContain("[REDACTED]");
     expect(joined).not.toContain("sk-secret123456789");
   });
+
+  test("conversation prompt does not require the model to emit kind", () => {
+    const messages = buildConversationMessages(conversationInput("explain that command"));
+    expect(messages[0]?.content).toContain("Do not include a `kind` field");
+    expect(messages[0]?.content).toContain("Return one CommandProposal");
+    expect(messages[0]?.content).toContain("Return one AnswerResponse");
+  });
 });
 
 describe("OpenAIAdapter", () => {
@@ -58,6 +65,40 @@ describe("OpenAIAdapter", () => {
     });
     expect((await adapter.generateCommandProposal(input("command"))).command).toBe("git status");
     expect(debugEvents.length).toBeGreaterThan(0);
+  });
+
+  test("uses Responses API structured parse when available", async () => {
+    const calls: unknown[] = [];
+    const adapter = new OpenAIAdapter(openAIConfig(), {
+      env: { OPENAI_API_KEY: "sk-test123456789" },
+      client: {
+        responses: {
+          async create() {
+            throw new Error("create should not be called");
+          },
+          async parse(params) {
+            calls.push(params);
+            return { output_parsed: JSON.parse(commandJson) as unknown };
+          }
+        }
+      }
+    });
+
+    expect((await adapter.generateCommandProposal(input("command"))).command).toBe("git status");
+    expect(calls).toHaveLength(1);
+    expect(getPath(calls[0], ["text", "format", "type"])).toBe("json_schema");
+    expect(getPath(calls[0], ["text", "format", "name"])).toBe("command_proposal");
+  });
+
+  test("continueConversation wraps kindless command payloads", async () => {
+    const adapter = new OpenAIAdapter(openAIConfig(), {
+      env: { OPENAI_API_KEY: "sk-test123456789" },
+      client: fakeOpenAI([commandJson])
+    });
+
+    const response = await adapter.continueConversation(conversationInput("only print the branch"));
+    expect(response.kind).toBe("command");
+    if (response.kind === "command") expect(response.command).toBe("git status");
   });
 
   test("invalid schema triggers exactly one repair retry", async () => {
@@ -202,6 +243,20 @@ describe("AnthropicAdapter", () => {
     expect(getPath(calls[0], ["tool_choice", "name"])).toBe("answer_response");
   });
 
+  test("continueConversation wraps kindless tool input", async () => {
+    const calls: unknown[] = [];
+    const adapter = new AnthropicAdapter(anthropicConfig(), {
+      env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+      client: fakeAnthropic(calls, [toolResponse("continue_response", JSON.parse(answerJson) as unknown)])
+    });
+
+    const response = await adapter.continueConversation(conversationInput("explain the last command"));
+    expect(response.kind).toBe("answer");
+    if (response.kind === "answer") expect(response.answer).toBe("Summary.");
+    expect(getPath(calls[0], ["tool_choice", "name"])).toBe("continue_response");
+    expect(JSON.stringify(getPath(calls[0], ["tools", 0, "input_schema"]))).not.toContain("\"kind\"");
+  });
+
   test("validateConfig probes endpoint and maps missing/auth/timeout failures", async () => {
     const calls: unknown[] = [];
     const adapter = new AnthropicAdapter(anthropicConfig(), {
@@ -293,6 +348,18 @@ describe("OpenAICompatibleAdapter and registry", () => {
     await adapter.generateCommandProposal(input("command"));
     expect(getPath(calls[0], ["response_format", "type"])).toBe("json_schema");
     expect(getPath(calls[0], ["response_format", "json_schema", "name"])).toBe("propose_command");
+    expect(JSON.stringify(getPath(calls[0], ["messages"]))).not.toContain("The JSON object must validate against this JSON Schema");
+  });
+
+  test("continueConversation wraps kindless compatible responses", async () => {
+    const adapter = new OpenAICompatibleAdapter(compatibleConfig({ structuredOutput: false, toolUse: false, jsonMode: false, streaming: false }), {
+      env: { OPENROUTER_API_KEY: "or-test123456789" },
+      fetchFn: async () => jsonResponse({ choices: [{ message: { content: answerJson } }] }) as Response
+    });
+
+    const response = await adapter.continueConversation(conversationInput("explain the last command"));
+    expect(response.kind).toBe("answer");
+    if (response.kind === "answer") expect(response.answer).toBe("Summary.");
   });
 
   test("toolUse capability sends propose_command tool and parses arguments", async () => {
@@ -419,6 +486,27 @@ function input(responseMode: "command" | "answer", userPrompt = "git status", st
       contentPreview: stdinContent,
       content: stdinContent
     }
+  };
+}
+
+function conversationInput(userMessage: string): ConversationInput {
+  return {
+    sessionId: "session-test",
+    userMessage,
+    cwd: "/tmp/project",
+    os: "darwin",
+    shell: "zsh",
+    context: {
+      cwd: "/tmp/project",
+      os: "darwin",
+      arch: "arm64",
+      shell: "zsh",
+      cwdExists: true,
+      cwdWritable: true,
+      git: { isRepository: true, branch: "main" },
+      project: { markers: ["package.json"] }
+    },
+    turns: [{ role: "user", content: "show git status" }]
   };
 }
 

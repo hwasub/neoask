@@ -3,13 +3,13 @@ import { z as zod } from "zod";
 import type { ModelConfig } from "../../core/config.js";
 import { LLMError, SchemaValidationError } from "../../utils/errors.js";
 import { redactText } from "../../utils/redact.js";
-import { AnswerResponseSchema, CommandProposalSchema, LLMResponseSchema } from "../schema.js";
+import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
 import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
 import { buildConversationMessages, buildPromptMessages, schemaRepairInstruction } from "../prompt.js";
 import type { PromptMessage } from "../prompt.js";
-import { extractTextFromResponse, resolveApiKey, validateProviderJson } from "./openai.js";
+import { extractTextFromResponse, resolveApiKey, validateContinuationJson, validateContinuationValue, validateProviderJson } from "./openai.js";
 
 const PROPOSE_COMMAND_TOOL = "propose_command";
 const ANSWER_RESPONSE_TOOL = "answer_response";
@@ -51,7 +51,7 @@ export class OpenAICompatibleAdapter implements LLMBackend {
   }
 
   async continueConversation(input: ConversationInput): Promise<LLMResponse> {
-    return this.requestAndValidate(buildConversationMessages(input), LLMResponseSchema, CONTINUE_RESPONSE_TOOL);
+    return this.requestAndValidateContinuation(buildConversationMessages(input));
   }
 
   async validateConfig(config: ModelConfig): Promise<ModelValidationResult> {
@@ -84,6 +84,34 @@ export class OpenAICompatibleAdapter implements LLMBackend {
     });
   }
 
+  private async requestAndValidateContinuation(messages: PromptMessage[]): Promise<LLMResponse> {
+    const firstOutput = await this.requestOutputWithTransientRetry(messages, ContinuationPayloadSchema, CONTINUE_RESPONSE_TOOL);
+    const first = validateContinuationProviderOutput(firstOutput);
+    if (first.ok) return first.value;
+    this.emitDebug("validation", "First continuation output failed schema validation; retrying with repair instruction.", {
+      error: first.error instanceof Error ? first.error.message : String(first.error),
+      output: summarizeProviderOutput(firstOutput)
+    });
+
+    const repairOutput = await this.requestOutputWithTransientRetry(
+      [...messages, schemaRepairInstruction()],
+      ContinuationPayloadSchema,
+      CONTINUE_RESPONSE_TOOL
+    );
+    const repaired = validateContinuationProviderOutput(repairOutput);
+    if (repaired.ok) return repaired.value;
+    this.emitDebug("validation", "Repaired continuation output failed schema validation.", {
+      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error),
+      output: summarizeProviderOutput(repairOutput)
+    });
+
+    throw new SchemaValidationError("OpenAI-compatible provider returned invalid continuation output after one repair retry.", {
+      provider: this.provider,
+      model: this.model,
+      cause: repaired.error
+    });
+  }
+
   private async requestOutputWithTransientRetry(messages: PromptMessage[], schema: z.ZodType<unknown>, toolName: string): Promise<ProviderOutput> {
     try {
       return await this.requestOutput(messages, schema, toolName);
@@ -96,7 +124,10 @@ export class OpenAICompatibleAdapter implements LLMBackend {
   private async requestOutput(messages: PromptMessage[], schema: z.ZodType<unknown>, toolName: string): Promise<ProviderOutput> {
     const baseUrl = this.config.baseUrl ?? "https://openrouter.ai/api/v1";
     const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
-    const requestMessages = this.config.capabilities.toolUse ? messages : withJsonSchemaInstruction(messages, schema, toolName);
+    const requestMessages =
+      this.config.capabilities.toolUse || this.config.capabilities.structuredOutput
+        ? messages
+        : withJsonSchemaInstruction(messages, schema, toolName);
     const body = buildRequestBody(this.model, requestMessages, schema, toolName, this.config.capabilities);
     this.emitDebug("request", "Sending chat completion request.", {
       url,
@@ -281,7 +312,7 @@ function buildTool(name: string, schema: z.ZodType<unknown>): Record<string, unk
 
 function toolDescription(name: string): string {
   if (name === ANSWER_RESPONSE_TOOL) return "Return one AnswerResponse for the user's answer-mode request.";
-  if (name === CONTINUE_RESPONSE_TOOL) return "Return one LLMResponse for the current conversation turn.";
+  if (name === CONTINUE_RESPONSE_TOOL) return "Return one CommandProposal or AnswerResponse for the current conversation turn without a kind field.";
   return "Return one CommandProposal for the user's command-mode request.";
 }
 
@@ -296,6 +327,11 @@ function validateProviderOutput<T>(output: ProviderOutput, schema: z.ZodType<T>)
     return { ok: false, error: parsed.error };
   }
   return validateProviderJson(output.text, schema);
+}
+
+function validateContinuationProviderOutput(output: ProviderOutput): { ok: true; value: LLMResponse } | { ok: false; error: unknown } {
+  if (output.kind === "tool") return validateContinuationValue(output.input);
+  return validateContinuationJson(output.text);
 }
 
 function summarizeProviderOutput(output: ProviderOutput): unknown {

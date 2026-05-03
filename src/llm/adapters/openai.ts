@@ -1,10 +1,11 @@
 import OpenAI from "openai";
+import { z as zod } from "zod";
 import type { z } from "zod";
 import type { ModelConfig } from "../../core/config.js";
 import { ConfigError, LLMError, SchemaValidationError } from "../../utils/errors.js";
 import { parseJsonStrict } from "../../utils/json.js";
 import { redactText } from "../../utils/redact.js";
-import { AnswerResponseSchema, CommandProposalSchema, LLMResponseSchema } from "../schema.js";
+import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema, parseLLMResponsePayload } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
 import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
@@ -53,15 +54,15 @@ export class OpenAIAdapter implements LLMBackend {
   }
 
   async generateCommandProposal(input: CommandGenerationInput): Promise<CommandProposal> {
-    return this.requestAndValidate(buildPromptMessages(input), CommandProposalSchema);
+    return this.requestAndValidate(buildPromptMessages(input), CommandProposalSchema, "command_proposal");
   }
 
   async generateAnswer(input: CommandGenerationInput): Promise<AnswerResponse> {
-    return this.requestAndValidate(buildPromptMessages(input), AnswerResponseSchema);
+    return this.requestAndValidate(buildPromptMessages(input), AnswerResponseSchema, "answer_response");
   }
 
   async continueConversation(input: ConversationInput): Promise<LLMResponse> {
-    return this.requestAndValidate(buildConversationMessages(input), LLMResponseSchema);
+    return this.requestAndValidateContinuation(buildConversationMessages(input));
   }
 
   async validateConfig(config: ModelConfig): Promise<ModelValidationResult> {
@@ -70,8 +71,8 @@ export class OpenAIAdapter implements LLMBackend {
     return { ok: true, message: `Validated ${config.provider} model ${config.model}.` };
   }
 
-  private async requestAndValidate<T>(messages: PromptMessage[], schema: z.ZodType<T>): Promise<T> {
-    const firstText = await this.requestTextWithTransientRetry(messages);
+  private async requestAndValidate<T>(messages: PromptMessage[], schema: z.ZodType<T>, schemaName: string): Promise<T> {
+    const firstText = await this.requestTextWithTransientRetry(messages, schema, schemaName);
     const first = validateProviderJson(firstText, schema);
     if (first.ok) return first.value;
     this.emitDebug("validation", "First provider output failed schema validation; retrying with repair instruction.", {
@@ -79,7 +80,7 @@ export class OpenAIAdapter implements LLMBackend {
       output: { kind: "text", text: firstText }
     });
 
-    const repairText = await this.requestTextWithTransientRetry([...messages, schemaRepairInstruction()]);
+    const repairText = await this.requestTextWithTransientRetry([...messages, schemaRepairInstruction()], schema, schemaName);
     const repaired = validateProviderJson(repairText, schema);
     if (repaired.ok) return repaired.value;
     this.emitDebug("validation", "Repaired provider output failed schema validation.", {
@@ -94,30 +95,73 @@ export class OpenAIAdapter implements LLMBackend {
     });
   }
 
-  private async requestTextWithTransientRetry(messages: PromptMessage[]): Promise<string> {
+  private async requestAndValidateContinuation(messages: PromptMessage[]): Promise<LLMResponse> {
+    const firstText = await this.requestTextWithTransientRetry(messages, ContinuationPayloadSchema, "continue_response");
+    const first = validateContinuationJson(firstText);
+    if (first.ok) return first.value;
+    this.emitDebug("validation", "First continuation output failed schema validation; retrying with repair instruction.", {
+      error: first.error instanceof Error ? first.error.message : String(first.error),
+      output: { kind: "text", text: firstText }
+    });
+
+    const repairText = await this.requestTextWithTransientRetry(
+      [...messages, schemaRepairInstruction()],
+      ContinuationPayloadSchema,
+      "continue_response"
+    );
+    const repaired = validateContinuationJson(repairText);
+    if (repaired.ok) return repaired.value;
+    this.emitDebug("validation", "Repaired continuation output failed schema validation.", {
+      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error),
+      output: { kind: "text", text: repairText }
+    });
+
+    throw new SchemaValidationError("OpenAI returned invalid continuation output after one repair retry.", {
+      provider: this.provider,
+      model: this.model,
+      cause: repaired.error
+    });
+  }
+
+  private async requestTextWithTransientRetry(messages: PromptMessage[], schema: z.ZodType<unknown>, schemaName: string): Promise<string> {
     try {
-      return await this.requestText(messages);
+      return await this.requestText(messages, schema, schemaName);
     } catch (error) {
       if (isAuthError(error) || !isTransientError(error)) throw normalizeLLMError(error, this.provider, this.model);
       try {
-        return await this.requestText(messages);
+        return await this.requestText(messages, schema, schemaName);
       } catch (cause) {
         throw normalizeLLMError(cause, this.provider, this.model);
       }
     }
   }
 
-  private async requestText(messages: PromptMessage[]): Promise<string> {
+  private async requestText(messages: PromptMessage[], schema: z.ZodType<unknown>, schemaName: string): Promise<string> {
     const input = messages.map((message) => ({
       role: message.role,
       content: message.content
     }));
 
+    if (this.client.responses?.parse !== undefined && this.config.capabilities.structuredOutput) {
+      const body = {
+        model: this.model,
+        input,
+        text: { format: jsonSchemaFormat(schemaName, schema) },
+        temperature: 0
+      };
+      this.emitDebug("request", "Sending Responses API structured parse request.", { path: "responses_parse", body });
+      const response = await this.client.responses.parse(body);
+      this.emitDebug("response", "Provider returned Responses API parsed response.", response);
+      const text = extractTextFromResponse(response);
+      this.emitDebug("response", "Extracted parsed content from response envelope.", { kind: "text", text });
+      return text;
+    }
+
     if (this.client.responses?.create !== undefined) {
       const body = {
         model: this.model,
         input,
-        text: { format: { type: "json_object" } },
+        text: { format: this.config.capabilities.structuredOutput ? jsonSchemaFormat(schemaName, schema) : { type: "json_object" } },
         temperature: 0
       };
       this.emitDebug("request", "Sending Responses API request.", { path: "responses", body });
@@ -132,7 +176,7 @@ export class OpenAIAdapter implements LLMBackend {
       const body = {
         model: this.model,
         messages: input,
-        response_format: { type: "json_object" },
+        response_format: this.config.capabilities.structuredOutput ? chatJsonSchemaFormat(schemaName, schema) : { type: "json_object" },
         temperature: 0
       };
       this.emitDebug("request", "Sending chat completions request.", { path: "chat_completions", body });
@@ -221,6 +265,22 @@ export function validateProviderJson<T>(
   }
 }
 
+export function validateContinuationJson(text: string): { ok: true; value: LLMResponse } | { ok: false; error: unknown } {
+  try {
+    return validateContinuationValue(parseJsonStrict(stripJsonFence(text)));
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+export function validateContinuationValue(value: unknown): { ok: true; value: LLMResponse } | { ok: false; error: unknown } {
+  try {
+    return { ok: true, value: parseLLMResponsePayload(value) };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 export function extractTextFromResponse(response: unknown): string {
   if (typeof response === "string") return response;
   if (typeof response !== "object" || response === null) return JSON.stringify(response);
@@ -238,6 +298,30 @@ export function extractTextFromResponse(response: unknown): string {
   if (typeof outputContent === "string") return outputContent;
 
   return JSON.stringify(response);
+}
+
+function jsonSchemaFormat(name: string, schema: z.ZodType<unknown>): Record<string, unknown> {
+  return {
+    type: "json_schema",
+    name,
+    schema: toJsonSchema(schema),
+    strict: true
+  };
+}
+
+function chatJsonSchemaFormat(name: string, schema: z.ZodType<unknown>): Record<string, unknown> {
+  return {
+    type: "json_schema",
+    json_schema: {
+      name,
+      strict: true,
+      schema: toJsonSchema(schema)
+    }
+  };
+}
+
+function toJsonSchema(schema: z.ZodType<unknown>): Record<string, unknown> {
+  return zod.toJSONSchema(schema) as Record<string, unknown>;
 }
 
 function getPath(value: unknown, path: Array<string | number>): unknown {
