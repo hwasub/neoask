@@ -36,7 +36,7 @@ The product loop is fixed: **propose → safety check → confirm → execute �
 | Test runner | `bun test` |
 | Type checker | `bun x tsc --noEmit` |
 | CLI parsing | `commander` |
-| Prompts | `@inquirer/prompts` |
+| Prompts | `@inquirer/prompts` for plain fallback/model setup; Ink for rich TTY flows |
 | Schema validation | `zod` |
 | Subprocess | `execa` (uniform, even though Bun has `Bun.spawn`) |
 | LLM SDKs | `openai`, `@anthropic-ai/sdk` |
@@ -44,7 +44,7 @@ The product loop is fixed: **propose → safety check → confirm → execute �
 
 **Do not introduce new dependencies casually.** Spec §5.3 sets a conservative dependency policy. Bun + Node stdlib first. If you genuinely need a new dep, justify it in the agent log.
 
-**Do not introduce frameworks excluded for v1**: Ink, React, Vercel AI SDK, LangChain, chalk, ora, SQLite (spec §5.4).
+**Rich terminal UI exception:** Ink + React are approved for TTY-only rich UI work. Keep a plain fallback for non-TTY/CI/dumb terminals, and do not introduce other broad frameworks excluded by spec §5.4 without maintainer approval.
 
 ### 2.1 Resolved decisions agents must follow
 
