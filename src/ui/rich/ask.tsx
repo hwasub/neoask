@@ -271,14 +271,12 @@ export async function promptForRichPlaceholderValues(
         <PlaceholderForm
           placeholders={placeholders}
           header={
-            <ProposalScreen
-              request={options.request}
-              proposal={screen.proposal}
-              safety={screen.safety}
-              stdin={options.stdin}
-              width={streamColumns(options.output)}
-              followUpNotes={screen.followUpNotes ?? []}
-            />
+            <Box flexDirection="column">
+              <Header />
+              <Box marginTop={1} borderStyle="single" borderColor="gray" paddingX={1}>
+                <CommandText command={screen.proposal.command} />
+              </Box>
+            </Box>
           }
           onSubmit={finish}
           onCancel={cancel}
