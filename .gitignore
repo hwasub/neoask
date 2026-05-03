@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment
+.env
+.env.*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Agent working notes (not shipped)
+_nogit_docs/
+_nogit_reference/
+
+# Bun
+bun.lockb

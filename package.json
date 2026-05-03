@@ -1,0 +1,29 @@
+{
+  "name": "neoask",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": {
+    "neoask": "./dist/neoask"
+  },
+  "scripts": {
+    "dev": "bun run src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "build": "bun run scripts/build.ts",
+    "smoke": "bun run scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.91.1",
+    "@inquirer/prompts": "8.4.2",
+    "commander": "14.0.3",
+    "execa": "9.6.1",
+    "openai": "6.35.0",
+    "zod": "4.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "25.6.0",
+    "bun-types": "1.3.13",
+    "typescript": "6.0.3"
+  }
+}
