@@ -1,0 +1,140 @@
+import { describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import { Writable, Readable } from "node:stream";
+import { executeCommand, type ExecaLike } from "../src/core/executor.js";
+import type { CommandProposal } from "../src/llm/schema.js";
+import type { SafetyCheckResult } from "../src/safety/types.js";
+import { renderAnswer } from "../src/ui/answer.js";
+import { getDecisionChoices } from "../src/ui/prompts.js";
+import { renderSafety } from "../src/ui/safety.js";
+
+const proposal: CommandProposal = {
+  intent: "echo",
+  command: "echo hi",
+  executionMode: "argv",
+  argv: { program: "echo", args: ["hi"] },
+  cwdRequired: false,
+  explanation: "Prints hi.",
+  preflightCommands: [],
+  alternatives: [],
+  requiresClarification: false,
+  clarificationQuestion: null
+};
+
+describe("UI decisions and renderers", () => {
+  test("warn default is not Run and block choices omit Run", () => {
+    const warnChoices = getDecisionChoices(safety("warn"));
+    expect(warnChoices[0]?.value).not.toBe("run");
+    expect(warnChoices.map((choice) => choice.value)).toContain("run");
+    expect(getDecisionChoices(safety("block")).map((choice) => choice.value)).not.toContain("run");
+    expect(getDecisionChoices(safety("error")).map((choice) => choice.value)).not.toContain("run");
+  });
+
+  test("fallback-used notice appears", () => {
+    expect(renderSafety({ ...safety("warn"), fallbackUsed: true, suggestion: "Run `neoask safety install`." })).toContain("fallback rules");
+  });
+
+  test("answer-mode rendering has no execution prompt", () => {
+    const rendered = renderAnswer({
+      intent: "summarize",
+      answer: "Summary",
+      inputSummary: "stdin: 1 KB",
+      citations: ["line 1"],
+      warnings: ["truncated"],
+      requiresClarification: false,
+      clarificationQuestion: null
+    });
+    expect(rendered).toContain("Answer");
+    expect(rendered).not.toContain("Run this command");
+  });
+});
+
+describe("executeCommand", () => {
+  test("argv execution calls execa with program and args", async () => {
+    const calls: unknown[][] = [];
+    const result = await executeCommand(proposal, {
+      cwd: "/tmp",
+      stdout: sink(),
+      stderr: sink(),
+      execaFn: fakeExeca(calls)
+    });
+    expect(calls[0]?.[0]).toBe("echo");
+    expect(calls[0]?.[1]).toEqual(["hi"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdoutPreview).toContain("out");
+  });
+
+  test("shell execution calls execa with detected shell", async () => {
+    const calls: unknown[][] = [];
+    await executeCommand(
+      { ...proposal, command: "echo hi | cat", executionMode: "shell", argv: null },
+      { cwd: "/tmp", shell: "/bin/zsh", stdout: sink(), stderr: sink(), execaFn: fakeExeca(calls) }
+    );
+    expect(calls[0]?.[0]).toBe("echo hi | cat");
+    expect(calls[0]?.[1]).toMatchObject({ shell: "/bin/zsh", cwd: "/tmp" });
+  });
+
+  test("SIGINT is forwarded to child and surfaced", async () => {
+    const emitter = new EventEmitter();
+    let killed = false;
+    const execaFn: ExecaLike = () => {
+      const promise = new Promise<{ exitCode: number | null; signal: string }>((resolve) => {
+        setTimeout(() => resolve({ exitCode: null, signal: "SIGINT" }), 10);
+      }) as ReturnType<ExecaLike>;
+      promise.stdout = Readable.from([]);
+      promise.stderr = Readable.from([]);
+      promise.kill = () => {
+        killed = true;
+        return true;
+      };
+      return promise;
+    };
+    const executing = executeCommand(proposal, {
+      stdout: sink(),
+      stderr: sink(),
+      execaFn,
+      signalSource: emitter as never
+    });
+    emitter.emit("SIGINT");
+    const result = await executing;
+    expect(killed).toBe(true);
+    expect(result.signal).toBe("SIGINT");
+  });
+});
+
+function safety(verdict: SafetyCheckResult["verdict"]): SafetyCheckResult {
+  return {
+    verdict,
+    source: "fallback",
+    findings:
+      verdict === "allow"
+        ? []
+        : [
+            {
+              ruleId: verdict,
+              severity: "medium",
+              title: verdict,
+              message: verdict
+            }
+          ]
+  };
+}
+
+function fakeExeca(calls: unknown[][]): ExecaLike {
+  return ((file: string, argsOrOptions?: string[] | Record<string, unknown>, options?: Record<string, unknown>) => {
+    calls.push([file, argsOrOptions, options]);
+    const promise = Promise.resolve({ exitCode: 0, stdout: "out", stderr: "" }) as ReturnType<ExecaLike>;
+    promise.stdout = Readable.from(["out"]);
+    promise.stderr = Readable.from([]);
+    promise.kill = () => true;
+    return promise;
+  }) as ExecaLike;
+}
+
+function sink(): Writable {
+  return new Writable({
+    write(_chunk, _encoding, callback) {
+      callback();
+    }
+  });
+}

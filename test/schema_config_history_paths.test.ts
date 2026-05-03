@@ -1,0 +1,150 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { NeoaskConfigSchema } from "../src/core/config.js";
+import { appendHistoryEntry, readHistoryEntries, type HistoryEntry } from "../src/core/history.js";
+import { getNeoaskPaths } from "../src/core/paths.js";
+import { CommandProposalSchema, AnswerResponseSchema, LLMResponseSchema, type CommandProposal } from "../src/llm/schema.js";
+import { ConfigError, ExecutionError, LLMError, SafetyError, SchemaValidationError, UserCancelledError } from "../src/utils/errors.js";
+
+const proposal: CommandProposal = {
+  intent: "inspect branch",
+  command: "git branch --show-current",
+  executionMode: "argv",
+  argv: { program: "git", args: ["branch", "--show-current"] },
+  cwdRequired: false,
+  explanation: "Shows the current Git branch.",
+  preflightCommands: [],
+  alternatives: [],
+  requiresClarification: false,
+  clarificationQuestion: null
+};
+
+describe("schemas and config", () => {
+  test("CommandProposalSchema accepts valid proposals and rejects forbidden safety fields", () => {
+    expect(CommandProposalSchema.parse(proposal).command).toBe("git branch --show-current");
+    expect(CommandProposalSchema.safeParse({ ...proposal, risk: "low" }).success).toBe(false);
+    expect(CommandProposalSchema.safeParse({ ...proposal, safety: { verdict: "allow" } }).success).toBe(false);
+    expect(CommandProposalSchema.safeParse({ ...proposal, command: "" }).success).toBe(false);
+  });
+
+  test("AnswerResponseSchema accepts valid answers and rejects command/risk fields", () => {
+    const answer = AnswerResponseSchema.parse({
+      intent: "summarize",
+      answer: "Short summary.",
+      inputSummary: "stdin: 10 B",
+      requiresClarification: false,
+      clarificationQuestion: null
+    });
+    expect(answer.citations).toEqual([]);
+    expect(AnswerResponseSchema.safeParse({ ...answer, command: "ls" }).success).toBe(false);
+    expect(AnswerResponseSchema.safeParse({ ...answer, allow: true }).success).toBe(false);
+    expect(AnswerResponseSchema.safeParse({ ...answer, answer: "" }).success).toBe(false);
+  });
+
+  test("LLMResponseSchema discriminates by kind", () => {
+    expect(LLMResponseSchema.parse({ kind: "command", ...proposal }).kind).toBe("command");
+    expect(
+      LLMResponseSchema.parse({
+        kind: "answer",
+        intent: "summarize",
+        answer: "Done.",
+        inputSummary: null,
+        requiresClarification: false,
+        clarificationQuestion: null
+      }).kind
+    ).toBe("answer");
+    expect(LLMResponseSchema.safeParse({ ...proposal }).success).toBe(false);
+  });
+
+  test("config defaults include top-level stdin", () => {
+    const config = NeoaskConfigSchema.parse({});
+    expect(config.stdin).toEqual({ enabled: true, maxBytes: 65536, historyPreviewBytes: 4096 });
+    expect("stdin" in config.context).toBe(false);
+    expect(config.llm.provider).toBe("openai-compatible");
+    expect(config.llm.apiKeyEnv).toBe("OPENROUTER_API_KEY");
+  });
+
+  test("typed errors have stable names", () => {
+    for (const ErrorClass of [ConfigError, LLMError, SchemaValidationError, SafetyError, ExecutionError, UserCancelledError]) {
+      expect(new ErrorClass("x").name).toBe(ErrorClass.name);
+    }
+  });
+});
+
+describe("history and paths", () => {
+  test("history append/read round-trips and redacts secrets", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "neoask-history-"));
+    const file = path.join(dir, "history.jsonl");
+    const entry: HistoryEntry = {
+      id: "1",
+      timestamp: "2026-05-03T00:00:00.000Z",
+      cwd: dir,
+      os: "darwin",
+      shell: "zsh",
+      userPrompt: "use OPENAI_API_KEY=sk-secret123456789",
+      responseMode: "command",
+      proposal,
+      safety: { verdict: "allow", findings: [], source: "fallback" },
+      decision: "ran",
+      execution: {
+        command: proposal.command,
+        executionMode: "argv",
+        cwd: dir,
+        startedAt: "2026-05-03T00:00:00.000Z",
+        endedAt: "2026-05-03T00:00:01.000Z",
+        exitCode: 0,
+        stdoutPreview: "token=abc1234567890000"
+      },
+      provider: "openai-compatible",
+      model: "openrouter/auto"
+    };
+    await appendHistoryEntry(file, entry);
+    const read = await readHistoryEntries(file);
+    expect(read).toHaveLength(1);
+    expect(read[0]?.userPrompt).toContain("[REDACTED]");
+    expect(read[0]?.decision).toBe("ran");
+  });
+
+  test("interrupted run fixture round-trips as decision ran with SIGINT", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "neoask-sigint-"));
+    const file = path.join(dir, "history.jsonl");
+    await appendHistoryEntry(file, {
+      id: "sigint",
+      timestamp: "2026-05-03T00:00:00.000Z",
+      cwd: dir,
+      os: "linux",
+      shell: "bash",
+      userPrompt: "sleep",
+      responseMode: "command",
+      proposal,
+      safety: { verdict: "allow", findings: [], source: "fallback" },
+      decision: "ran",
+      execution: {
+        command: "sleep 10",
+        executionMode: "argv",
+        cwd: dir,
+        startedAt: "2026-05-03T00:00:00.000Z",
+        endedAt: "2026-05-03T00:00:01.000Z",
+        exitCode: null,
+        signal: "SIGINT"
+      },
+      provider: "openai",
+      model: "gpt-5.2"
+    });
+    expect((await readHistoryEntries(file))[0]?.execution?.signal).toBe("SIGINT");
+  });
+
+  test("paths resolve for darwin linux and windows", () => {
+    expect(getNeoaskPaths({ platform: "darwin", homeDir: "/Users/me" }).configFile).toBe("/Users/me/.config/neoask/config.json");
+    expect(getNeoaskPaths({ platform: "linux", homeDir: "/home/me" }).historyFile).toBe("/home/me/.local/share/neoask/history.jsonl");
+    expect(
+      getNeoaskPaths({
+        platform: "windows",
+        homeDir: "C:\\Users\\me",
+        env: { APPDATA: "C:\\Users\\me\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" }
+      }).tirithPath
+    ).toBe("C:\\Users\\me\\AppData\\Local\\neoask\\bin\\tirith.exe");
+  });
+});
