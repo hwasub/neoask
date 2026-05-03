@@ -49,10 +49,21 @@ describe("FallbackSafetyEngine", () => {
     expect((await engine.checkCommand("sudo rm -rf /")).verdict).toBe("block");
   });
 
-  test("normalization joins continuations but preserves quotes and comments", () => {
+  test("normalization joins continuations but preserves quotes and inline comments", () => {
     expect(normalizeCommandForFallback("rm -rf \\\n /")).toBe("rm -rf /");
     expect(normalizeCommandForFallback("echo \"rm -rf /\" # comment")).toContain("# comment");
     expect(normalizeCommandForFallback("echo\t hello\nworld")).toBe("echo hello world");
+  });
+
+  test("normalization drops comment-only lines", () => {
+    expect(normalizeCommandForFallback("# git reset --hard\necho safe")).toBe("echo safe");
+    expect(normalizeCommandForFallback("  # leading whitespace\nls")).toBe("ls");
+  });
+
+  test("comment-only lines do not trigger fallback rules", async () => {
+    const engine = new FallbackSafetyEngine();
+    const result = await engine.checkCommand("# rm -rf /\necho ok");
+    expect(result.verdict).toBe("allow");
   });
 });
 
