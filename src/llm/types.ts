@@ -45,6 +45,7 @@ export interface GitContext {
 export interface RuntimeContext {
   cwd: string;
   os: RuntimeOS;
+  osVersion: string;
   arch: RuntimeArch;
   shell: RuntimeShell;
   cwdExists: boolean;

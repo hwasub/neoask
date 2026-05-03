@@ -18,11 +18,12 @@ describe("ask flow acceptance scenarios", () => {
     const history: HistoryEntry[] = [];
     const safety = sequenceSafety([allow()]);
     const execution: ExecutionResult = execResult("git branch --show-current");
+    const output = captureSink();
     await runAskFlow("show current git branch", {}, {
       config: config(),
       llm: fakeLLM(command("git branch --show-current")),
       safety,
-      output: sink(),
+      output,
       stdinStream: tty(),
       promptDecision: async () => ({ type: "run" }),
       execute: async () => execution,
@@ -32,6 +33,7 @@ describe("ask flow acceptance scenarios", () => {
     });
 
     expect(safety.calls).toEqual(["git branch --show-current"]);
+    expect(output.text()).toContain("Executed command : git branch --show-current");
     expect(history.at(-1)?.decision).toBe("ran");
     expect(history.at(-1)?.execution?.command).toBe("git branch --show-current");
   });
@@ -89,12 +91,12 @@ describe("ask flow acceptance scenarios", () => {
     expect(history.map((entry) => entry.decision)).toEqual(["edited", "ran"]);
   });
 
-  test("preflight selection becomes a rechecked proposal before execution", async () => {
+  test("alternative selection becomes a rechecked proposal before execution", async () => {
     const history: HistoryEntry[] = [];
     const safety = sequenceSafety([allow(), allow()]);
     const proposal = {
       ...command("deploy --prod"),
-      preflightCommands: [{ command: "git status --short", reason: "inspect changes first" }]
+      alternatives: [{ label: "dry-run deployment", command: "deploy --prod --dry-run" }]
     };
     await runAskFlow("deploy", {}, {
       config: config(),
@@ -102,16 +104,16 @@ describe("ask flow acceptance scenarios", () => {
       safety,
       output: sink(),
       stdinStream: tty(),
-      promptDecision: async () => ({ type: safety.calls.length === 1 ? "run_preflight" : "run", index: 0 }),
-      execute: async () => execResult("git status --short"),
+      promptDecision: async () => ({ type: safety.calls.length === 1 ? "run_alternative" : "run", index: 0 }),
+      execute: async () => execResult("deploy --prod --dry-run"),
       appendHistory: async (entry) => {
         history.push(entry);
       }
     });
 
-    expect(safety.calls).toEqual(["deploy --prod", "git status --short"]);
+    expect(safety.calls).toEqual(["deploy --prod", "deploy --prod --dry-run"]);
     expect(history.map((entry) => entry.decision)).toEqual(["edited", "ran"]);
-    expect(history.at(-1)?.proposal?.command).toBe("git status --short");
+    expect(history.at(-1)?.proposal?.command).toBe("deploy --prod --dry-run");
   });
 
   test("warned command can be cancelled without execution", async () => {
@@ -311,7 +313,6 @@ function command(commandText: string): CommandProposal {
     argv: { program: commandText.split(" ")[0] ?? commandText, args: commandText.split(" ").slice(1) },
     cwdRequired: false,
     explanation: "test",
-    preflightCommands: [],
     alternatives: [],
     requiresClarification: false,
     clarificationQuestion: null
@@ -405,6 +406,17 @@ function sink(): Writable {
       callback();
     }
   });
+}
+
+function captureSink(): Writable & { text: () => string } {
+  const chunks: string[] = [];
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(String(chunk));
+      callback();
+    }
+  });
+  return Object.assign(stream, { text: () => chunks.join("") });
 }
 
 function tty(): Readable & { isTTY?: boolean } {

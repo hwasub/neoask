@@ -140,17 +140,18 @@ export async function runChatTurn(session: Session, userMessage: string, depende
       continue;
     }
 
-    if (decision.type === "run_preflight" || decision.type === "run_alternative") {
+    if (decision.type === "run_alternative") {
       await appendHistory(historyEntry(config, cwd, userMessage, "command", { proposal, safety: safetyResult, decision: "edited" }));
       const selected = selectedSuggestedCommand(proposal, decision);
       if (selected === undefined) continue;
-      proposal = proposalFromSuggestedCommand(proposal, selected.command, decision.type === "run_preflight" ? "preflight" : "alternative");
+      proposal = proposalFromSuggestedCommand(proposal, selected.command, "alternative");
       next = recordProposal(addTurn(next, { role: "user", content: `Select ${decision.type}: ${selected.command}` }), proposal);
       continue;
     }
 
     if (decision.type === "run") {
       const execution = await (dependencies.execute ?? ((current) => executeCommand(current, { cwd })))(proposal);
+      output.write(`Executed command : ${proposal.command}\n`);
       next = recordExecution(next, execution);
       await appendHistory(historyEntry(config, cwd, userMessage, "command", { proposal, safety: safetyResult, decision: "ran", execution }));
       return addTurn(next, summarizeAssistantTurn({ proposal, safety: safetyResult, execution }));
@@ -169,7 +170,6 @@ export async function runChatTurn(session: Session, userMessage: string, depende
 
 function selectedSuggestedCommand(proposal: CommandProposal, decision: Decision): { command: string } | undefined {
   const index = decision.index ?? 0;
-  if (decision.type === "run_preflight") return proposal.preflightCommands[index];
   if (decision.type === "run_alternative") return proposal.alternatives[index];
   return undefined;
 }

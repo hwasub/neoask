@@ -25,7 +25,7 @@ export function proposalFromEditedCommand(
 export function proposalFromSuggestedCommand(
   previous: CommandProposal,
   command: string,
-  source: "preflight" | "alternative"
+  source: "alternative"
 ): CommandProposal {
   return proposalFromCommand(previous, command, `Selected ${source} command. It will be checked before execution.`);
 }

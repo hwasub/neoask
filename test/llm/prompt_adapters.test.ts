@@ -15,7 +15,6 @@ const commandJson = JSON.stringify({
   argv: { program: "git", args: ["status"] },
   cwdRequired: false,
   explanation: "Shows status.",
-  preflightCommands: [],
   alternatives: [],
   requiresClarification: false,
   clarificationQuestion: null
@@ -34,6 +33,8 @@ const answerJson = JSON.stringify({
 describe("prompt builder", () => {
   test("system instruction branches by responseMode", () => {
     expect(buildSystemInstruction("command")).toContain("Return one CommandProposal");
+    expect(buildSystemInstruction("command")).toContain("CommandProposal has no preflight field");
+    expect(buildSystemInstruction("command")).toContain("set `alternatives` to [] by default");
     expect(buildSystemInstruction("command")).not.toContain("Return one AnswerResponse");
     expect(buildSystemInstruction("answer")).toContain("Return one AnswerResponse");
     expect(buildSystemInstruction("answer")).toContain("do NOT propose a command");
@@ -43,6 +44,7 @@ describe("prompt builder", () => {
     const messages = buildPromptMessages(input("answer", "summarize sk-secret123456789", "OPENAI_API_KEY=sk-secret123456789"));
     const joined = messages.map((message) => message.content).join("\n");
     expect(joined).toContain("Runtime context");
+    expect(joined).toContain("\"osVersion\"");
     expect(joined).toContain("[REDACTED]");
     expect(joined).not.toContain("sk-secret123456789");
   });
@@ -506,6 +508,7 @@ function input(responseMode: "command" | "answer", userPrompt = "git status", st
     context: {
       cwd: "/tmp/project",
       os: "darwin",
+      osVersion: "14.4.1",
       arch: "arm64",
       shell: "zsh",
       cwdExists: true,
@@ -533,6 +536,7 @@ function conversationInput(userMessage: string): ConversationInput {
     context: {
       cwd: "/tmp/project",
       os: "darwin",
+      osVersion: "14.4.1",
       arch: "arm64",
       shell: "zsh",
       cwdExists: true,

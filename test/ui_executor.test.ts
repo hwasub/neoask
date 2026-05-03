@@ -19,7 +19,6 @@ const proposal: CommandProposal = {
   argv: { program: "echo", args: ["hi"] },
   cwdRequired: false,
   explanation: "Prints hi.",
-  preflightCommands: [],
   alternatives: [],
   requiresClarification: false,
   clarificationQuestion: null
@@ -37,12 +36,11 @@ describe("UI decisions and renderers", () => {
   test("allow and warn choices can expose runnable suggestions", () => {
     const withSuggestions = {
       ...proposal,
-      preflightCommands: [{ command: "pwd", reason: "inspect cwd" }],
       alternatives: [{ label: "short", command: "ls" }]
     };
-    expect(getDecisionChoices(safety("allow"), false, withSuggestions).map((choice) => choice.value)).toContain("run_preflight");
+    expect(getDecisionChoices(safety("allow"), false, withSuggestions).map((choice) => choice.value)).toContain("run_alternative");
     expect(getDecisionChoices(safety("warn"), false, withSuggestions).map((choice) => choice.value)).toContain("run_alternative");
-    expect(getDecisionChoices(safety("block"), false, withSuggestions).map((choice) => choice.value)).not.toContain("run_preflight");
+    expect(getDecisionChoices(safety("block"), false, withSuggestions).map((choice) => choice.value)).not.toContain("run_alternative");
   });
 
   test("fallback-used notice appears", () => {
@@ -68,7 +66,6 @@ describe("UI decisions and renderers", () => {
     const rendered = renderProposal(
       {
         ...proposal,
-        preflightCommands: [{ command: "pwd", reason: "inspect cwd" }],
         alternatives: [{ label: "short", command: "ls" }]
       },
       safety("allow"),
@@ -76,7 +73,7 @@ describe("UI decisions and renderers", () => {
       { mode: "plain", color: "never", compact: true }
     );
     expect(rendered).toContain("Command $ echo hi");
-    expect(rendered).not.toContain("Preflight commands");
+    expect(rendered).not.toContain("Alternatives");
     expect(rendered).not.toContain("\u001b[");
   });
 

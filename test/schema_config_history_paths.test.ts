@@ -26,7 +26,6 @@ const proposal: CommandProposal = {
   argv: { program: "git", args: ["branch", "--show-current"] },
   cwdRequired: false,
   explanation: "Shows the current Git branch.",
-  preflightCommands: [],
   alternatives: [],
   requiresClarification: false,
   clarificationQuestion: null
@@ -184,6 +183,32 @@ describe("history and paths", () => {
     expect(read).toHaveLength(1);
     expect(read[0]?.userPrompt).toContain("[REDACTED]");
     expect(read[0]?.decision).toBe("ran");
+  });
+
+  test("history reader drops legacy preflight proposal fields", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "neoask-history-legacy-"));
+    const file = path.join(dir, "history.jsonl");
+    await writeFile(
+      file,
+      `${JSON.stringify({
+        id: "legacy",
+        timestamp: "2026-05-03T00:00:00.000Z",
+        cwd: dir,
+        os: "darwin",
+        shell: "zsh",
+        userPrompt: "status",
+        responseMode: "command",
+        proposal: { ...proposal, preflightCommands: [{ command: "pwd", reason: "legacy field" }] },
+        safety: { verdict: "allow", findings: [], source: "fallback" },
+        decision: "cancelled",
+        provider: "openai-compatible",
+        model: "openrouter/auto"
+      })}\n`
+    );
+
+    const read = await readHistoryEntries(file);
+    expect(read[0]?.proposal?.alternatives).toEqual([]);
+    expect(JSON.stringify(read[0]?.proposal)).not.toContain("preflightCommands");
   });
 
   test("history append and config save enforce restrictive file permissions", async () => {

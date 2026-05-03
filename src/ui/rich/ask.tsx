@@ -65,13 +65,6 @@ export async function promptForRichDecision(
       hotkeyFor: (item) => decisionHotkey(item.value)
     });
 
-    if (choice.value === "run_preflight") {
-      return {
-        type: choice.value,
-        index: await promptForSuggestedCommand("Preflight command", proposal.preflightCommands, options)
-      };
-    }
-
     if (choice.value === "run_alternative") {
       return {
         type: choice.value,
@@ -241,9 +234,6 @@ function ProposalScreen(props: {
             Explanation
           </Text>
           <Text>{props.proposal.explanation}</Text>
-          {props.proposal.preflightCommands.length > 0 ? (
-            <SuggestionList title="Preflight" items={props.proposal.preflightCommands} />
-          ) : null}
           {props.proposal.alternatives.length > 0 ? <SuggestionList title="Alternatives" items={props.proposal.alternatives} /> : null}
         </Box>
         <SafetyPanel safety={props.safety} />
@@ -364,7 +354,6 @@ function ActionList<T>(props: { choices: T[]; selected: number; renderChoice: (c
 
 function decisionHotkey(type: DecisionChoice["value"]): string {
   if (type === "run") return "r";
-  if (type === "run_preflight") return "p";
   if (type === "run_alternative") return "a";
   if (type === "edit") return "e";
   if (type === "follow_up") return "f";
@@ -388,6 +377,7 @@ function SuggestionList(props: { title: string; items: Array<{ command: string; 
           <Text>
             {index + 1}. <Text color="green">{item.command}</Text>
           </Text>
+          {item.label !== undefined ? <Text color="gray">   {item.label}</Text> : null}
           {item.reason !== undefined ? <Text color="gray">   {item.reason}</Text> : null}
         </Box>
       ))}

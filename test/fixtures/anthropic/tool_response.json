@@ -18,7 +18,6 @@
         },
         "cwdRequired": false,
         "explanation": "Shows the current Git working tree status.",
-        "preflightCommands": [],
         "alternatives": [],
         "requiresClarification": false,
         "clarificationQuestion": null

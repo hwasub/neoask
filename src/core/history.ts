@@ -7,6 +7,12 @@ import { redactUnknown } from "../utils/redact.js";
 import { parseJsonLine, stringifyJsonLine } from "../utils/json.js";
 import { ExecutionResultSchema } from "./executor.js";
 
+const HistoryCommandProposalSchema = z.preprocess((value) => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const { preflightCommands: _preflightCommands, ...rest } = value as Record<string, unknown>;
+  return rest;
+}, CommandProposalSchema);
+
 export const HistoryDecisionSchema = z.enum([
   "ran",
   "edited",
@@ -25,7 +31,7 @@ export const HistoryEntrySchema = z
     shell: z.enum(["bash", "zsh", "fish", "powershell", "cmd", "unknown"]),
     userPrompt: z.string(),
     responseMode: z.enum(["command", "answer"]),
-    proposal: CommandProposalSchema.optional(),
+    proposal: HistoryCommandProposalSchema.optional(),
     answer: AnswerResponseSchema.optional(),
     safety: SafetyCheckResultSchema.optional(),
     decision: HistoryDecisionSchema,

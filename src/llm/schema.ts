@@ -14,14 +14,6 @@ export const CommandProposalSchema = z
       .nullable(),
     cwdRequired: z.boolean(),
     explanation: z.string().min(1),
-    preflightCommands: z.array(
-      z
-        .object({
-          command: z.string().min(1),
-          reason: z.string().min(1)
-        })
-        .strict()
-    ),
     alternatives: z.array(
       z
         .object({
@@ -29,7 +21,7 @@ export const CommandProposalSchema = z
           command: z.string().min(1)
         })
         .strict()
-    ),
+    ).max(3),
     requiresClarification: z.boolean(),
     clarificationQuestion: z.string().nullable()
   })

@@ -8,7 +8,6 @@ export type DecisionType =
   | "follow_up"
   | "safer_alternative"
   | "continue_chat"
-  | "run_preflight"
   | "run_alternative"
   | "retry_safety"
   | "cancel";
@@ -74,7 +73,6 @@ export async function promptForDecision(
     choices,
     default: choices[0]?.value
   });
-  if (answer === "run_preflight") return { type: answer, index: await promptForSuggestedCommand("Preflight command", proposal?.preflightCommands ?? []) };
   if (answer === "run_alternative") return { type: answer, index: await promptForSuggestedCommand("Alternative command", proposal?.alternatives ?? []) };
   return { type: answer };
 }
@@ -96,7 +94,6 @@ export async function promptForFollowUp(): Promise<string> {
 
 function getSuggestionChoices(proposal: CommandProposal | undefined): DecisionChoice[] {
   const choices: DecisionChoice[] = [];
-  if ((proposal?.preflightCommands.length ?? 0) > 0) choices.push({ name: "Run preflight command", value: "run_preflight" });
   if ((proposal?.alternatives.length ?? 0) > 0) choices.push({ name: "Run alternative command", value: "run_alternative" });
   return choices;
 }

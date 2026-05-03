@@ -36,8 +36,11 @@ export function buildSystemInstruction(responseMode: ResponseMode): string {
     "The user wants a shell command. Return one CommandProposal:",
     "- one primary command in `command`,",
     "- short `explanation`,",
-    "- prefer inspect-first commands when the task is ambiguous or potentially destructive,",
-    "- preflightCommands and alternatives are display-only — neoask will not auto-run them,",
+    "- target the provided runtime context: OS, OS version, architecture, shell, cwd, project markers, and Git context,",
+    "- if the request is ambiguous or a prerequisite is uncertain, ask one clarifying question instead of adding checklist commands,",
+    "- do not include preflight, prerequisite-check, or placeholder commands; CommandProposal has no preflight field,",
+    "- set `alternatives` to [] by default; include alternatives only when there is a genuinely useful, different executable way to achieve the same goal,",
+    "- alternatives must not be explanations, echo placeholders, redundant command variants, or prerequisite checks,",
     "- do not return text outside the structured object."
   ].join("\n");
 }
@@ -48,6 +51,8 @@ export function buildContinuationSystemInstruction(): string {
     "The user is continuing an existing neoask session.",
     "Return one CommandProposal when the latest user message needs a shell command or safer command alternative.",
     "Return one AnswerResponse when the latest user message asks for explanation, analysis, summarization, or clarification.",
+    "Use the provided runtime context when choosing OS-, architecture-, and shell-specific syntax.",
+    "Do not include preflight, prerequisite-check, or placeholder commands. Set `alternatives` to [] unless a genuinely useful alternate executable command is needed.",
     "Do not include a `kind` field; neoask will add it after validation.",
     "Do not return text outside the structured object."
   ].join("\n");
@@ -58,6 +63,7 @@ export function buildPromptMessages(input: CommandGenerationInput): PromptMessag
     responseMode: input.responseMode,
     cwd: input.cwd,
     os: input.os,
+    osVersion: input.context.osVersion,
     arch: input.arch,
     shell: input.shell,
     runtimeContext: input.context,
@@ -110,6 +116,8 @@ export function buildConversationMessages(input: ConversationInput): PromptMessa
           {
             cwd: input.cwd,
             os: input.os,
+            osVersion: input.context.osVersion,
+            arch: input.context.arch,
             shell: input.shell,
             runtimeContext: input.context,
             lastProposal: input.lastProposal,

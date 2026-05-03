@@ -173,6 +173,7 @@ export async function runAskFlow(
 
     if (decision.type === "run") {
       const execution = await (dependencies.execute ?? ((current) => executeCommand(current, { cwd })))(proposal);
+      output.write(`Executed command : ${proposal.command}\n`);
       session = recordExecution(session, execution);
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "ran", execution }));
       return;
@@ -188,11 +189,11 @@ export async function runAskFlow(
       continue;
     }
 
-    if (decision.type === "run_preflight" || decision.type === "run_alternative") {
+    if (decision.type === "run_alternative") {
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "edited" }));
       const selected = selectedSuggestedCommand(proposal, decision);
       if (selected === undefined) continue;
-      proposal = proposalFromSuggestedCommand(proposal, selected.command, decision.type === "run_preflight" ? "preflight" : "alternative");
+      proposal = proposalFromSuggestedCommand(proposal, selected.command, "alternative");
       session = recordProposal(addTurn(session, { role: "user", content: `Select ${decision.type}: ${selected.command}` }), proposal);
       continue;
     }
@@ -342,7 +343,6 @@ export async function runAskCommand(request: string, options: AskCliOptions = {}
 
 function selectedSuggestedCommand(proposal: CommandProposal, decision: Decision): { command: string } | undefined {
   const index = decision.index ?? 0;
-  if (decision.type === "run_preflight") return proposal.preflightCommands[index];
   if (decision.type === "run_alternative") return proposal.alternatives[index];
   return undefined;
 }
@@ -431,7 +431,6 @@ function createDryRunBackend(provider: NeoaskConfig["llm"]["provider"], model: s
         argv,
         cwdRequired: false,
         explanation: "Dry run proposal; no command will be executed.",
-        preflightCommands: [],
         alternatives: [],
         requiresClarification: false,
         clarificationQuestion: null
@@ -457,7 +456,6 @@ function createDryRunBackend(provider: NeoaskConfig["llm"]["provider"], model: s
         argv: { program: "true", args: [] },
         cwdRequired: false,
         explanation: "Dry run follow-up proposal.",
-        preflightCommands: [],
         alternatives: [],
         requiresClarification: false,
         clarificationQuestion: null

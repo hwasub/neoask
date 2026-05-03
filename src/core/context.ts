@@ -1,5 +1,6 @@
 import { access, readFile, readdir, stat } from "node:fs/promises";
 import { constants } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { execa } from "execa";
@@ -91,6 +92,7 @@ export async function collectRuntimeContext(
   return {
     cwd,
     os: detectOS(),
+    osVersion: await collectOSVersion(execaFn),
     arch: detectArch(),
     shell: detectShell(env),
     cwdExists,
@@ -104,6 +106,20 @@ export async function collectRuntimeContext(
       ...(packageScripts !== undefined ? { packageScripts } : {})
     }
   };
+}
+
+async function collectOSVersion(execaFn: typeof execa): Promise<string> {
+  if (process.platform === "darwin") {
+    try {
+      const result = await execaFn("sw_vers", ["-productVersion"], { reject: false });
+      const version = result.stdout.trim();
+      if (result.exitCode === 0 && version.length > 0) return version;
+    } catch {
+      // Fall back to the kernel release when the macOS product version probe is unavailable.
+    }
+  }
+
+  return os.release();
 }
 
 async function exists(filePath: string): Promise<boolean> {
