@@ -8,6 +8,7 @@ import { renderAnswer } from "../src/ui/answer.js";
 import { getDecisionChoices } from "../src/ui/prompts.js";
 import { renderProposal } from "../src/ui/proposal.js";
 import { renderSafety } from "../src/ui/safety.js";
+import { detectExecutionMode, parseSimpleArgv } from "../src/utils/shell.js";
 
 const proposal: CommandProposal = {
   intent: "echo",
@@ -117,6 +118,15 @@ describe("executeCommand", () => {
     const result = await executing;
     expect(killed).toBe(true);
     expect(result.signal).toBe("SIGINT");
+  });
+});
+
+describe("shell command parsing", () => {
+  test("escape and variable expansion force shell mode", () => {
+    expect(detectExecutionMode("echo hello\\ world")).toBe("shell");
+    expect(detectExecutionMode("echo $HOME")).toBe("shell");
+    expect(detectExecutionMode("echo ${HOME}")).toBe("shell");
+    expect(parseSimpleArgv("echo \"hello world\"")).toEqual({ program: "echo", args: ["hello world"] });
   });
 });
 

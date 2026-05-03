@@ -170,7 +170,10 @@ describe("decision policy", () => {
     const fallbackAllow = applySafetyDecision(result("error", "tirith"), result("allow", "fallback"));
     expect(fallbackAllow.verdict).toBe("warn");
     expect(fallbackAllow.findings[0]?.ruleId).toBe("primary_checker_unavailable");
-    expect(applySafetyDecision(result("error", "tirith"), result("error", "fallback")).verdict).toBe("error");
+    const doubleError = applySafetyDecision(result("error", "tirith"), result("error", "fallback"));
+    expect(doubleError.verdict).toBe("error");
+    expect(doubleError.source).toBe("tirith");
+    expect(doubleError.findings.map((finding) => finding.ruleId)).toContain("both_engines_failed");
   });
 });
 

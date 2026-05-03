@@ -5,7 +5,7 @@ import os from "node:os";
 import { mergeModelConfig, NeoaskConfigSchema, saveConfig } from "../src/core/config.js";
 import { appendHistoryEntry, readHistoryEntries, type HistoryEntry } from "../src/core/history.js";
 import { getNeoaskPaths } from "../src/core/paths.js";
-import { redactConfigForDisplay } from "../src/commands/config.js";
+import { redactConfigForDisplay, resolveConfigEditor } from "../src/commands/config.js";
 import { CommandProposalSchema, AnswerResponseSchema, LLMResponseSchema, type CommandProposal } from "../src/llm/schema.js";
 import { openAICompatibleSafeDefaults, parseApiKeyInput } from "../src/ui/modelSetup.js";
 import {
@@ -121,6 +121,16 @@ describe("schemas and config", () => {
     expect(display.llm.apiKey).toBe("[REDACTED]");
     expect(display.llm.apiKeyEnv).toBe(config.llm.apiKeyEnv);
     expect(JSON.stringify(display)).not.toContain("sk-secret123456789");
+  });
+
+  test("config editor resolution honors VISUAL EDITOR and platform fallbacks", () => {
+    expect(resolveConfigEditor("/tmp/config.json", { VISUAL: "code --wait", EDITOR: "vim" }, "linux")).toEqual({
+      file: "code",
+      args: ["--wait", "/tmp/config.json"]
+    });
+    expect(resolveConfigEditor("/tmp/config.json", { EDITOR: "vim" }, "linux")).toEqual({ file: "vim", args: ["/tmp/config.json"] });
+    expect(resolveConfigEditor("/tmp/config.json", {}, "darwin")).toEqual({ file: "open", args: ["-W", "/tmp/config.json"] });
+    expect(resolveConfigEditor("C:\\config.json", {}, "win32")).toEqual({ file: "notepad", args: ["C:\\config.json"] });
   });
 
   test("user-facing errors use type-specific next steps", () => {

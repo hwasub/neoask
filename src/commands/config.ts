@@ -1,8 +1,10 @@
 import { rm } from "node:fs/promises";
-import { loadConfig, type NeoaskConfig } from "../core/config.js";
+import { execa } from "execa";
+import { loadConfig, saveConfig, type NeoaskConfig } from "../core/config.js";
 import { getNeoaskPaths } from "../core/paths.js";
 import { formatUserFacingError } from "../utils/errors.js";
 import { redactText } from "../utils/redact.js";
+import { parseSimpleArgv } from "../utils/shell.js";
 
 export async function runConfigCommand(action = "show"): Promise<void> {
   const paths = getNeoaskPaths();
@@ -17,7 +19,11 @@ export async function runConfigCommand(action = "show"): Promise<void> {
       return;
     }
     if (action === "edit") {
-      process.stdout.write(`Edit ${paths.configFile} with your preferred editor.\n`);
+      await saveConfig(await loadConfig(paths.configFile), paths.configFile);
+      const editor = resolveConfigEditor(paths.configFile);
+      await execa(editor.file, editor.args, { stdio: "inherit" });
+      await loadConfig(paths.configFile);
+      process.stdout.write(`Validated ${paths.configFile}\n`);
       return;
     }
     process.stdout.write(`${redactText(JSON.stringify(redactConfigForDisplay(await loadConfig()), null, 2))}\n`);
@@ -25,6 +31,27 @@ export async function runConfigCommand(action = "show"): Promise<void> {
     process.stderr.write(`${redactText(formatUserFacingError(error))}\n`);
     process.exitCode = 1;
   }
+}
+
+export interface ConfigEditorCommand {
+  file: string;
+  args: string[];
+}
+
+export function resolveConfigEditor(
+  configFile: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): ConfigEditorCommand {
+  const editor = (env.VISUAL ?? env.EDITOR)?.trim();
+  if (editor !== undefined && editor.length > 0) {
+    const parsed = parseSimpleArgv(editor);
+    if (parsed !== null) return { file: parsed.program, args: [...parsed.args, configFile] };
+  }
+
+  if (platform === "darwin") return { file: "open", args: ["-W", configFile] };
+  if (platform === "win32") return { file: "notepad", args: [configFile] };
+  return { file: "xdg-open", args: [configFile] };
 }
 
 export function redactConfigForDisplay(config: NeoaskConfig): NeoaskConfig {

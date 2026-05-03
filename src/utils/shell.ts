@@ -1,7 +1,7 @@
 import type { CommandProposal } from "../llm/schema.js";
 import type { RuntimeShell } from "./platform.js";
 
-const SHELL_OPERATOR_PATTERN = /(?:\|\||&&|[|<>;]|\$\()/;
+const SHELL_OPERATOR_PATTERN = /(?:\|\||&&|[|<>;\\]|\$\(|\$[A-Za-z_][A-Za-z0-9_]*|\$\{)/;
 
 export function detectExecutionMode(command: string): "argv" | "shell" {
   return SHELL_OPERATOR_PATTERN.test(command) ? "shell" : "argv";

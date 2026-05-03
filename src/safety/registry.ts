@@ -72,10 +72,11 @@ export function applySafetyDecision(primary: SafetyCheckResult, fallback?: Safet
 
   return {
     verdict: "error",
-    source: "fallback",
+    source: "tirith",
     fallbackUsed: true,
     primaryError: primary,
-    findings: [...primary.findings, ...fallback.findings]
+    suggestion: "Run `neoask safety status` and `neoask safety install` to repair tirith.",
+    findings: [...primary.findings, bothEnginesFailedFinding(), ...fallback.findings]
   };
 }
 
@@ -114,5 +115,14 @@ function fallbackExceptionFinding(error: unknown): SafetyFinding {
     severity: "medium",
     title: "Fallback safety checker failed",
     message: error instanceof Error ? error.message : String(error)
+  };
+}
+
+function bothEnginesFailedFinding(): SafetyFinding {
+  return {
+    ruleId: "both_engines_failed",
+    severity: "medium",
+    title: "Both safety checkers failed",
+    message: "tirith failed, and the built-in fallback checker also failed."
   };
 }
