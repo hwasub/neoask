@@ -1,6 +1,8 @@
 import type { Writable } from "node:stream";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Box, Text, render, useInput } from "ink";
+import TextInput from "ink-text-input";
+import { VERSION } from "../../commands/version.js";
 import type { UIConfig } from "../../core/config.js";
 import type { ClarificationOption, CommandPlaceholder, CommandProposal } from "../../llm/schema.js";
 import type { StdinContext } from "../../llm/types.js";
@@ -253,35 +255,143 @@ export async function promptForRichPlaceholderValues(
   options: RichPromptOptions,
   screen: RichProposalState
 ): Promise<Record<string, string>> {
+  if (placeholders.length === 0) return {};
   try {
-    const values: Record<string, string> = {};
-    let currentScreen = screen;
-    for (const placeholder of placeholders) {
-      values[placeholder.name] = await promptForRichInput({
-        title: placeholder.prompt,
-        description: placeholder.description ?? undefined,
-        initialValue: placeholder.defaultValue ?? "",
-        submitLabel: "Use value",
-        output: options.output,
-        input: options.input,
-        header: (
-          <ProposalScreen
-            request={options.request}
-            proposal={currentScreen.proposal}
-            safety={currentScreen.safety}
-            stdin={options.stdin}
-            width={streamColumns(options.output)}
-            followUpNotes={currentScreen.followUpNotes ?? []}
-          />
-        )
-      });
-      currentScreen = { ...currentScreen };
-    }
-    return values;
+    return await new Promise<Record<string, string>>((resolve, reject) => {
+      let instance: ReturnType<typeof render> | undefined;
+      const finish = (values: Record<string, string>): void => {
+        instance?.unmount();
+        resolve(values);
+      };
+      const cancel = (): void => {
+        instance?.unmount();
+        reject(new UserCancelledError());
+      };
+      instance = render(
+        <PlaceholderForm
+          placeholders={placeholders}
+          header={
+            <ProposalScreen
+              request={options.request}
+              proposal={screen.proposal}
+              safety={screen.safety}
+              stdin={options.stdin}
+              width={streamColumns(options.output)}
+              followUpNotes={screen.followUpNotes ?? []}
+            />
+          }
+          onSubmit={finish}
+          onCancel={cancel}
+        />,
+        renderOptions(options)
+      );
+    });
   } catch (error) {
     if (error instanceof UserCancelledError) throw error;
     return promptForPlaceholderValues(placeholders);
   }
+}
+
+function PlaceholderForm(props: {
+  placeholders: CommandPlaceholder[];
+  header: ReactNode;
+  onSubmit: (values: Record<string, string>) => void;
+  onCancel: () => void;
+}): ReactElement {
+  const [values, setValues] = useState<string[]>(() => props.placeholders.map((placeholder) => placeholder.defaultValue ?? ""));
+  const [focused, setFocused] = useState(0);
+  const [showError, setShowError] = useState(false);
+
+  const advance = (): void => setFocused((current) => Math.min(current + 1, props.placeholders.length - 1));
+  const retreat = (): void => setFocused((current) => Math.max(current - 1, 0));
+
+  const trySubmit = (): void => {
+    const missing = values.findIndex((value) => value.trim().length === 0);
+    if (missing >= 0) {
+      setFocused(missing);
+      setShowError(true);
+      return;
+    }
+    const result: Record<string, string> = {};
+    props.placeholders.forEach((placeholder, index) => {
+      result[placeholder.name] = values[index] ?? "";
+    });
+    props.onSubmit(result);
+  };
+
+  useInput((input, key) => {
+    if ((key.ctrl && input === "c") || key.escape) {
+      props.onCancel();
+      return;
+    }
+    if (key.tab && key.shift) {
+      retreat();
+      return;
+    }
+    if (key.tab || key.downArrow) {
+      advance();
+      return;
+    }
+    if (key.upArrow) {
+      retreat();
+    }
+  });
+
+  const setValueAt = (index: number) => (next: string): void => {
+    setValues((current) => current.map((value, position) => (position === index ? next : value)));
+    if (showError) setShowError(false);
+  };
+
+  const handleSubmit = (): void => {
+    if (focused < props.placeholders.length - 1) {
+      advance();
+      return;
+    }
+    trySubmit();
+  };
+
+  return (
+    <Box flexDirection="column">
+      {props.header}
+      <Box marginTop={1} flexDirection="column">
+        <Text color="cyan" bold>
+          Fill in values
+        </Text>
+        {props.placeholders.map((placeholder, index) => {
+          const isFocused = focused === index;
+          const valueEmpty = (values[index] ?? "").trim().length === 0;
+          const flagMissing = showError && valueEmpty;
+          return (
+            <Box key={placeholder.name} flexDirection="column" marginTop={1}>
+              <Text>
+                <Text color={isFocused ? "green" : "cyan"} bold>
+                  {`<${placeholder.name}>`}
+                </Text>
+                {placeholder.description !== null ? <Text color="gray">  {placeholder.description}</Text> : null}
+              </Text>
+              <Box borderStyle="single" borderColor={flagMissing ? "red" : isFocused ? "green" : "gray"} paddingX={1}>
+                <TextInput
+                  value={values[index] ?? ""}
+                  focus={isFocused}
+                  onChange={setValueAt(index)}
+                  onSubmit={handleSubmit}
+                />
+              </Box>
+            </Box>
+          );
+        })}
+        {showError ? (
+          <Box marginTop={1}>
+            <Text color="red">All values are required.</Text>
+          </Box>
+        ) : null}
+        <Box marginTop={1}>
+          <Text color="green">Enter: next/submit</Text>
+          <Text color="gray">  Tab/Shift+Tab/Up/Down: move  Esc/Ctrl+C: cancel</Text>
+        </Box>
+      </Box>
+    </Box>
+  );
 }
 
 async function promptForSuggestedCommand(
@@ -314,7 +424,11 @@ interface ChoicePromptProps<T> {
 }
 
 function promptForRichChoice<T>(props: ChoicePromptProps<T>): Promise<T> {
-  return new Promise<T>((resolve) => {
+  return new Promise<T>((resolve, reject) => {
+    if (props.choices.length === 0) {
+      reject(new UserCancelledError("No choices available."));
+      return;
+    }
     let instance: ReturnType<typeof render> | undefined;
     const finish = (value: T): void => {
       instance?.unmount();
@@ -429,6 +543,7 @@ function ProposalScreen(props: {
 }): ReactElement {
   const wide = props.width >= 96;
   const placeholders = placeholdersForCommand(props.proposal);
+  const showSafetyPanel = props.safety !== undefined || placeholders.length === 0;
   return (
     <Frame width={props.width}>
       <Header />
@@ -450,7 +565,7 @@ function ProposalScreen(props: {
           {props.followUpNotes !== undefined && props.followUpNotes.length > 0 ? <FollowUpNotes notes={props.followUpNotes} /> : null}
           {props.proposal.alternatives.length > 0 ? <SuggestionList title="Alternatives" items={props.proposal.alternatives} /> : null}
         </Box>
-        <SafetyPanel safety={props.safety} />
+        {showSafetyPanel ? <SafetyPanel safety={props.safety} /> : null}
       </Box>
     </Frame>
   );
@@ -517,22 +632,12 @@ function TextInputPrompt(props: {
 }): ReactElement {
   const [value, setValue] = useState(props.initialValue);
   useInput((input, key) => {
-    if ((key.ctrl && input === "c") || key.escape) {
-      props.onCancel();
-      return;
-    }
-    if (key.return && value.trim().length > 0) {
-      props.onSubmit(value);
-      return;
-    }
-    if (key.backspace || key.delete) {
-      setValue((current) => current.slice(0, -1));
-      return;
-    }
-    if (!key.ctrl && !key.meta && input.length > 0) {
-      setValue((current) => `${current}${input}`);
-    }
+    if ((key.ctrl && input === "c") || key.escape) props.onCancel();
   });
+  const handleSubmit = (submitted: string): void => {
+    if (submitted.trim().length === 0) return;
+    props.onSubmit(submitted);
+  };
 
   return (
     <Box flexDirection="column">
@@ -546,12 +651,11 @@ function TextInputPrompt(props: {
       </Text>
       {props.description !== undefined ? <Text color="gray">{props.description}</Text> : null}
       <Box marginTop={1} borderStyle="single" borderColor="gray" paddingX={1}>
-        <Text color="green">{value}</Text>
-        <Text color="cyan">_</Text>
+        <TextInput value={value} onChange={setValue} onSubmit={handleSubmit} />
       </Box>
       <Box marginTop={1}>
         <Text color="green">{props.submitLabel} (Enter)</Text>
-        <Text color="gray">  Ctrl+C: cancel</Text>
+        <Text color="gray">  Esc/Ctrl+C: cancel</Text>
       </Box>
     </Box>
   );
@@ -565,7 +669,7 @@ function CommandText(props: { command: string }): ReactElement {
     if (match.index > lastIndex) parts.push(props.command.slice(lastIndex, match.index));
     const token = match[0];
     parts.push(
-      <Text key={`${match.index}:${token}`} color="black" backgroundColor="cyan">
+      <Text key={`${match.index}:${token}`} color="cyan" bold>
         {token}
       </Text>
     );
@@ -630,7 +734,7 @@ function PlaceholderList(props: { placeholders: CommandPlaceholder[] }): ReactEl
       {props.placeholders.map((placeholder) => (
         <Box key={placeholder.name} flexDirection="column">
           <Text>
-            <Text color="black" backgroundColor="cyan">
+            <Text color="cyan" bold>
               {`<${placeholder.name}>`}
             </Text>{" "}
             {placeholder.description ?? "Value required before safety check and execution."}
@@ -729,7 +833,7 @@ function Header(): ReactElement {
       <Text color="cyan" bold>
         neoask
       </Text>
-      <Text color="gray"> v0.5.0</Text>
+      <Text color="gray"> v{VERSION}</Text>
     </Box>
   );
 }

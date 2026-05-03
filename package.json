@@ -19,6 +19,7 @@
     "commander": "14.0.3",
     "execa": "9.6.1",
     "ink": "7.0.1",
+    "ink-text-input": "^6.0.0",
     "openai": "6.35.0",
     "react": "19.2.5",
     "zod": "4.4.2"
