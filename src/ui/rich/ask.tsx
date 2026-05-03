@@ -61,7 +61,8 @@ export async function promptForRichDecision(
       header: <ProposalScreen request={options.request} proposal={proposal} safety={safety} stdin={options.stdin} width={streamColumns(options.output)} />,
       output: options.output,
       input: options.input,
-      cancelValue: cancelChoice
+      cancelValue: cancelChoice,
+      hotkeyFor: (item) => decisionHotkey(item.value)
     });
 
     if (choice.value === "run_preflight") {
@@ -127,7 +128,8 @@ async function promptForSuggestedCommand(
     renderChoice: (item) => `${item.index + 1}. ${item.label ?? item.reason ?? item.command}`,
     output: options.output,
     input: options.input,
-    cancelValue: { ...commands[0], index: 0 }
+    cancelValue: { ...commands[0], index: 0 },
+    hotkeyFor: (_item, index) => String(index + 1)
   });
   return selected.index;
 }
@@ -140,6 +142,7 @@ interface ChoicePromptProps<T> {
   output: OutputStream;
   input?: InputStream | undefined;
   cancelValue?: T | undefined;
+  hotkeyFor?: ((choice: T, index: number) => string | undefined) | undefined;
 }
 
 function promptForRichChoice<T>(props: ChoicePromptProps<T>): Promise<T> {
@@ -157,6 +160,7 @@ function promptForRichChoice<T>(props: ChoicePromptProps<T>): Promise<T> {
         renderChoice={props.renderChoice}
         header={props.header}
         cancelValue={props.cancelValue}
+        hotkeyFor={props.hotkeyFor}
         onSubmit={finish}
       />,
       renderOptions(props)
@@ -254,11 +258,13 @@ function ChoicePrompt<T>(props: {
   renderChoice: (choice: T) => string;
   header?: ReactNode;
   cancelValue?: T | undefined;
+  hotkeyFor?: ((choice: T, index: number) => string | undefined) | undefined;
   onSubmit: (choice: T) => void;
 }): ReactElement {
   const [selected, setSelected] = useState(0);
   const choices = props.choices;
-  useInput((_input, key) => {
+  const hotkeys = useMemo(() => choices.map((choice, index) => normalizeHotkey(props.hotkeyFor?.(choice, index))), [choices, props.hotkeyFor]);
+  useInput((input, key) => {
     if (key.leftArrow || key.upArrow || (key.shift && key.tab)) {
       setSelected((value) => (value - 1 + choices.length) % choices.length);
       return;
@@ -270,8 +276,15 @@ function ChoicePrompt<T>(props: {
     if (key.return) {
       const choice = choices[selected];
       if (choice !== undefined) props.onSubmit(choice);
+      return;
     }
-    if ((key.ctrl && _input === "c") || key.escape) {
+    const hotkeyIndex = input.length === 1 ? hotkeys.indexOf(input.toLowerCase()) : -1;
+    if (hotkeyIndex >= 0) {
+      const choice = choices[hotkeyIndex];
+      if (choice !== undefined) props.onSubmit(choice);
+      return;
+    }
+    if ((key.ctrl && input === "c") || key.escape) {
       const choice = props.cancelValue ?? choices[0];
       if (choice !== undefined) props.onSubmit(choice);
     }
@@ -283,8 +296,8 @@ function ChoicePrompt<T>(props: {
       <Box marginTop={1}>
         <Text color="green">{props.title}</Text>
       </Box>
-      <ActionBar choices={choices} selected={selected} renderChoice={props.renderChoice} />
-      <Text color="gray">Enter: select  Arrow/Tab: move  Ctrl+C: cancel</Text>
+      <ActionList choices={choices} selected={selected} renderChoice={props.renderChoice} hotkeys={hotkeys} />
+      <Text color="gray">Enter: select  Up/Down/Tab: move  Hotkey: jump  Esc/Ctrl+C: cancel</Text>
     </Box>
   );
 }
@@ -333,16 +346,37 @@ function TextInputPrompt(props: {
   );
 }
 
-function ActionBar<T>(props: { choices: T[]; selected: number; renderChoice: (choice: T) => string }): ReactElement {
+function ActionList<T>(props: { choices: T[]; selected: number; renderChoice: (choice: T) => string; hotkeys: Array<string | undefined> }): ReactElement {
   return (
-    <Box marginY={1} flexDirection="row" gap={1}>
+    <Box marginY={1} flexDirection="column">
       {props.choices.map((choice, index) => (
-        <Box key={`${index}:${props.renderChoice(choice)}`} paddingX={2} borderStyle="single" borderColor={index === props.selected ? "green" : "gray"}>
-          <Text color={index === props.selected ? "green" : "white"}>{index === props.selected ? "> " : ""}{props.renderChoice(choice)}</Text>
+        <Box key={`${index}:${props.renderChoice(choice)}`}>
+          <Text color={index === props.selected ? "green" : "white"}>
+            {index === props.selected ? "> " : "  "}
+            {props.hotkeys[index] !== undefined ? <Text color="cyan">[{props.hotkeys[index]}] </Text> : null}
+            {props.renderChoice(choice)}
+          </Text>
         </Box>
       ))}
     </Box>
   );
+}
+
+function decisionHotkey(type: DecisionChoice["value"]): string {
+  if (type === "run") return "r";
+  if (type === "run_preflight") return "p";
+  if (type === "run_alternative") return "a";
+  if (type === "edit") return "e";
+  if (type === "follow_up") return "f";
+  if (type === "safer_alternative") return "s";
+  if (type === "continue_chat") return "c";
+  if (type === "retry_safety") return "t";
+  return "q";
+}
+
+function normalizeHotkey(value: string | undefined): string | undefined {
+  const trimmed = value?.trim().toLowerCase();
+  return trimmed === undefined || trimmed.length === 0 ? undefined : trimmed.slice(0, 1);
 }
 
 function SuggestionList(props: { title: string; items: Array<{ command: string; reason?: string; label?: string }> }): ReactElement {
