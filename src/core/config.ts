@@ -97,6 +97,7 @@ const UIConfigSchema = z.preprocess(
   (value) => value ?? {},
   z
   .object({
+    mode: z.enum(["auto", "rich", "plain"]).default("auto"),
     color: z.enum(["auto", "always", "never"]).default("auto"),
     compact: z.boolean().default(false)
     })

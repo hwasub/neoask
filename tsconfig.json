@@ -8,7 +8,7 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "skipLibCheck": true,
-    "types": ["node", "bun-types"]
+    "types": ["node", "bun-types", "react"]
   },
   "include": ["src", "test", "scripts"]
 }

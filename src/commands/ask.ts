@@ -23,6 +23,7 @@ import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
 import { renderAnswer } from "../ui/answer.js";
 import { renderProposal } from "../ui/proposal.js";
 import { promptForDecision, promptForEditedCommand, promptForFollowUp, type Decision } from "../ui/prompts.js";
+import { shouldUseRichUI } from "../ui/runtime.js";
 import { withStatus } from "../ui/status.js";
 import { formatUserFacingError } from "../utils/errors.js";
 import { detectArch, detectOS, detectShell } from "../utils/platform.js";
@@ -35,7 +36,12 @@ export interface AskCliOptions {
   stdin?: boolean;
   dryRun?: boolean;
   verbose?: boolean;
+  plain?: boolean;
+  rich?: boolean;
 }
+
+type RichAskModule = typeof import("../ui/rich/ask.js");
+type RichPromptOptions = import("../ui/rich/ask.js").RichPromptOptions;
 
 export interface AskFlowDependencies {
   config?: NeoaskConfig;
@@ -63,6 +69,7 @@ export async function runAskFlow(
   const output = dependencies.output ?? process.stdout;
   const errorOutput = dependencies.errorOutput ?? process.stderr;
   const config = dependencies.config ?? (await loadConfig(dependencies.configPath));
+  const ui = { ...config.ui, mode: options.rich === true ? "rich" : options.plain === true ? "plain" : config.ui.mode };
   const stdinConfig = { ...config.stdin, enabled: options.stdin ?? config.stdin.enabled };
   const stdin = await readStdin(stdinConfig, { stream: dependencies.stdinStream as never });
   const responseMode = decideResponseMode(request, stdin, options);
@@ -83,6 +90,7 @@ export async function runAskFlow(
   const appendHistory =
     dependencies.appendHistory ??
     ((entry: HistoryEntry) => (config.history.enabled ? appendHistoryEntry(config.history.path, entry) : Promise.resolve()));
+  const rich = await maybeCreateRichUI(request, stdin, ui, output, errorOutput, dependencies.stdinStream, dependencies.env, options.verbose);
 
   if (responseMode === "answer") {
     const answer = AnswerResponseSchema.parse(
@@ -100,7 +108,8 @@ export async function runAskFlow(
             stdin
           }),
         errorOutput,
-        options.verbose
+        options.verbose,
+        rich
       )
     );
 
@@ -130,10 +139,11 @@ export async function runAskFlow(
           context,
           stdin
         }),
-      errorOutput,
-      options.verbose
-    )
-  );
+        errorOutput,
+        options.verbose,
+        rich
+      )
+    );
 
   if (proposal.requiresClarification) {
     output.write(`${proposal.clarificationQuestion ?? "Clarification required."}\n`);
@@ -145,16 +155,19 @@ export async function runAskFlow(
   while (true) {
     const safetyResult = await safety.checkCommand(proposal.command);
     session = recordSafety(recordProposal(session, proposal), safetyResult);
-    output.write(`${renderProposal(proposal, safetyResult, stdin, config.ui)}\n`);
+    const useRichPrompt = rich !== undefined && dependencies.promptDecision === undefined && options.dryRun !== true;
+    if (!useRichPrompt) output.write(`${renderProposal(proposal, safetyResult, stdin, ui)}\n`);
 
     if (options.dryRun === true) {
       return;
     }
 
-    const decision = await (dependencies.promptDecision ?? ((result, current) => promptForDecision(result, config.safety.allowExecutionOnSafetyError, current)))(
-      safetyResult,
-      proposal
-    );
+    const decision = await (
+      dependencies.promptDecision ??
+      (useRichPrompt
+        ? (result, current) => rich.module.promptForRichDecision(result, config.safety.allowExecutionOnSafetyError, current, rich.options)
+        : (result, current) => promptForDecision(result, config.safety.allowExecutionOnSafetyError, current))
+    )(safetyResult, proposal);
 
     if (decision.type === "retry_safety") continue;
 
@@ -167,7 +180,9 @@ export async function runAskFlow(
 
     if (decision.type === "edit") {
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "edited" }));
-      const edited = await (dependencies.promptEdit ?? promptForEditedCommand)(proposal.command);
+      const edited = await (dependencies.promptEdit ?? (rich !== undefined ? (command) => rich.module.promptForRichEditedCommand(command, rich.options) : promptForEditedCommand))(
+        proposal.command
+      );
       proposal = proposalFromEditedCommand(proposal, edited, context.shell);
       session = recordProposal(addTurn(session, { role: "user", content: `Edit command: ${edited}` }), proposal);
       continue;
@@ -202,7 +217,8 @@ export async function runAskFlow(
             )
           ),
         errorOutput,
-        options.verbose
+        options.verbose,
+        rich
       );
       const handled = await handleContinuationResponse(response, config, request, cwd, stdin, output, appendHistory, session);
       if (handled.kind === "answer") return;
@@ -213,7 +229,7 @@ export async function runAskFlow(
 
     if (decision.type === "follow_up") {
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
-      const followUp = await (dependencies.promptFollowUp ?? promptForFollowUp)();
+      const followUp = await (dependencies.promptFollowUp ?? (rich !== undefined ? () => rich.module.promptForRichFollowUp(rich.options) : promptForFollowUp))();
       const response = await withModelStatus(
         "Asking model",
         () =>
@@ -229,7 +245,8 @@ export async function runAskFlow(
             lastSafetyResult: safetyResult
           }),
         errorOutput,
-        options.verbose
+        options.verbose,
+        rich
       );
       const handled = await handleContinuationResponse(
         response,
@@ -330,8 +347,42 @@ function selectedSuggestedCommand(proposal: CommandProposal, decision: Decision)
   return undefined;
 }
 
-function withModelStatus<T>(label: string, task: () => Promise<T>, stream: Writable, verbose: boolean | undefined): Promise<T> {
+async function maybeCreateRichUI(
+  request: string,
+  stdin: StdinContext,
+  ui: NeoaskConfig["ui"],
+  output: Writable,
+  errorOutput: Writable,
+  stdinStream: AskFlowDependencies["stdinStream"],
+  env: NodeJS.ProcessEnv | undefined,
+  verbose: boolean | undefined
+): Promise<{ module: RichAskModule; options: RichPromptOptions } | undefined> {
+  const input = (stdinStream ?? process.stdin) as NodeJS.ReadStream & { isTTY?: boolean };
+  const stdout = output as Writable & { isTTY?: boolean; columns?: number };
+  const stderr = errorOutput as Writable & { isTTY?: boolean };
+  if (!shouldUseRichUI({ ui, stdin: input, stdout, stderr, env, verbose })) return undefined;
+  const module = await import("../ui/rich/ask.js");
+  return {
+    module,
+    options: {
+      request,
+      stdin,
+      output: stdout,
+      input,
+      ui
+    }
+  };
+}
+
+function withModelStatus<T>(
+  label: string,
+  task: () => Promise<T>,
+  stream: Writable,
+  verbose: boolean | undefined,
+  rich: { module: RichAskModule; options: RichPromptOptions } | undefined
+): Promise<T> {
   if (verbose === true) return task();
+  if (rich !== undefined) return rich.module.withRichStatus(label, task, rich.options);
   return withStatus(label, task, { stream: stream as Writable & { isTTY?: boolean } });
 }
 

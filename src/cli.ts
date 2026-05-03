@@ -22,6 +22,8 @@ program
   .option("--no-stdin", "ignore piped stdin")
   .option("--dry-run", "render a local dry-run proposal without executing")
   .option("--verbose", "print redacted LLM provider debug details to stderr")
+  .option("--plain", "force plain terminal UI")
+  .option("--rich", "force rich terminal UI when attached to a TTY")
   .action(async (requestParts: string[] | undefined, options: AskCliOptions) => {
     const request = (requestParts ?? []).join(" ").trim();
     if (request.length === 0) {
@@ -41,6 +43,8 @@ program
   .option("--no-stdin", "ignore piped stdin")
   .option("--dry-run", "render a local dry-run proposal without executing")
   .option("--verbose", "print redacted LLM provider debug details to stderr")
+  .option("--plain", "force plain terminal UI")
+  .option("--rich", "force rich terminal UI when attached to a TTY")
   .action(async (requestParts: string[], options: AskCliOptions) => {
     await runAskCommand(requestParts.join(" "), options);
   });

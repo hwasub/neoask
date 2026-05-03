@@ -7,6 +7,7 @@ import type { SafetyCheckResult } from "../src/safety/types.js";
 import { renderAnswer } from "../src/ui/answer.js";
 import { getDecisionChoices } from "../src/ui/prompts.js";
 import { renderProposal } from "../src/ui/proposal.js";
+import { shouldUseRichUI } from "../src/ui/runtime.js";
 import { renderSafety } from "../src/ui/safety.js";
 import { withStatus } from "../src/ui/status.js";
 import { detectExecutionMode, parseSimpleArgv } from "../src/utils/shell.js";
@@ -72,11 +73,21 @@ describe("UI decisions and renderers", () => {
       },
       safety("allow"),
       undefined,
-      { color: "never", compact: true }
+      { mode: "plain", color: "never", compact: true }
     );
     expect(rendered).toContain("Command $ echo hi");
     expect(rendered).not.toContain("Preflight commands");
     expect(rendered).not.toContain("\u001b[");
+  });
+
+  test("rich UI is TTY-only and respects plain/CI fallbacks", () => {
+    const tty = { isTTY: true };
+    const plain = { isTTY: false };
+    const ui = { mode: "auto" as const, color: "auto" as const, compact: false };
+    expect(shouldUseRichUI({ ui, stdin: tty, stdout: tty, stderr: tty, env: {} })).toBe(true);
+    expect(shouldUseRichUI({ ui, stdin: tty, stdout: plain, stderr: tty, env: {} })).toBe(false);
+    expect(shouldUseRichUI({ ui, stdin: tty, stdout: tty, stderr: tty, env: { CI: "true" } })).toBe(false);
+    expect(shouldUseRichUI({ ui: { ...ui, mode: "plain" }, stdin: tty, stdout: tty, stderr: tty, env: {} })).toBe(false);
   });
 });
 
