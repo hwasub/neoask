@@ -14,6 +14,7 @@ import {
   type Decision,
   type DecisionChoice
 } from "../prompts.js";
+import { UserCancelledError } from "../../utils/errors.js";
 
 type OutputStream = Writable & { isTTY?: boolean; columns?: number };
 type InputStream = NodeJS.ReadStream & { isTTY?: boolean };
@@ -52,13 +53,15 @@ export async function promptForRichDecision(
 ): Promise<Decision> {
   try {
     const choices = getDecisionChoices(safety, allowExecutionOnSafetyError, proposal);
+    const cancelChoice = choices.find((choice) => choice.value === "cancel") ?? choices[0];
     const choice = await promptForRichChoice<DecisionChoice>({
       title: "Run this command?",
       choices,
       renderChoice: (item) => item.name,
       header: <ProposalScreen request={options.request} proposal={proposal} safety={safety} stdin={options.stdin} width={streamColumns(options.output)} />,
       output: options.output,
-      input: options.input
+      input: options.input,
+      cancelValue: cancelChoice
     });
 
     if (choice.value === "run_preflight") {
@@ -76,7 +79,8 @@ export async function promptForRichDecision(
     }
 
     return { type: choice.value };
-  } catch {
+  } catch (error) {
+    if (error instanceof UserCancelledError) return { type: "cancel" };
     return promptForDecision(safety, allowExecutionOnSafetyError, proposal);
   }
 }
@@ -90,7 +94,8 @@ export async function promptForRichEditedCommand(command: string, options: RichP
       output: options.output,
       input: options.input
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof UserCancelledError) throw error;
     return promptForEditedCommand(command);
   }
 }
@@ -104,7 +109,8 @@ export async function promptForRichFollowUp(options: RichPromptOptions): Promise
       output: options.output,
       input: options.input
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof UserCancelledError) throw error;
     return promptForFollowUp();
   }
 }
@@ -120,7 +126,8 @@ async function promptForSuggestedCommand(
     choices: commands.map((command, index) => ({ ...command, index })),
     renderChoice: (item) => `${item.index + 1}. ${item.label ?? item.reason ?? item.command}`,
     output: options.output,
-    input: options.input
+    input: options.input,
+    cancelValue: { ...commands[0], index: 0 }
   });
   return selected.index;
 }
@@ -132,6 +139,7 @@ interface ChoicePromptProps<T> {
   header?: ReactNode;
   output: OutputStream;
   input?: InputStream | undefined;
+  cancelValue?: T | undefined;
 }
 
 function promptForRichChoice<T>(props: ChoicePromptProps<T>): Promise<T> {
@@ -143,7 +151,14 @@ function promptForRichChoice<T>(props: ChoicePromptProps<T>): Promise<T> {
     };
 
     instance = render(
-      <ChoicePrompt title={props.title} choices={props.choices} renderChoice={props.renderChoice} header={props.header} onSubmit={finish} />,
+      <ChoicePrompt
+        title={props.title}
+        choices={props.choices}
+        renderChoice={props.renderChoice}
+        header={props.header}
+        cancelValue={props.cancelValue}
+        onSubmit={finish}
+      />,
       renderOptions(props)
     );
   });
@@ -158,15 +173,19 @@ interface InputPromptProps {
 }
 
 function promptForRichInput(props: InputPromptProps): Promise<string> {
-  return new Promise<string>((resolve) => {
+  return new Promise<string>((resolve, reject) => {
     let instance: ReturnType<typeof render> | undefined;
     const finish = (value: string): void => {
       instance?.unmount();
       resolve(value);
     };
+    const cancel = (): void => {
+      instance?.unmount();
+      reject(new UserCancelledError());
+    };
 
     instance = render(
-      <TextInputPrompt title={props.title} initialValue={props.initialValue} submitLabel={props.submitLabel} onSubmit={finish} />,
+      <TextInputPrompt title={props.title} initialValue={props.initialValue} submitLabel={props.submitLabel} onSubmit={finish} onCancel={cancel} />,
       renderOptions(props)
     );
   });
@@ -234,6 +253,7 @@ function ChoicePrompt<T>(props: {
   choices: T[];
   renderChoice: (choice: T) => string;
   header?: ReactNode;
+  cancelValue?: T | undefined;
   onSubmit: (choice: T) => void;
 }): ReactElement {
   const [selected, setSelected] = useState(0);
@@ -251,6 +271,10 @@ function ChoicePrompt<T>(props: {
       const choice = choices[selected];
       if (choice !== undefined) props.onSubmit(choice);
     }
+    if ((key.ctrl && _input === "c") || key.escape) {
+      const choice = props.cancelValue ?? choices[0];
+      if (choice !== undefined) props.onSubmit(choice);
+    }
   });
 
   return (
@@ -265,9 +289,19 @@ function ChoicePrompt<T>(props: {
   );
 }
 
-function TextInputPrompt(props: { title: string; initialValue: string; submitLabel: string; onSubmit: (value: string) => void }): ReactElement {
+function TextInputPrompt(props: {
+  title: string;
+  initialValue: string;
+  submitLabel: string;
+  onSubmit: (value: string) => void;
+  onCancel: () => void;
+}): ReactElement {
   const [value, setValue] = useState(props.initialValue);
   useInput((input, key) => {
+    if ((key.ctrl && input === "c") || key.escape) {
+      props.onCancel();
+      return;
+    }
     if (key.return && value.trim().length > 0) {
       props.onSubmit(value);
       return;
