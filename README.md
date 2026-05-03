@@ -55,7 +55,6 @@ The development default is OpenRouter:
 neoask "show current git branch"
 neoask ask "find files larger than 100MB here"
 cat README.md | neoask "summarize this"
-neoask chat
 ```
 
 Debug provider structured-output issues with:

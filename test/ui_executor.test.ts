@@ -29,6 +29,7 @@ describe("UI decisions and renderers", () => {
     const warnChoices = getDecisionChoices(safety("warn"));
     expect(warnChoices[0]?.value).not.toBe("run");
     expect(warnChoices.map((choice) => choice.value)).toContain("run");
+    expect(getDecisionChoices(safety("allow")).map((choice) => choice.value)).toEqual(["run", "edit", "follow_up", "cancel"]);
     expect(getDecisionChoices(safety("block")).map((choice) => choice.value)).toEqual(["safer_alternative", "edit", "cancel"]);
     expect(getDecisionChoices(safety("error")).map((choice) => choice.value)).not.toContain("run");
   });
@@ -75,6 +76,15 @@ describe("UI decisions and renderers", () => {
     expect(rendered).toContain("Command $ echo hi");
     expect(rendered).not.toContain("Alternatives");
     expect(rendered).not.toContain("\u001b[");
+  });
+
+  test("proposal rendering shows follow-up answers under explanation", () => {
+    const rendered = renderProposal(proposal, safety("allow"), undefined, { mode: "plain", color: "never", compact: false }, [
+      { question: "what does this do?", answer: "It prints a greeting." }
+    ]);
+    expect(rendered).toContain("Follow-up answers");
+    expect(rendered).toContain("Q what does this do?");
+    expect(rendered).toContain("A It prints a greeting.");
   });
 
   test("rich UI is TTY-only and respects plain/CI fallbacks", () => {

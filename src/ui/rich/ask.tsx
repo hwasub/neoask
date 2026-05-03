@@ -5,6 +5,7 @@ import type { UIConfig } from "../../core/config.js";
 import type { CommandProposal } from "../../llm/schema.js";
 import type { StdinContext } from "../../llm/types.js";
 import type { SafetyCheckResult, SafetyFinding, SafetyVerdict } from "../../safety/types.js";
+import type { FollowUpNote } from "../followUp.js";
 import { formatBytes } from "../formatting.js";
 import {
   getDecisionChoices,
@@ -27,11 +28,22 @@ export interface RichPromptOptions {
   ui: UIConfig;
 }
 
-export async function withRichStatus<T>(label: string, task: () => Promise<T>, options: RichPromptOptions): Promise<T> {
+export interface RichProposalState {
+  proposal: CommandProposal;
+  safety: SafetyCheckResult;
+  followUpNotes?: FollowUpNote[];
+}
+
+export async function withRichStatus<T>(
+  label: string,
+  task: () => Promise<T>,
+  options: RichPromptOptions,
+  screen?: RichProposalState
+): Promise<T> {
   let instance: ReturnType<typeof render> | undefined;
   try {
     instance = render(
-      <LoadingScreen label={label} request={options.request} stdin={options.stdin} width={streamColumns(options.output)} />,
+      <LoadingScreen label={label} request={options.request} stdin={options.stdin} width={streamColumns(options.output)} screen={screen} />,
       renderOptions(options)
     );
   } catch {
@@ -49,7 +61,8 @@ export async function promptForRichDecision(
   safety: SafetyCheckResult,
   allowExecutionOnSafetyError: boolean,
   proposal: CommandProposal,
-  options: RichPromptOptions
+  options: RichPromptOptions,
+  followUpNotes: FollowUpNote[] = []
 ): Promise<Decision> {
   try {
     const choices = getDecisionChoices(safety, allowExecutionOnSafetyError, proposal);
@@ -58,7 +71,16 @@ export async function promptForRichDecision(
       title: "Run this command?",
       choices,
       renderChoice: (item) => item.name,
-      header: <ProposalScreen request={options.request} proposal={proposal} safety={safety} stdin={options.stdin} width={streamColumns(options.output)} />,
+      header: (
+        <ProposalScreen
+          request={options.request}
+          proposal={proposal}
+          safety={safety}
+          stdin={options.stdin}
+          width={streamColumns(options.output)}
+          followUpNotes={followUpNotes}
+        />
+      ),
       output: options.output,
       input: options.input,
       cancelValue: cancelChoice,
@@ -94,14 +116,28 @@ export async function promptForRichEditedCommand(command: string, options: RichP
   }
 }
 
-export async function promptForRichFollowUp(options: RichPromptOptions): Promise<string> {
+export async function promptForRichFollowUp(
+  options: RichPromptOptions,
+  screen?: RichProposalState
+): Promise<string> {
   try {
     return await promptForRichInput({
       title: "Follow-up",
       initialValue: "",
       submitLabel: "Ask model",
       output: options.output,
-      input: options.input
+      input: options.input,
+      header:
+        screen === undefined ? undefined : (
+          <ProposalScreen
+            request={options.request}
+            proposal={screen.proposal}
+            safety={screen.safety}
+            stdin={options.stdin}
+            width={streamColumns(options.output)}
+            followUpNotes={screen.followUpNotes ?? []}
+          />
+        )
     });
   } catch (error) {
     if (error instanceof UserCancelledError) throw error;
@@ -167,6 +203,7 @@ interface InputPromptProps {
   submitLabel: string;
   output: OutputStream;
   input?: InputStream | undefined;
+  header?: ReactNode;
 }
 
 function promptForRichInput(props: InputPromptProps): Promise<string> {
@@ -182,13 +219,26 @@ function promptForRichInput(props: InputPromptProps): Promise<string> {
     };
 
     instance = render(
-      <TextInputPrompt title={props.title} initialValue={props.initialValue} submitLabel={props.submitLabel} onSubmit={finish} onCancel={cancel} />,
+      <TextInputPrompt
+        title={props.title}
+        initialValue={props.initialValue}
+        submitLabel={props.submitLabel}
+        header={props.header}
+        onSubmit={finish}
+        onCancel={cancel}
+      />,
       renderOptions(props)
     );
   });
 }
 
-function LoadingScreen(props: { label: string; request: string; stdin?: StdinContext | undefined; width: number }): ReactElement {
+function LoadingScreen(props: {
+  label: string;
+  request: string;
+  stdin?: StdinContext | undefined;
+  width: number;
+  screen?: RichProposalState | undefined;
+}): ReactElement {
   const [frame, setFrame] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setFrame((value) => value + 1), 80);
@@ -196,6 +246,25 @@ function LoadingScreen(props: { label: string; request: string; stdin?: StdinCon
   }, []);
 
   const frames = ["-", "\\", "|", "/"] as const;
+  if (props.screen !== undefined) {
+    return (
+      <Box flexDirection="column">
+        <ProposalScreen
+          request={props.request}
+          proposal={props.screen.proposal}
+          safety={props.screen.safety}
+          stdin={props.stdin}
+          width={props.width}
+          followUpNotes={props.screen.followUpNotes ?? []}
+        />
+        <Box marginTop={1}>
+          <Text color="cyan">{frames[frame % frames.length]} </Text>
+          <Text>{props.label}...</Text>
+        </Box>
+      </Box>
+    );
+  }
+
   return (
     <Frame width={props.width}>
       <Header />
@@ -215,6 +284,7 @@ function ProposalScreen(props: {
   safety: SafetyCheckResult;
   stdin?: StdinContext | undefined;
   width: number;
+  followUpNotes?: FollowUpNote[] | undefined;
 }): ReactElement {
   const wide = props.width >= 96;
   return (
@@ -234,6 +304,7 @@ function ProposalScreen(props: {
             Explanation
           </Text>
           <Text>{props.proposal.explanation}</Text>
+          {props.followUpNotes !== undefined && props.followUpNotes.length > 0 ? <FollowUpNotes notes={props.followUpNotes} /> : null}
           {props.proposal.alternatives.length > 0 ? <SuggestionList title="Alternatives" items={props.proposal.alternatives} /> : null}
         </Box>
         <SafetyPanel safety={props.safety} />
@@ -296,6 +367,7 @@ function TextInputPrompt(props: {
   title: string;
   initialValue: string;
   submitLabel: string;
+  header?: ReactNode;
   onSubmit: (value: string) => void;
   onCancel: () => void;
 }): ReactElement {
@@ -319,8 +391,12 @@ function TextInputPrompt(props: {
   });
 
   return (
-    <Frame width={streamColumns(process.stdout as OutputStream)}>
-      <Header />
+    <Box flexDirection="column">
+      {props.header ?? (
+        <Frame width={streamColumns(process.stdout as OutputStream)}>
+          <Header />
+        </Frame>
+      )}
       <Text color="cyan" bold>
         {props.title}
       </Text>
@@ -332,7 +408,7 @@ function TextInputPrompt(props: {
         <Text color="green">{props.submitLabel} (Enter)</Text>
         <Text color="gray">  Ctrl+C: cancel</Text>
       </Box>
-    </Frame>
+    </Box>
   );
 }
 
@@ -358,7 +434,6 @@ function decisionHotkey(type: DecisionChoice["value"]): string {
   if (type === "edit") return "e";
   if (type === "follow_up") return "f";
   if (type === "safer_alternative") return "s";
-  if (type === "continue_chat") return "c";
   if (type === "retry_safety") return "t";
   return "q";
 }
@@ -379,6 +454,26 @@ function SuggestionList(props: { title: string; items: Array<{ command: string; 
           </Text>
           {item.label !== undefined ? <Text color="gray">   {item.label}</Text> : null}
           {item.reason !== undefined ? <Text color="gray">   {item.reason}</Text> : null}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+function FollowUpNotes(props: { notes: FollowUpNote[] }): ReactElement {
+  return (
+    <Box marginTop={1} flexDirection="column">
+      <Text color="cyan">Follow-up answers</Text>
+      {props.notes.map((note, index) => (
+        <Box key={`${index}:${note.question}`} flexDirection="column">
+          <Text>
+            <Text color="cyan">Q </Text>
+            {note.question}
+          </Text>
+          <Text>
+            <Text color="cyan">A </Text>
+            {note.answer}
+          </Text>
         </Box>
       ))}
     </Box>

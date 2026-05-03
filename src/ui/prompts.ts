@@ -7,7 +7,6 @@ export type DecisionType =
   | "edit"
   | "follow_up"
   | "safer_alternative"
-  | "continue_chat"
   | "run_alternative"
   | "retry_safety"
   | "cancel";
@@ -30,7 +29,6 @@ export function getDecisionChoices(safety: SafetyCheckResult, allowExecutionOnSa
       ...suggestionChoices,
       { name: "Edit command", value: "edit" },
       { name: "Ask a follow-up", value: "follow_up" },
-      { name: "Continue in chat", value: "continue_chat" },
       { name: "Cancel", value: "cancel" }
     ];
   }
@@ -41,7 +39,6 @@ export function getDecisionChoices(safety: SafetyCheckResult, allowExecutionOnSa
       { name: "Edit command", value: "edit" },
       ...suggestionChoices,
       { name: "Run", value: "run" },
-      { name: "Continue in chat", value: "continue_chat" },
       { name: "Cancel", value: "cancel" }
     ];
   }

@@ -4,8 +4,6 @@ import { NeoaskConfigSchema, type NeoaskConfig } from "../../src/core/config.js"
 import type { ExecutionResult } from "../../src/core/executor.js";
 import type { HistoryEntry } from "../../src/core/history.js";
 import { runAskFlow } from "../../src/commands/ask.js";
-import { runChatTurn } from "../../src/commands/chat.js";
-import { createSession } from "../../src/core/session.js";
 import { createLLMBackend } from "../../src/llm/registry.js";
 import type { LLMBackend } from "../../src/llm/types.js";
 import type { ConversationInput } from "../../src/llm/types.js";
@@ -250,6 +248,48 @@ describe("ask flow acceptance scenarios", () => {
     expect(history.map((entry) => entry.decision)).toEqual(["followed_up", "ran"]);
   });
 
+  test("follow-up answers render inline and keep the proposal loop open", async () => {
+    const history: HistoryEntry[] = [];
+    const safety = sequenceSafety([allow()]);
+    const output = captureSink();
+    let decisions = 0;
+    await runAskFlow("show current branch", {}, {
+      config: config(),
+      llm: {
+        ...fakeLLM(command("git status")),
+        async continueConversation() {
+          return {
+            kind: "answer",
+            intent: "explain",
+            answer: "It shows the repository working tree status.",
+            inputSummary: null,
+            citations: [],
+            warnings: [],
+            requiresClarification: false,
+            clarificationQuestion: null
+          };
+        }
+      },
+      safety,
+      output,
+      stdinStream: tty(),
+      promptDecision: async () => {
+        decisions += 1;
+        return { type: decisions === 1 ? "follow_up" : "cancel" };
+      },
+      promptFollowUp: async () => "what does this do?",
+      appendHistory: async (entry) => {
+        history.push(entry);
+      }
+    });
+
+    expect(safety.calls).toEqual(["git status"]);
+    expect(output.text()).toContain("Follow-up answers");
+    expect(output.text()).toContain("what does this do?");
+    expect(output.text()).toContain("It shows the repository working tree status.");
+    expect(history.map((entry) => entry.decision)).toEqual(["followed_up", "answered", "cancelled"]);
+  });
+
   test("blocked command safer alternative prompt does not repeat blocked command as instruction", async () => {
     let captured: ConversationInput | undefined;
     const safety = sequenceSafety([block(), allow()]);
@@ -276,26 +316,6 @@ describe("ask flow acceptance scenarios", () => {
     expect(captured?.lastSafetyResult?.findings[0]?.ruleId).toBe("rm_rf_root");
   });
 
-  test("chat turn proposes, checks, executes, and stores session context", async () => {
-    const history: HistoryEntry[] = [];
-    const session = await runChatTurn(createSession("chat-1"), "show files", {
-      config: config(),
-      llm: fakeLLM(command("ls")),
-      safety: sequenceSafety([allow()]),
-      output: sink(),
-      promptDecision: async () => ({ type: "run" }),
-      execute: async () => execResult("ls"),
-      appendHistory: async (entry) => {
-        history.push(entry);
-      }
-    });
-
-    expect(session.turns[0]?.content).toBe("show files");
-    expect(session.lastProposal?.command).toBe("ls");
-    expect(session.lastSafetyResult?.verdict).toBe("allow");
-    expect(session.lastExecutionResult?.command).toBe("ls");
-    expect(history.at(-1)?.decision).toBe("ran");
-  });
 });
 
 function config(): NeoaskConfig {

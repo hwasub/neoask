@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { Command } from "commander";
 import { runAskCommand, type AskCliOptions } from "./commands/ask.js";
-import { runChatCommand } from "./commands/chat.js";
 import { runConfigCommand } from "./commands/config.js";
 import { runDoctorCommand } from "./commands/doctor.js";
 import { runHistoryCommand } from "./commands/history.js";
@@ -49,7 +48,6 @@ program
     await runAskCommand(requestParts.join(" "), options);
   });
 
-program.command("chat").description("Start line-based chat mode").action(runChatCommand);
 program.command("model").description("Configure LLM provider and model").action(runModelCommand);
 
 const config = program.command("config").description("Show or manage config");

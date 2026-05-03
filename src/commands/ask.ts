@@ -21,6 +21,7 @@ import type { LLMBackend, ResponseMode, StdinContext } from "../llm/types.js";
 import { createSafetyEngine } from "../safety/registry.js";
 import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
 import { renderAnswer } from "../ui/answer.js";
+import type { FollowUpNote } from "../ui/followUp.js";
 import { renderProposal } from "../ui/proposal.js";
 import { promptForDecision, promptForEditedCommand, promptForFollowUp, type Decision } from "../ui/prompts.js";
 import { shouldUseRichUI } from "../ui/runtime.js";
@@ -54,7 +55,6 @@ export interface AskFlowDependencies {
   promptDecision?: (safety: SafetyCheckResult, proposal: CommandProposal) => Promise<Decision>;
   promptEdit?: (command: string) => Promise<string>;
   promptFollowUp?: () => Promise<string>;
-  startChat?: (session: Session) => Promise<void>;
   execute?: (proposal: CommandProposal) => Promise<ExecutionResult>;
   appendHistory?: (entry: HistoryEntry) => Promise<void>;
   cwd?: string;
@@ -151,12 +151,19 @@ export async function runAskFlow(
   }
 
   let session = recordProposal(addTurn(createSession(), { role: "user", content: request }), proposal);
+  let activeSafety: SafetyCheckResult | undefined;
+  let activeSafetyCommand: string | undefined;
+  let followUpNotes: FollowUpNote[] = [];
 
   while (true) {
-    const safetyResult = await safety.checkCommand(proposal.command);
-    session = recordSafety(recordProposal(session, proposal), safetyResult);
+    if (activeSafety === undefined || activeSafetyCommand !== proposal.command) {
+      activeSafety = await safety.checkCommand(proposal.command);
+      activeSafetyCommand = proposal.command;
+      session = recordSafety(recordProposal(session, proposal), activeSafety);
+    }
+    const safetyResult = activeSafety;
     const useRichPrompt = rich !== undefined && dependencies.promptDecision === undefined && options.dryRun !== true;
-    if (!useRichPrompt) output.write(`${renderProposal(proposal, safetyResult, stdin, ui)}\n`);
+    if (!useRichPrompt) output.write(`${renderProposal(proposal, safetyResult, stdin, ui, followUpNotes)}\n`);
 
     if (options.dryRun === true) {
       return;
@@ -165,11 +172,14 @@ export async function runAskFlow(
     const decision = await (
       dependencies.promptDecision ??
       (useRichPrompt
-        ? (result, current) => rich.module.promptForRichDecision(result, config.safety.allowExecutionOnSafetyError, current, rich.options)
+        ? (result, current) => rich.module.promptForRichDecision(result, config.safety.allowExecutionOnSafetyError, current, rich.options, followUpNotes)
         : (result, current) => promptForDecision(result, config.safety.allowExecutionOnSafetyError, current))
     )(safetyResult, proposal);
 
-    if (decision.type === "retry_safety") continue;
+    if (decision.type === "retry_safety") {
+      activeSafety = undefined;
+      continue;
+    }
 
     if (decision.type === "run") {
       const execution = await (dependencies.execute ?? ((current) => executeCommand(current, { cwd })))(proposal);
@@ -185,6 +195,8 @@ export async function runAskFlow(
         proposal.command
       );
       proposal = proposalFromEditedCommand(proposal, edited, context.shell);
+      activeSafety = undefined;
+      followUpNotes = [];
       session = recordProposal(addTurn(session, { role: "user", content: `Edit command: ${edited}` }), proposal);
       continue;
     }
@@ -194,6 +206,8 @@ export async function runAskFlow(
       const selected = selectedSuggestedCommand(proposal, decision);
       if (selected === undefined) continue;
       proposal = proposalFromSuggestedCommand(proposal, selected.command, "alternative");
+      activeSafety = undefined;
+      followUpNotes = [];
       session = recordProposal(addTurn(session, { role: "user", content: `Select ${decision.type}: ${selected.command}` }), proposal);
       continue;
     }
@@ -219,18 +233,26 @@ export async function runAskFlow(
           ),
         errorOutput,
         options.verbose,
-        rich
+        rich,
+        { proposal, safety: safetyResult, followUpNotes }
       );
-      const handled = await handleContinuationResponse(response, config, request, cwd, stdin, output, appendHistory, session);
-      if (handled.kind === "answer") return;
-      proposal = handled.proposal;
-      session = handled.session;
+      const handled = await handleContinuationResponse(response, config, request, cwd, stdin, appendHistory, session, "Ask for safer alternative");
+      if (handled.kind === "answer") {
+        followUpNotes = [...followUpNotes, handled.note];
+        session = handled.session;
+      } else {
+        proposal = handled.proposal;
+        session = handled.session;
+        activeSafety = undefined;
+        followUpNotes = [];
+      }
       continue;
     }
 
     if (decision.type === "follow_up") {
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
-      const followUp = await (dependencies.promptFollowUp ?? (rich !== undefined ? () => rich.module.promptForRichFollowUp(rich.options) : promptForFollowUp))();
+      const followUp = await (dependencies.promptFollowUp ??
+        (rich !== undefined ? () => rich.module.promptForRichFollowUp(rich.options, { proposal, safety: safetyResult, followUpNotes }) : promptForFollowUp))();
       const response = await withModelStatus(
         "Asking model",
         () =>
@@ -247,7 +269,8 @@ export async function runAskFlow(
           }),
         errorOutput,
         options.verbose,
-        rich
+        rich,
+        { proposal, safety: safetyResult, followUpNotes }
       );
       const handled = await handleContinuationResponse(
         response,
@@ -255,36 +278,20 @@ export async function runAskFlow(
         request,
         cwd,
         stdin,
-        output,
         appendHistory,
-        addTurn(session, { role: "user", content: followUp })
+        addTurn(session, { role: "user", content: followUp }),
+        followUp
       );
-      if (handled.kind === "answer") return;
-      proposal = handled.proposal;
-      session = handled.session;
-      continue;
-    }
-
-    if (decision.type === "continue_chat") {
-      await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
-      if (dependencies.startChat !== undefined) {
-        await dependencies.startChat(session);
+      if (handled.kind === "answer") {
+        followUpNotes = [...followUpNotes, handled.note];
+        session = handled.session;
       } else {
-        const { runChatSession } = await import("./chat.js");
-        await runChatSession(session, {
-          config,
-          llm,
-          safety,
-          output,
-          errorOutput,
-          cwd,
-          appendHistory,
-          ...(dependencies.promptDecision !== undefined ? { promptDecision: dependencies.promptDecision } : {}),
-          ...(dependencies.promptEdit !== undefined ? { promptEdit: dependencies.promptEdit } : {}),
-          ...(dependencies.execute !== undefined ? { execute: dependencies.execute } : {})
-        });
+        proposal = handled.proposal;
+        session = handled.session;
+        activeSafety = undefined;
+        followUpNotes = [];
       }
-      return;
+      continue;
     }
 
     await appendHistory(
@@ -304,16 +311,19 @@ async function handleContinuationResponse(
   originalRequest: string,
   cwd: string,
   stdin: StdinContext,
-  output: Writable,
   appendHistory: (entry: HistoryEntry) => Promise<void>,
-  session: Session
-): Promise<{ kind: "command"; proposal: CommandProposal; session: Session } | { kind: "answer"; session: Session }> {
+  session: Session,
+  question: string
+): Promise<{ kind: "command"; proposal: CommandProposal; session: Session } | { kind: "answer"; note: FollowUpNote; session: Session }> {
   if (response.kind === "answer") {
     const { kind: _kind, ...answerPayload } = response;
     const answer = AnswerResponseSchema.parse(answerPayload);
-    output.write(`${renderAnswer(answer, stdin)}\n`);
     await appendHistory(baseHistoryEntry(config, originalRequest, "answer", cwd, stdin, { answer, decision: "answered" }));
-    return { kind: "answer", session: addTurn(session, summarizeAssistantTurn({ answer })) };
+    return {
+      kind: "answer",
+      note: { question, answer: answer.answer },
+      session: addTurn(session, summarizeAssistantTurn({ answer }))
+    };
   }
 
   const { kind: _kind, ...proposalPayload } = response;
@@ -379,10 +389,11 @@ function withModelStatus<T>(
   task: () => Promise<T>,
   stream: Writable,
   verbose: boolean | undefined,
-  rich: { module: RichAskModule; options: RichPromptOptions } | undefined
+  rich: { module: RichAskModule; options: RichPromptOptions } | undefined,
+  richScreen?: { proposal: CommandProposal; safety: SafetyCheckResult; followUpNotes?: FollowUpNote[] }
 ): Promise<T> {
   if (verbose === true) return task();
-  if (rich !== undefined) return rich.module.withRichStatus(label, task, rich.options);
+  if (rich !== undefined) return rich.module.withRichStatus(label, task, rich.options, richScreen);
   return withStatus(label, task, { stream: stream as Writable & { isTTY?: boolean } });
 }
 

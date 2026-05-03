@@ -2,10 +2,17 @@ import type { CommandProposal } from "../llm/schema.js";
 import type { StdinContext } from "../llm/types.js";
 import type { SafetyCheckResult } from "../safety/types.js";
 import type { UIConfig } from "../core/config.js";
+import type { FollowUpNote } from "./followUp.js";
 import { commandLine, formatBytes, heading, indent, label, sectionTitle, shouldColor } from "./formatting.js";
 import { renderSafety } from "./safety.js";
 
-export function renderProposal(proposal: CommandProposal, safety: SafetyCheckResult, stdin?: StdinContext, ui?: UIConfig): string {
+export function renderProposal(
+  proposal: CommandProposal,
+  safety: SafetyCheckResult,
+  stdin?: StdinContext,
+  ui?: UIConfig,
+  followUpNotes: FollowUpNote[] = []
+): string {
   const color = shouldColor(ui?.color ?? "auto");
   const compact = ui?.compact === true;
   const lines: string[] = [];
@@ -17,6 +24,14 @@ export function renderProposal(proposal: CommandProposal, safety: SafetyCheckRes
     lines.push(`${heading("Command", color)} ${commandLine(proposal.command, color)}`, `${heading("Why", color)} ${proposal.explanation}`, "");
   } else {
     lines.push(sectionTitle("Command", color), indent(commandLine(proposal.command, color)), "", sectionTitle("Why", color), indent(proposal.explanation), "");
+  }
+
+  if (!compact && followUpNotes.length > 0) {
+    lines.push(sectionTitle("Follow-up answers", color));
+    for (const note of followUpNotes) {
+      lines.push(indent(`${label("Q", color)} ${note.question}`), indent(`${label("A", color)} ${note.answer}`));
+    }
+    lines.push("");
   }
 
   if (!compact && proposal.alternatives.length > 0) {
