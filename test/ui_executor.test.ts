@@ -6,6 +6,7 @@ import type { CommandProposal } from "../src/llm/schema.js";
 import type { SafetyCheckResult } from "../src/safety/types.js";
 import { renderAnswer } from "../src/ui/answer.js";
 import { getDecisionChoices } from "../src/ui/prompts.js";
+import { renderProposal } from "../src/ui/proposal.js";
 import { renderSafety } from "../src/ui/safety.js";
 
 const proposal: CommandProposal = {
@@ -46,6 +47,22 @@ describe("UI decisions and renderers", () => {
     });
     expect(rendered).toContain("Answer");
     expect(rendered).not.toContain("Run this command");
+  });
+
+  test("proposal rendering honors compact mode", () => {
+    const rendered = renderProposal(
+      {
+        ...proposal,
+        preflightCommands: [{ command: "pwd", reason: "inspect cwd" }],
+        alternatives: [{ label: "short", command: "ls" }]
+      },
+      safety("allow"),
+      undefined,
+      { color: "never", compact: true }
+    );
+    expect(rendered).toContain("Command echo hi");
+    expect(rendered).not.toContain("Preflight commands");
+    expect(rendered).not.toContain("\u001b[");
   });
 });
 

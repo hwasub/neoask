@@ -4,8 +4,11 @@ import { NeoaskConfigSchema, type NeoaskConfig } from "../../src/core/config.js"
 import type { ExecutionResult } from "../../src/core/executor.js";
 import type { HistoryEntry } from "../../src/core/history.js";
 import { runAskFlow } from "../../src/commands/ask.js";
+import { runChatTurn } from "../../src/commands/chat.js";
+import { createSession } from "../../src/core/session.js";
 import { createLLMBackend } from "../../src/llm/registry.js";
 import type { LLMBackend } from "../../src/llm/types.js";
+import type { ConversationInput } from "../../src/llm/types.js";
 import type { CommandProposal } from "../../src/llm/schema.js";
 import { applySafetyDecision } from "../../src/safety/registry.js";
 import type { SafetyCheckResult, SafetyEngine } from "../../src/safety/types.js";
@@ -86,6 +89,45 @@ describe("ask flow acceptance scenarios", () => {
     expect(history.map((entry) => entry.decision)).toEqual(["edited", "ran"]);
   });
 
+  test("warned command can be cancelled without execution", async () => {
+    const history: HistoryEntry[] = [];
+    await runAskFlow("use sudo", {}, {
+      config: config(),
+      llm: fakeLLM(command("sudo ls")),
+      safety: sequenceSafety([warn()]),
+      output: sink(),
+      stdinStream: tty(),
+      promptDecision: async () => ({ type: "cancel" }),
+      execute: async () => {
+        throw new Error("must not execute");
+      },
+      appendHistory: async (entry) => {
+        history.push(entry);
+      }
+    });
+
+    expect(history.at(-1)?.decision).toBe("cancelled");
+  });
+
+  test("safety error can be retried then cancelled", async () => {
+    const history: HistoryEntry[] = [];
+    const safety = sequenceSafety([errorSafety(), errorSafety()]);
+    await runAskFlow("status", {}, {
+      config: config(),
+      llm: fakeLLM(command("git status")),
+      safety,
+      output: sink(),
+      stdinStream: tty(),
+      promptDecision: async () => ({ type: safety.calls.length === 1 ? "retry_safety" : "cancel" }),
+      appendHistory: async (entry) => {
+        history.push(entry);
+      }
+    });
+
+    expect(safety.calls).toEqual(["git status", "git status"]);
+    expect(history.at(-1)?.decision).toBe("cancelled");
+  });
+
   test("A-5 tirith missing/failing uses fallback and suggests safety install", () => {
     const result = applySafetyDecision(
       {
@@ -148,6 +190,84 @@ describe("ask flow acceptance scenarios", () => {
     );
     expect(result.verdict).toBe("warn");
     expect(result.findings[0]?.ruleId).toBe("sudo_anything");
+  });
+
+  test("follow-up uses conversation input with original request, proposal, safety, and user follow-up", async () => {
+    const history: HistoryEntry[] = [];
+    let captured: ConversationInput | undefined;
+    const safety = sequenceSafety([allow(), allow()]);
+    await runAskFlow("show current branch", {}, {
+      config: config(),
+      llm: {
+        ...fakeLLM(command("git status")),
+        async continueConversation(input) {
+          captured = input;
+          return { kind: "command", ...command("git branch --show-current") };
+        }
+      },
+      safety,
+      output: sink(),
+      stdinStream: tty(),
+      promptDecision: async () => ({ type: safety.calls.length === 1 ? "follow_up" : "run" }),
+      promptFollowUp: async () => "only print the branch name",
+      execute: async () => execResult("git branch --show-current"),
+      appendHistory: async (entry) => {
+        history.push(entry);
+      }
+    });
+
+    expect(captured?.turns[0]?.content).toContain("show current branch");
+    expect(captured?.lastProposal?.command).toBe("git status");
+    expect(captured?.lastSafetyResult?.verdict).toBe("allow");
+    expect(captured?.userMessage).toBe("only print the branch name");
+    expect(history.map((entry) => entry.decision)).toEqual(["followed_up", "ran"]);
+  });
+
+  test("blocked command safer alternative prompt does not repeat blocked command as instruction", async () => {
+    let captured: ConversationInput | undefined;
+    const safety = sequenceSafety([block(), allow()]);
+    await runAskFlow("remove temp files", {}, {
+      config: config(),
+      llm: {
+        ...fakeLLM(command("sudo rm -rf /")),
+        async continueConversation(input) {
+          captured = input;
+          return { kind: "command", ...command("find . -name '*.tmp' -print") };
+        }
+      },
+      safety,
+      output: sink(),
+      stdinStream: tty(),
+      promptDecision: async () => ({ type: safety.calls.length === 1 ? "safer_alternative" : "run" }),
+      execute: async () => execResult("find . -name '*.tmp' -print"),
+      appendHistory: async () => undefined
+    });
+
+    expect(captured?.userMessage).toContain("Generate a safer alternative");
+    expect(captured?.userMessage).not.toContain("sudo rm -rf /");
+    expect(captured?.lastProposal?.command).toBe("sudo rm -rf /");
+    expect(captured?.lastSafetyResult?.findings[0]?.ruleId).toBe("rm_rf_root");
+  });
+
+  test("chat turn proposes, checks, executes, and stores session context", async () => {
+    const history: HistoryEntry[] = [];
+    const session = await runChatTurn(createSession("chat-1"), "show files", {
+      config: config(),
+      llm: fakeLLM(command("ls")),
+      safety: sequenceSafety([allow()]),
+      output: sink(),
+      promptDecision: async () => ({ type: "run" }),
+      execute: async () => execResult("ls"),
+      appendHistory: async (entry) => {
+        history.push(entry);
+      }
+    });
+
+    expect(session.turns[0]?.content).toBe("show files");
+    expect(session.lastProposal?.command).toBe("ls");
+    expect(session.lastSafetyResult?.verdict).toBe("allow");
+    expect(session.lastExecutionResult?.command).toBe("ls");
+    expect(history.at(-1)?.decision).toBe("ran");
   });
 });
 
@@ -224,6 +344,22 @@ function block(): SafetyCheckResult {
     verdict: "block",
     source: "fallback",
     findings: [{ ruleId: "rm_rf_root", severity: "critical", title: "root delete", message: "blocked" }]
+  };
+}
+
+function warn(): SafetyCheckResult {
+  return {
+    verdict: "warn",
+    source: "fallback",
+    findings: [{ ruleId: "sudo_anything", severity: "medium", title: "sudo", message: "warn" }]
+  };
+}
+
+function errorSafety(): SafetyCheckResult {
+  return {
+    verdict: "error",
+    source: "tirith",
+    findings: [{ ruleId: "tirith_error", severity: "medium", title: "error", message: "error" }]
   };
 }
 

@@ -139,10 +139,11 @@ async function isGitRepository(cwd: string, execaFn: typeof execa): Promise<bool
 }
 
 async function collectGitContext(cwd: string, execaFn: typeof execa) {
-  const [branch, status, remotes] = await Promise.all([
+  const [branch, status, remotes, branchVerbose] = await Promise.all([
     execaFn("git", ["branch", "--show-current"], { cwd, reject: false, timeout: 1000 }),
     execaFn("git", ["status", "--short"], { cwd, reject: false, timeout: 1000 }),
-    execaFn("git", ["remote", "-v"], { cwd, reject: false, timeout: 1000 })
+    execaFn("git", ["remote", "-v"], { cwd, reject: false, timeout: 1000 }),
+    execaFn("git", ["branch", "-vv"], { cwd, reject: false, timeout: 1000 })
   ]);
 
   return {
@@ -150,7 +151,8 @@ async function collectGitContext(cwd: string, execaFn: typeof execa) {
     ...(status.exitCode === 0 ? { statusShort: truncateUtf8(status.stdout, 4096) } : {}),
     ...(remotes.exitCode === 0
       ? { remotes: remotes.stdout.split("\n").filter((line) => line.trim().length > 0).slice(0, 20) }
-      : {})
+      : {}),
+    ...(branchVerbose.exitCode === 0 ? { branchVerbose: truncateUtf8(branchVerbose.stdout, 4096) } : {})
   };
 }
 

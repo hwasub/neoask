@@ -39,6 +39,7 @@ export interface GitContext {
   branch?: string;
   statusShort?: string;
   remotes?: string[];
+  branchVerbose?: string;
 }
 
 export interface RuntimeContext {

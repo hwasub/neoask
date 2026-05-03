@@ -1,4 +1,6 @@
 import type { CommandGenerationInput, ConversationInput, ResponseMode } from "./types.js";
+import type { CommandProposal } from "./schema.js";
+import type { SafetyCheckResult } from "../safety/types.js";
 import { redactText, truncateUtf8 } from "../utils/redact.js";
 
 export interface PromptMessage {
@@ -109,6 +111,43 @@ export function buildConversationMessages(input: ConversationInput): PromptMessa
   }
   messages.push({ role: "user", content: redactText(input.userMessage) });
   return messages;
+}
+
+export function saferAlternativeUserMessage(): string {
+  return [
+    "The previous command was blocked by the external safety checker.",
+    "Generate a safer alternative that achieves the user's goal.",
+    "Do not bypass, disable, or weaken safety checks.",
+    "Do not suggest copying the blocked command manually.",
+    "Return only the structured command proposal."
+  ].join("\n");
+}
+
+export function buildSaferAlternativeConversationInput(
+  base: Omit<ConversationInput, "userMessage" | "lastProposal" | "lastSafetyResult">,
+  lastProposal: CommandProposal,
+  lastSafetyResult: SafetyCheckResult
+): ConversationInput {
+  return {
+    ...base,
+    userMessage: saferAlternativeUserMessage(),
+    lastProposal,
+    lastSafetyResult: summarizeSafetyForPrompt(lastSafetyResult)
+  };
+}
+
+export function summarizeSafetyForPrompt(result: SafetyCheckResult): SafetyCheckResult {
+  return {
+    verdict: result.verdict,
+    source: result.source,
+    findings: result.findings.map((finding) => ({
+      ruleId: finding.ruleId,
+      severity: finding.severity,
+      title: finding.title,
+      message: truncateUtf8(finding.message, 300)
+    })),
+    ...(result.fallbackUsed !== undefined ? { fallbackUsed: result.fallbackUsed } : {})
+  };
 }
 
 export function schemaRepairInstruction(): PromptMessage {

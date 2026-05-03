@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { renderSafetyStatus } from "../../src/commands/safety.js";
 import { FallbackSafetyEngine } from "../../src/safety/fallback.js";
 import { normalizeCommandForFallback } from "../../src/safety/normalize.js";
 import { applySafetyDecision } from "../../src/safety/registry.js";
+import { probeTirithVersion } from "../../src/safety/tirith.js";
 import { parseTirithResult } from "../../src/safety/tirithParser.js";
 import type { SafetyCheckResult, SafetyVerdict } from "../../src/safety/types.js";
 
@@ -63,6 +68,89 @@ describe("tirith parser", () => {
     const result = parseTirithResult({ stdout: "", stderr: "", exitCode: null, timedOut: true });
     expect(result.verdict).toBe("error");
     expect(result.findings[0]?.ruleId).toBe("tirith_timeout");
+  });
+
+  test("parses nested tirith JSON and issue-style findings", () => {
+    const result = parseTirithResult({
+      stdout: JSON.stringify({
+        result: {
+          status: "failed",
+          issues: [
+            {
+              rule_id: "dangerous_eval",
+              level: "high",
+              name: "dangerous eval",
+              description: "eval-like execution"
+            }
+          ]
+        }
+      }),
+      stderr: "",
+      exitCode: 1
+    });
+
+    expect(result.verdict).toBe("block");
+    expect(result.findings[0]?.ruleId).toBe("dangerous_eval");
+    expect(result.findings[0]?.message).toBe("eval-like execution");
+  });
+});
+
+describe("tirith status", () => {
+  test("version probe parses installed tirith version", async () => {
+    const version = await probeTirithVersion(
+      "/tmp/tirith",
+      (async () => ({ stdout: "tirith 0.2.1\n", stderr: "", exitCode: 0 })) as unknown as typeof import("execa").execa
+    );
+    expect(version).toBe("0.2.1");
+  });
+
+  test("version probe timeout returns unknown", async () => {
+    const version = await probeTirithVersion(
+      "/tmp/tirith",
+      (async () => {
+        throw { timedOut: true };
+      }) as unknown as typeof import("execa").execa
+    );
+    expect(version).toBe("unknown");
+  });
+
+  test("status render matches spec shape for available and missing tirith", () => {
+    expect(renderSafetyStatus({ tirithPath: "/tmp/tirith", version: "0.2.1", fallbackAvailable: true })).toBe(
+      [
+        "Safety",
+        "Engine: tirith",
+        "Path: /tmp/tirith",
+        "Version: 0.2.1",
+        "Status: available",
+        "Fallback: enabled",
+        "Daemon: not used by neoask",
+        "Shell hooks: not managed by neoask"
+      ].join("\n")
+    );
+    expect(renderSafetyStatus({ tirithPath: null, version: "unknown", fallbackAvailable: true })).toContain("Status: missing");
+    expect(renderSafetyStatus({ tirithPath: null, version: "unknown", fallbackAvailable: true })).toContain("Version: unknown");
+  });
+});
+
+describe("safety check command", () => {
+  test("prints fallback block findings and exits non-zero on block", async () => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "neoask-safety-check-"));
+    const proc = Bun.spawn(["bun", "run", "src/cli.ts", "safety", "check", "rm -rf /"], {
+      cwd: process.cwd(),
+      env: { ...process.env, HOME: home },
+      stdout: "pipe",
+      stderr: "pipe"
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited
+    ]);
+
+    expect(exitCode).not.toBe(0);
+    expect(stderr).toBe("");
+    expect(stdout).toContain("block");
+    expect(stdout).toContain("rm_rf_root");
   });
 });
 

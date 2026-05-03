@@ -70,6 +70,7 @@ describe("collectRuntimeContext", () => {
     });
     expect(gitContext.git.isRepository).toBe(true);
     expect(gitContext.git.branch).toBe("main");
+    expect(gitContext.git.branchVerbose).toContain("[origin/main]");
 
     const nonGit = await collectRuntimeContext(contextConfig, {
       cwd: dir,
@@ -89,6 +90,7 @@ function fakeGit(isRepository: boolean) {
     if (joined === "branch --show-current") return { exitCode: 0, stdout: "main", stderr: "" };
     if (joined === "status --short") return { exitCode: 0, stdout: " M src/index.ts", stderr: "" };
     if (joined === "remote -v") return { exitCode: 0, stdout: "origin\tgit@example.com:repo.git (fetch)", stderr: "" };
+    if (joined === "branch -vv") return { exitCode: 0, stdout: "* main abc123 [origin/main] msg", stderr: "" };
     return { exitCode: 1, stdout: "", stderr: "" };
   };
 }

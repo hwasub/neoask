@@ -59,11 +59,11 @@ export function parseTirithResult(result: TirithProcessResult): SafetyCheckResul
 function parseJsonOutput(stdout: string, raw: TirithProcessResult): SafetyCheckResult | undefined {
   try {
     const parsed = JSON.parse(stdout) as unknown;
-    const object = Array.isArray(parsed) ? { findings: parsed } : parsed;
+    const object = Array.isArray(parsed) ? { findings: parsed } : unwrapResultObject(parsed);
     if (typeof object !== "object" || object === null) return undefined;
     const record = object as Record<string, unknown>;
-    const verdict = normalizeVerdict(record.verdict ?? record.status ?? record.result);
-    const findings = normalizeFindings(record.findings);
+    const findings = normalizeFindings(firstArray(record, ["findings", "issues", "violations", "rules", "diagnostics", "warnings"]));
+    const verdict = normalizeVerdict(record.verdict ?? record.status ?? record.result ?? record.outcome) ?? inferVerdictFromJson(record, findings, raw);
     if (verdict !== undefined) return { verdict, findings, source: "tirith", raw };
   } catch {
     return undefined;
@@ -73,11 +73,11 @@ function parseJsonOutput(stdout: string, raw: TirithProcessResult): SafetyCheckR
 
 function normalizeVerdict(value: unknown): SafetyVerdict | undefined {
   if (typeof value !== "string") return undefined;
-  const normalized = value.toLowerCase();
-  if (normalized === "clean" || normalized === "ok" || normalized === "safe" || normalized === "allow") return "allow";
-  if (normalized === "warn" || normalized === "warning") return "warn";
-  if (normalized === "block" || normalized === "blocked" || normalized === "deny" || normalized === "denied") return "block";
-  if (normalized === "error" || normalized === "unsupported") return "error";
+  const normalized = value.toLowerCase().replace(/[\s_-]+/g, "");
+  if (["clean", "ok", "safe", "allow", "allowed", "pass", "passed"].includes(normalized)) return "allow";
+  if (["warn", "warning", "warnings", "caution"].includes(normalized)) return "warn";
+  if (["block", "blocked", "deny", "denied", "danger", "dangerous", "fail", "failed"].includes(normalized)) return "block";
+  if (["error", "unsupported", "unknown"].includes(normalized)) return "error";
   return undefined;
 }
 
@@ -89,17 +89,68 @@ function normalizeFindings(value: unknown): SafetyFinding[] {
     const severity = normalizeSeverity(record.severity) ?? "medium";
     return [
       {
-        ruleId: typeof record.ruleId === "string" ? record.ruleId : typeof record.id === "string" ? record.id : `tirith_${index}`,
+        ruleId: firstString(record, ["ruleId", "rule_id", "rule", "id", "code", "name"]) ?? `tirith_${index}`,
         severity,
-        title: typeof record.title === "string" ? record.title : "tirith finding",
-        message: typeof record.message === "string" ? record.message : JSON.stringify(record)
+        title: firstString(record, ["title", "name", "summary"]) ?? "tirith finding",
+        message: firstString(record, ["message", "description", "details", "reason"]) ?? JSON.stringify(record)
       }
     ];
   });
 }
 
 function normalizeSeverity(value: unknown): SafetySeverity | undefined {
-  if (value === "info" || value === "low" || value === "medium" || value === "high" || value === "critical") return value;
+  if (typeof value !== "string") return undefined;
+  const normalized = value.toLowerCase();
+  if (normalized === "info" || normalized === "low" || normalized === "medium" || normalized === "high" || normalized === "critical") return normalized;
+  return undefined;
+}
+
+function unwrapResultObject(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  for (const key of ["result", "check", "data", "output"]) {
+    const nested = record[key];
+    if (typeof nested === "object" && nested !== null && !Array.isArray(nested)) {
+      const nestedRecord = nested as Record<string, unknown>;
+      if (
+        nestedRecord.verdict !== undefined ||
+        nestedRecord.status !== undefined ||
+        nestedRecord.result !== undefined ||
+        nestedRecord.findings !== undefined ||
+        nestedRecord.issues !== undefined
+      ) {
+        return nested;
+      }
+    }
+  }
+  return value;
+}
+
+function inferVerdictFromJson(record: Record<string, unknown>, findings: SafetyFinding[], raw: TirithProcessResult): SafetyVerdict | undefined {
+  const blocked = record.blocked;
+  if (typeof blocked === "boolean") return blocked ? "block" : findings.length > 0 ? "warn" : "allow";
+  const allowed = record.allowed;
+  if (typeof allowed === "boolean") return allowed ? (findings.length > 0 ? "warn" : "allow") : "block";
+  if (findings.some((finding) => finding.severity === "critical" || finding.severity === "high")) return "block";
+  if (findings.length > 0) return "warn";
+  if (raw.exitCode === 0) return "allow";
+  if (raw.exitCode === 1) return "block";
+  return undefined;
+}
+
+function firstArray(record: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) {
+    const value = record[key];
+    if (Array.isArray(value)) return value;
+  }
+  return undefined;
+}
+
+function firstString(record: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) return value;
+  }
   return undefined;
 }
 

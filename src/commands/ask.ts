@@ -4,8 +4,19 @@ import { loadConfig } from "../core/config.js";
 import { collectRuntimeContext, readStdin } from "../core/context.js";
 import { executeCommand, type ExecutionResult } from "../core/executor.js";
 import { appendHistoryEntry, createHistoryId, type HistoryEntry } from "../core/history.js";
+import {
+  addTurn,
+  createSession,
+  recordExecution,
+  recordProposal,
+  recordSafety,
+  summarizeAssistantTurn,
+  type Session
+} from "../core/session.js";
+import { formatLLMDebugEvent } from "../llm/debug.js";
+import { buildSaferAlternativeConversationInput } from "../llm/prompt.js";
 import { createLLMBackend } from "../llm/registry.js";
-import { AnswerResponseSchema, CommandProposalSchema, type CommandProposal } from "../llm/schema.js";
+import { AnswerResponseSchema, CommandProposalSchema, LLMResponseSchema, type CommandProposal, type LLMResponse } from "../llm/schema.js";
 import type { LLMBackend, ResponseMode, StdinContext } from "../llm/types.js";
 import { createSafetyEngine } from "../safety/registry.js";
 import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
@@ -22,6 +33,7 @@ export interface AskCliOptions {
   answer?: boolean;
   stdin?: boolean;
   dryRun?: boolean;
+  verbose?: boolean;
 }
 
 export interface AskFlowDependencies {
@@ -35,6 +47,7 @@ export interface AskFlowDependencies {
   promptDecision?: (safety: SafetyCheckResult) => Promise<Decision>;
   promptEdit?: (command: string) => Promise<string>;
   promptFollowUp?: () => Promise<string>;
+  startChat?: (session: Session) => Promise<void>;
   execute?: (proposal: CommandProposal) => Promise<ExecutionResult>;
   appendHistory?: (entry: HistoryEntry) => Promise<void>;
   cwd?: string;
@@ -47,6 +60,7 @@ export async function runAskFlow(
   dependencies: AskFlowDependencies = {}
 ): Promise<void> {
   const output = dependencies.output ?? process.stdout;
+  const errorOutput = dependencies.errorOutput ?? process.stderr;
   const config = dependencies.config ?? (await loadConfig(dependencies.configPath));
   const stdinConfig = { ...config.stdin, enabled: options.stdin ?? config.stdin.enabled };
   const stdin = await readStdin(stdinConfig, { stream: dependencies.stdinStream as never });
@@ -58,7 +72,13 @@ export async function runAskFlow(
     ...(dependencies.env !== undefined ? { env: dependencies.env } : {})
   };
   const context = await collectRuntimeContext(config.context, contextOptions);
-  const llm = dependencies.llm ?? (options.dryRun ? createDryRunBackend(config.llm.provider, config.llm.model) : createLLMBackend(config.llm));
+  const llm =
+    dependencies.llm ??
+    (options.dryRun
+      ? createDryRunBackend(config.llm.provider, config.llm.model)
+      : createLLMBackend(config.llm, {
+          ...(options.verbose === true ? { debug: (event) => errorOutput.write(`${formatLLMDebugEvent(event)}\n`) } : {})
+        }));
   const appendHistory =
     dependencies.appendHistory ??
     ((entry: HistoryEntry) => (config.history.enabled ? appendHistoryEntry(config.history.path, entry) : Promise.resolve()));
@@ -107,9 +127,12 @@ export async function runAskFlow(
     return;
   }
 
+  let session = recordProposal(addTurn(createSession(), { role: "user", content: request }), proposal);
+
   while (true) {
     const safetyResult = await safety.checkCommand(proposal.command);
-    output.write(`${renderProposal(proposal, safetyResult, stdin)}\n`);
+    session = recordSafety(recordProposal(session, proposal), safetyResult);
+    output.write(`${renderProposal(proposal, safetyResult, stdin, config.ui)}\n`);
 
     if (options.dryRun === true) {
       return;
@@ -123,6 +146,7 @@ export async function runAskFlow(
 
     if (decision.type === "run") {
       const execution = await (dependencies.execute ?? ((current) => executeCommand(current, { cwd })))(proposal);
+      session = recordExecution(session, execution);
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "ran", execution }));
       return;
     }
@@ -131,30 +155,83 @@ export async function runAskFlow(
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "edited" }));
       const edited = await (dependencies.promptEdit ?? promptForEditedCommand)(proposal.command);
       proposal = proposalFromEditedCommand(proposal, edited, context.shell);
+      session = recordProposal(addTurn(session, { role: "user", content: `Edit command: ${edited}` }), proposal);
+      continue;
+    }
+
+    if (decision.type === "safer_alternative") {
+      await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
+      const response = await llm.continueConversation(
+        buildSaferAlternativeConversationInput(
+          {
+            sessionId: session.id,
+            cwd,
+            os: context.os,
+            shell: context.shell,
+            context,
+            turns: session.turns
+          },
+          proposal,
+          safetyResult
+        )
+      );
+      const handled = await handleContinuationResponse(LLMResponseSchema.parse(response), config, request, cwd, stdin, output, appendHistory, session);
+      if (handled.kind === "answer") return;
+      proposal = handled.proposal;
+      session = handled.session;
       continue;
     }
 
     if (decision.type === "follow_up") {
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
       const followUp = await (dependencies.promptFollowUp ?? promptForFollowUp)();
-      proposal = CommandProposalSchema.parse(
-        await llm.generateCommandProposal({
-          userPrompt: `${request}\n\nFollow-up: ${followUp}`,
-          responseMode: "command",
-          cwd,
-          os: context.os,
-          arch: context.arch,
-          shell: context.shell,
-          context,
-          stdin,
-          conversation: [
-            { role: "user", content: request },
-            { role: "assistant", content: JSON.stringify({ proposal, safety: safetyResult }) },
-            { role: "user", content: followUp }
-          ]
-        })
+      const response = await llm.continueConversation({
+        sessionId: session.id,
+        userMessage: followUp,
+        cwd,
+        os: context.os,
+        shell: context.shell,
+        context,
+        turns: session.turns,
+        lastProposal: proposal,
+        lastSafetyResult: safetyResult
+      });
+      const handled = await handleContinuationResponse(
+        LLMResponseSchema.parse(response),
+        config,
+        request,
+        cwd,
+        stdin,
+        output,
+        appendHistory,
+        addTurn(session, { role: "user", content: followUp })
       );
+      if (handled.kind === "answer") return;
+      proposal = handled.proposal;
+      session = handled.session;
       continue;
+    }
+
+    if (decision.type === "continue_chat") {
+      await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
+      if (dependencies.startChat !== undefined) {
+        await dependencies.startChat(session);
+      } else {
+        const { runChatSession } = await import("./chat.js");
+        await runChatSession(session, {
+          config,
+          llm,
+          safety,
+          output,
+          errorOutput,
+          cwd,
+          appendHistory,
+          ...(dependencies.promptDecision !== undefined ? { promptDecision: dependencies.promptDecision } : {}),
+          ...(dependencies.promptEdit !== undefined ? { promptEdit: dependencies.promptEdit } : {}),
+          ...(dependencies.execute !== undefined ? { execute: dependencies.execute } : {})
+        });
+      }
+      return;
     }
 
     await appendHistory(
@@ -166,6 +243,33 @@ export async function runAskFlow(
     );
     return;
   }
+}
+
+async function handleContinuationResponse(
+  response: LLMResponse,
+  config: NeoaskConfig,
+  originalRequest: string,
+  cwd: string,
+  stdin: StdinContext,
+  output: Writable,
+  appendHistory: (entry: HistoryEntry) => Promise<void>,
+  session: Session
+): Promise<{ kind: "command"; proposal: CommandProposal; session: Session } | { kind: "answer"; session: Session }> {
+  if (response.kind === "answer") {
+    const { kind: _kind, ...answerPayload } = response;
+    const answer = AnswerResponseSchema.parse(answerPayload);
+    output.write(`${renderAnswer(answer, stdin)}\n`);
+    await appendHistory(baseHistoryEntry(config, originalRequest, "answer", cwd, stdin, { answer, decision: "answered" }));
+    return { kind: "answer", session: addTurn(session, summarizeAssistantTurn({ answer })) };
+  }
+
+  const { kind: _kind, ...proposalPayload } = response;
+  const proposal = CommandProposalSchema.parse(proposalPayload);
+  return {
+    kind: "command",
+    proposal,
+    session: recordProposal(addTurn(session, summarizeAssistantTurn({ proposal })), proposal)
+  };
 }
 
 export function decideResponseMode(request: string, stdin: StdinContext, options: AskCliOptions): ResponseMode {

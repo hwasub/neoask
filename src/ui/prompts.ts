@@ -1,7 +1,7 @@
 import { input, select } from "@inquirer/prompts";
 import type { SafetyCheckResult } from "../safety/types.js";
 
-export type DecisionType = "run" | "edit" | "follow_up" | "retry_safety" | "cancel";
+export type DecisionType = "run" | "edit" | "follow_up" | "safer_alternative" | "continue_chat" | "retry_safety" | "cancel";
 
 export interface DecisionChoice {
   name: string;
@@ -18,23 +18,26 @@ export function getDecisionChoices(safety: SafetyCheckResult, allowExecutionOnSa
       { name: "Run", value: "run" },
       { name: "Edit command", value: "edit" },
       { name: "Ask a follow-up", value: "follow_up" },
+      { name: "Continue in chat", value: "continue_chat" },
       { name: "Cancel", value: "cancel" }
     ];
   }
 
   if (safety.verdict === "warn") {
     return [
-      { name: "Ask for safer alternative", value: "follow_up" },
+      { name: "Ask for safer alternative", value: "safer_alternative" },
       { name: "Edit command", value: "edit" },
       { name: "Run", value: "run" },
+      { name: "Continue in chat", value: "continue_chat" },
       { name: "Cancel", value: "cancel" }
     ];
   }
 
   if (safety.verdict === "block") {
     return [
-      { name: "Ask for safer alternative", value: "follow_up" },
+      { name: "Ask for safer alternative", value: "safer_alternative" },
       { name: "Edit command", value: "edit" },
+      { name: "Continue in chat", value: "continue_chat" },
       { name: "Cancel", value: "cancel" }
     ];
   }
