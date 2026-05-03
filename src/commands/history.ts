@@ -40,11 +40,35 @@ export async function runHistoryCommand(action = "list", id?: string, dependenci
       return;
     }
 
+    const now = Date.now();
     for (const entry of entries.slice(-20).reverse()) {
-      output.write(`${entry.timestamp} ${entry.id} ${entry.decision} ${entry.responseMode} ${entry.userPrompt}\n`);
+      const when = formatRelativeTime(entry.timestamp, now);
+      const shortId = entry.id.slice(0, 8);
+      const prompt = truncate(entry.userPrompt, 80);
+      output.write(`${when.padEnd(8)}  ${shortId}  ${entry.decision.padEnd(11)} ${entry.responseMode.padEnd(7)} ${prompt}\n`);
     }
   } catch (error) {
     errorOutput.write(`${redactText(formatUserFacingError(error))}\n`);
     process.exitCode = 1;
   }
+}
+
+export function formatRelativeTime(timestamp: string, now: number): string {
+  const then = Date.parse(timestamp);
+  if (Number.isNaN(then)) return "unknown";
+  const deltaSeconds = Math.max(0, Math.round((now - then) / 1000));
+  if (deltaSeconds < 60) return `${deltaSeconds}s ago`;
+  const deltaMinutes = Math.round(deltaSeconds / 60);
+  if (deltaMinutes < 60) return `${deltaMinutes}m ago`;
+  const deltaHours = Math.round(deltaMinutes / 60);
+  if (deltaHours < 24) return `${deltaHours}h ago`;
+  const deltaDays = Math.round(deltaHours / 24);
+  if (deltaDays < 30) return `${deltaDays}d ago`;
+  const deltaMonths = Math.round(deltaDays / 30);
+  if (deltaMonths < 12) return `${deltaMonths}mo ago`;
+  return `${Math.round(deltaMonths / 12)}y ago`;
+}
+
+export function truncate(text: string, maxLength: number): string {
+  return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1)}…`;
 }

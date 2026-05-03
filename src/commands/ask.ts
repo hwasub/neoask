@@ -335,6 +335,8 @@ export async function runAskFlow(
     if (!useRichPrompt) output.write(`${renderProposal(proposal, safetyResult, stdin, ui, followUpNotes)}\n`);
 
     if (options.dryRun === true) {
+      output.write("(dry-run, not executed)\n");
+      await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "cancelled" }));
       return;
     }
 
