@@ -25,6 +25,30 @@ export function heading(text: string, enabled = shouldColor()): string {
   return style(text, "bold", enabled);
 }
 
+export function muted(text: string, enabled = shouldColor()): string {
+  return style(text, "dim", enabled);
+}
+
+export function label(text: string, enabled = shouldColor()): string {
+  return style(text, "cyan", enabled);
+}
+
+export function commandLine(command: string, enabled = shouldColor()): string {
+  return `${muted("$", enabled)} ${command}`;
+}
+
+export function sectionTitle(text: string, enabled = shouldColor()): string {
+  return heading(label(text, enabled), enabled);
+}
+
+export function indent(text: string, spaces = 2): string {
+  const prefix = " ".repeat(spaces);
+  return text
+    .split("\n")
+    .map((line) => `${prefix}${line}`)
+    .join("\n");
+}
+
 export function bullet(lines: string[]): string {
   return lines.map((line) => `- ${line}`).join("\n");
 }

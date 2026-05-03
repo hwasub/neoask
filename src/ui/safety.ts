@@ -1,29 +1,34 @@
 import type { SafetyCheckResult, SafetyFinding, SafetyVerdict } from "../safety/types.js";
-import { heading, style } from "./formatting.js";
+import { heading, indent, label, muted, sectionTitle, style } from "./formatting.js";
 
 export function renderSafety(result: SafetyCheckResult, color = false): string {
   const summary = summarizeSafety(result);
-  const lines = [heading("Safety", color), `${colorVerdict(result.verdict, color)} - ${summary}`];
+  const lines = [sectionTitle("Safety", color), indent(`${verdictBadge(result.verdict, color)} ${summary}`)];
 
   for (const finding of result.findings) {
-    lines.push(renderFinding(finding));
+    lines.push(indent(renderFinding(finding, color)));
   }
 
   if (result.verdict === "block") {
-    lines.push("", "This command is blocked and cannot be executed by neoask.");
+    lines.push("", indent("This command is blocked and cannot be executed by neoask."));
   }
 
   if (result.verdict === "error") {
-    lines.push("", "neoask could not complete the safety check, and the fallback engine also failed.");
+    lines.push("", indent("neoask could not complete the safety check, and the fallback engine also failed."));
   }
 
   if (result.fallbackUsed === true) {
     lines.push(
-      result.primaryError !== undefined
-        ? "tirith was unavailable; using built-in fallback rules."
-        : "Built-in fallback safety rules raised this verdict in addition to tirith."
+      indent(
+        muted(
+          result.primaryError !== undefined
+            ? "tirith was unavailable; using built-in fallback rules."
+            : "Built-in fallback safety rules raised this verdict in addition to tirith.",
+          color
+        )
+      )
     );
-    if (result.suggestion !== undefined) lines.push(result.suggestion);
+    if (result.suggestion !== undefined) lines.push(indent(muted(result.suggestion, color)));
   }
 
   return lines.join("\n");
@@ -37,13 +42,14 @@ export function summarizeSafety(result: SafetyCheckResult): string {
   return `${count} ${count === 1 ? "finding" : "findings"}${suffix}`;
 }
 
-function renderFinding(finding: SafetyFinding): string {
-  return `[${finding.severity.toUpperCase()}] ${finding.ruleId} — ${finding.title}\n${finding.message}`;
+function renderFinding(finding: SafetyFinding, color: boolean): string {
+  return `${label(`[${finding.severity.toUpperCase()}]`, color)} ${finding.ruleId} - ${finding.title}\n${muted(finding.message, color)}`;
 }
 
-function colorVerdict(verdict: SafetyVerdict, color: boolean): string {
-  if (verdict === "allow") return style(verdict, "green", color);
-  if (verdict === "warn") return style(verdict, "yellow", color);
-  if (verdict === "block" || verdict === "error") return style(verdict, "red", color);
-  return verdict;
+function verdictBadge(verdict: SafetyVerdict, color: boolean): string {
+  const text = `[${verdict.toUpperCase()}]`;
+  if (verdict === "allow") return style(text, "green", color);
+  if (verdict === "warn") return style(text, "yellow", color);
+  if (verdict === "block" || verdict === "error") return style(text, "red", color);
+  return text;
 }

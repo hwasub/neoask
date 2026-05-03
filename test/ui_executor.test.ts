@@ -63,7 +63,7 @@ describe("UI decisions and renderers", () => {
       undefined,
       { color: "never", compact: true }
     );
-    expect(rendered).toContain("Command echo hi");
+    expect(rendered).toContain("Command $ echo hi");
     expect(rendered).not.toContain("Preflight commands");
     expect(rendered).not.toContain("\u001b[");
   });
