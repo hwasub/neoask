@@ -6,6 +6,7 @@ import { parseJsonStrict } from "../../utils/json.js";
 import { redactText } from "../../utils/redact.js";
 import { AnswerResponseSchema, CommandProposalSchema, LLMResponseSchema } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
+import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
 import { buildConversationMessages, buildPromptMessages, schemaRepairInstruction } from "../prompt.js";
 import type { PromptMessage } from "../prompt.js";
@@ -25,6 +26,7 @@ export interface OpenAIClientLike {
 export interface OpenAIAdapterOptions {
   client?: OpenAIClientLike;
   env?: NodeJS.ProcessEnv;
+  debug?: LLMDebugLogger;
 }
 
 export class OpenAIAdapter implements LLMBackend {
@@ -32,11 +34,15 @@ export class OpenAIAdapter implements LLMBackend {
   readonly model: string;
   private readonly config: ModelConfig;
   private readonly client: OpenAIClientLike;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly debug: LLMDebugLogger | undefined;
 
   constructor(config: ModelConfig, options: OpenAIAdapterOptions = {}) {
     this.config = config;
     this.model = config.model;
-    const apiKey = resolveApiKey(config, options.env);
+    this.env = options.env ?? process.env;
+    this.debug = options.debug;
+    const apiKey = resolveApiKey(config, this.env);
     this.client =
       options.client ??
       (new OpenAI({
@@ -59,18 +65,27 @@ export class OpenAIAdapter implements LLMBackend {
   }
 
   async validateConfig(config: ModelConfig): Promise<ModelValidationResult> {
-    resolveApiKey(config);
-    return { ok: true, message: "API key is configured." };
+    resolveApiKey(config, this.env);
+    await this.validationProbeWithTransientRetry(config);
+    return { ok: true, message: `Validated ${config.provider} model ${config.model}.` };
   }
 
   private async requestAndValidate<T>(messages: PromptMessage[], schema: z.ZodType<T>): Promise<T> {
     const firstText = await this.requestTextWithTransientRetry(messages);
     const first = validateProviderJson(firstText, schema);
     if (first.ok) return first.value;
+    this.emitDebug("validation", "First provider output failed schema validation; retrying with repair instruction.", {
+      error: first.error instanceof Error ? first.error.message : String(first.error),
+      output: { kind: "text", text: firstText }
+    });
 
     const repairText = await this.requestTextWithTransientRetry([...messages, schemaRepairInstruction()]);
     const repaired = validateProviderJson(repairText, schema);
     if (repaired.ok) return repaired.value;
+    this.emitDebug("validation", "Repaired provider output failed schema validation.", {
+      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error),
+      output: { kind: "text", text: repairText }
+    });
 
     throw new SchemaValidationError("OpenAI returned invalid structured output after one repair retry.", {
       provider: this.provider,
@@ -99,28 +114,86 @@ export class OpenAIAdapter implements LLMBackend {
     }));
 
     if (this.client.responses?.create !== undefined) {
-      const response = await this.client.responses.create({
+      const body = {
         model: this.model,
         input,
         text: { format: { type: "json_object" } },
         temperature: 0
-      });
-      return extractTextFromResponse(response);
+      };
+      this.emitDebug("request", "Sending Responses API request.", { path: "responses", body });
+      const response = await this.client.responses.create(body);
+      this.emitDebug("response", "Provider returned Responses API response.", response);
+      const text = extractTextFromResponse(response);
+      this.emitDebug("response", "Extracted text content from response envelope.", { kind: "text", text });
+      return text;
     }
 
     if (this.client.chat?.completions?.create !== undefined) {
-      const response = await this.client.chat.completions.create({
+      const body = {
         model: this.model,
         messages: input,
         response_format: { type: "json_object" },
         temperature: 0
-      });
-      return extractTextFromResponse(response);
+      };
+      this.emitDebug("request", "Sending chat completions request.", { path: "chat_completions", body });
+      const response = await this.client.chat.completions.create(body);
+      this.emitDebug("response", "Provider returned chat completions response.", response);
+      const text = extractTextFromResponse(response);
+      this.emitDebug("response", "Extracted text content from response envelope.", { kind: "text", text });
+      return text;
     }
 
     throw new LLMError("OpenAI client does not expose a supported request method.", {
       provider: this.provider,
       model: this.model
+    });
+  }
+
+  private async validationProbeWithTransientRetry(config: ModelConfig): Promise<void> {
+    try {
+      await this.validationProbe(config);
+    } catch (error) {
+      if (isAuthError(error) || !isTransientError(error)) throw validationLLMError(error, config.provider, config.model);
+      try {
+        await this.validationProbe(config);
+      } catch (cause) {
+        throw validationLLMError(cause, config.provider, config.model);
+      }
+    }
+  }
+
+  private async validationProbe(config: ModelConfig): Promise<void> {
+    if (this.client.responses?.create !== undefined) {
+      await this.client.responses.create({
+        model: config.model,
+        input: [{ role: "user", content: "Reply with ok." }],
+        max_output_tokens: 1
+      });
+      return;
+    }
+
+    if (this.client.chat?.completions?.create !== undefined) {
+      await this.client.chat.completions.create({
+        model: config.model,
+        messages: [{ role: "user", content: "Reply with ok." }],
+        max_tokens: 1
+      });
+      return;
+    }
+
+    throw new LLMError("OpenAI client does not expose a supported validation method.", {
+      provider: config.provider,
+      model: config.model
+    });
+  }
+
+  private emitDebug(phase: string, message: string, data?: unknown): void {
+    this.debug?.({
+      provider: this.provider,
+      model: this.model,
+      phase,
+      message,
+      data
     });
   }
 }
@@ -195,6 +268,31 @@ function normalizeLLMError(error: unknown, provider: string, model: string): LLM
     model,
     cause: error
   });
+}
+
+function validationLLMError(error: unknown, provider: string, model: string): LLMError {
+  if (error instanceof LLMError && error.message.startsWith("Model validation failed.")) return error;
+  return new LLMError(
+    [
+      "Model validation failed.",
+      "",
+      `Provider: ${provider}`,
+      `Model: ${model}`,
+      `Reason: ${validationReason(error)}`,
+      "",
+      "Run `neoask model` to configure a provider."
+    ].join("\n"),
+    { provider, model, cause: error }
+  );
+}
+
+function validationReason(error: unknown): string {
+  const status = getErrorStatus(error);
+  if (status === 401 || status === 403) return `authentication failed (HTTP ${status})`;
+  if (status === 408) return "timeout";
+  const message = error instanceof Error ? redactText(error.message) : redactText(String(error));
+  if (/timeout/i.test(message)) return `timeout: ${message}`;
+  return message.length === 0 ? "unknown provider error" : message;
 }
 
 function isAuthError(error: unknown): boolean {

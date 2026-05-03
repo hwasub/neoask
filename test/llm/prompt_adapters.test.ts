@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { NeoaskConfigSchema, type ModelConfig } from "../../src/core/config.js";
 import { createLLMBackend } from "../../src/llm/registry.js";
 import type { CommandGenerationInput } from "../../src/llm/types.js";
+import { AnthropicAdapter, type AnthropicClientLike } from "../../src/llm/adapters/anthropic.js";
 import { OpenAIAdapter, type OpenAIClientLike } from "../../src/llm/adapters/openai.js";
 import { OpenAICompatibleAdapter } from "../../src/llm/adapters/openai-compatible.js";
 import { buildPromptMessages, buildSystemInstruction } from "../../src/llm/prompt.js";
-import { ConfigError, SchemaValidationError } from "../../src/utils/errors.js";
+import { ConfigError, LLMError, SchemaValidationError } from "../../src/utils/errors.js";
 
 const commandJson = JSON.stringify({
   intent: "inspect",
@@ -49,11 +50,14 @@ describe("prompt builder", () => {
 
 describe("OpenAIAdapter", () => {
   test("parses valid structured JSON", async () => {
+    const debugEvents: unknown[] = [];
     const adapter = new OpenAIAdapter(openAIConfig(), {
       env: { OPENAI_API_KEY: "sk-test123456789" },
-      client: fakeOpenAI([commandJson])
+      client: fakeOpenAI([commandJson]),
+      debug: (event) => debugEvents.push(event)
     });
     expect((await adapter.generateCommandProposal(input("command"))).command).toBe("git status");
+    expect(debugEvents.length).toBeGreaterThan(0);
   });
 
   test("invalid schema triggers exactly one repair retry", async () => {
@@ -98,6 +102,141 @@ describe("OpenAIAdapter", () => {
     });
     await expect(adapter.generateCommandProposal(input("command"))).rejects.toBeInstanceOf(SchemaValidationError);
   });
+
+  test("validateConfig probes endpoint and maps missing/auth/timeout failures", async () => {
+    const calls: unknown[] = [];
+    const adapter = new OpenAIAdapter(openAIConfig(), {
+      env: { OPENAI_API_KEY: "sk-test123456789" },
+      client: {
+        responses: {
+          async create(params) {
+            calls.push(params);
+            return { output_text: "ok" };
+          }
+        }
+      }
+    });
+    expect((await adapter.validateConfig(openAIConfig())).ok).toBe(true);
+    expect(getPath(calls[0], ["max_output_tokens"])).toBe(1);
+    await expect(adapter.validateConfig({ ...openAIConfig(), apiKeyEnv: "MISSING_OPENAI_KEY", apiKey: null })).rejects.toBeInstanceOf(ConfigError);
+
+    const authError = await rejectedBy(
+      new OpenAIAdapter(openAIConfig(), {
+        env: { OPENAI_API_KEY: "sk-test123456789" },
+        client: { responses: { async create() { throw Object.assign(new Error("unauthorized"), { status: 401 }); } } }
+      }).validateConfig(openAIConfig())
+    );
+    expect(authError).toBeInstanceOf(LLMError);
+    expect(errorMessage(authError)).toContain("authentication");
+
+    const timeoutError = await rejectedBy(
+      new OpenAIAdapter(openAIConfig(), {
+        env: { OPENAI_API_KEY: "sk-test123456789" },
+        client: { responses: { async create() { throw new Error("timeout"); } } }
+      }).validateConfig(openAIConfig())
+    );
+    expect(timeoutError).toBeInstanceOf(LLMError);
+    expect(errorMessage(timeoutError)).toContain("timeout");
+  });
+});
+
+describe("AnthropicAdapter", () => {
+  test("forces propose_command tool use and validates tool input", async () => {
+    const calls: unknown[] = [];
+    const debugEvents: unknown[] = [];
+    const adapter = new AnthropicAdapter(anthropicConfig(), {
+      env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+      client: fakeAnthropic(calls, [toolResponse("propose_command", JSON.parse(commandJson) as unknown)]),
+      debug: (event) => debugEvents.push(event)
+    });
+
+    expect((await adapter.generateCommandProposal(input("command"))).command).toBe("git status");
+    expect(getPath(calls[0], ["tool_choice", "name"])).toBe("propose_command");
+    expect(getPath(calls[0], ["tools", 0, "input_schema", "type"])).toBe("object");
+    expect(debugEvents.length).toBeGreaterThan(0);
+  });
+
+  test("non-tool response throws SchemaValidationError after repair retry", async () => {
+    const calls: unknown[] = [];
+    const adapter = new AnthropicAdapter(anthropicConfig(), {
+      env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+      client: fakeAnthropic(calls, [
+        { content: [{ type: "text", text: commandJson }] },
+        { content: [{ type: "text", text: commandJson }] }
+      ])
+    });
+
+    await expect(adapter.generateCommandProposal(input("command"))).rejects.toBeInstanceOf(SchemaValidationError);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("transient API error retries once", async () => {
+    const calls: unknown[] = [];
+    let attempts = 0;
+    const adapter = new AnthropicAdapter(anthropicConfig(), {
+      env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+      client: {
+        messages: {
+          async create(params) {
+            calls.push(params);
+            attempts += 1;
+            if (attempts === 1) throw Object.assign(new Error("timeout"), { status: 500 });
+            return toolResponse("propose_command", JSON.parse(commandJson) as unknown);
+          }
+        }
+      }
+    });
+
+    await adapter.generateCommandProposal(input("command"));
+    expect(calls).toHaveLength(2);
+  });
+
+  test("answer mode dispatches to answer_response tool", async () => {
+    const calls: unknown[] = [];
+    const adapter = new AnthropicAdapter(anthropicConfig(), {
+      env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+      client: fakeAnthropic(calls, [toolResponse("answer_response", JSON.parse(answerJson) as unknown)])
+    });
+
+    expect((await adapter.generateAnswer(input("answer"))).answer).toBe("Summary.");
+    expect(getPath(calls[0], ["tool_choice", "name"])).toBe("answer_response");
+  });
+
+  test("validateConfig probes endpoint and maps missing/auth/timeout failures", async () => {
+    const calls: unknown[] = [];
+    const adapter = new AnthropicAdapter(anthropicConfig(), {
+      env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+      client: {
+        messages: {
+          async create(params) {
+            calls.push(params);
+            return { content: [{ type: "text", text: "ok" }] };
+          }
+        }
+      }
+    });
+    expect((await adapter.validateConfig(anthropicConfig())).ok).toBe(true);
+    expect(getPath(calls[0], ["max_tokens"])).toBe(1);
+    await expect(adapter.validateConfig({ ...anthropicConfig(), apiKeyEnv: "MISSING_ANTHROPIC_KEY", apiKey: null })).rejects.toBeInstanceOf(ConfigError);
+
+    const authError = await rejectedBy(
+      new AnthropicAdapter(anthropicConfig(), {
+        env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+        client: { messages: { async create() { throw Object.assign(new Error("unauthorized"), { status: 401 }); } } }
+      }).validateConfig(anthropicConfig())
+    );
+    expect(authError).toBeInstanceOf(LLMError);
+    expect(errorMessage(authError)).toContain("authentication");
+
+    const timeoutError = await rejectedBy(
+      new AnthropicAdapter(anthropicConfig(), {
+        env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
+        client: { messages: { async create() { throw new Error("timeout"); } } }
+      }).validateConfig(anthropicConfig())
+    );
+    expect(timeoutError).toBeInstanceOf(LLMError);
+    expect(errorMessage(timeoutError)).toContain("timeout");
+  });
 });
 
 describe("OpenAICompatibleAdapter and registry", () => {
@@ -137,6 +276,122 @@ describe("OpenAICompatibleAdapter and registry", () => {
   test("missing API key fails before request and suggests neoask model", () => {
     expect(() => createLLMBackend(compatibleConfig(), { openAICompatible: { env: {} } })).toThrow(/neoask model/);
   });
+
+  test("structuredOutput capability sends json_schema response format", async () => {
+    const calls: unknown[] = [];
+    const adapter = new OpenAICompatibleAdapter(
+      compatibleConfig({ structuredOutput: true, toolUse: false, jsonMode: false, streaming: false }),
+      {
+        env: { OPENROUTER_API_KEY: "or-test123456789" },
+        fetchFn: async (_url, init) => {
+          calls.push(JSON.parse(String(init?.body)) as unknown);
+          return jsonResponse({ choices: [{ message: { content: commandJson } }] }) as Response;
+        }
+      }
+    );
+
+    await adapter.generateCommandProposal(input("command"));
+    expect(getPath(calls[0], ["response_format", "type"])).toBe("json_schema");
+    expect(getPath(calls[0], ["response_format", "json_schema", "name"])).toBe("propose_command");
+  });
+
+  test("toolUse capability sends propose_command tool and parses arguments", async () => {
+    const calls: unknown[] = [];
+    const adapter = new OpenAICompatibleAdapter(compatibleConfig({ structuredOutput: false, toolUse: true, jsonMode: false, streaming: false }), {
+      env: { OPENROUTER_API_KEY: "or-test123456789" },
+      fetchFn: async (_url, init) => {
+        calls.push(JSON.parse(String(init?.body)) as unknown);
+        return jsonResponse({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  {
+                    type: "function",
+                    function: { name: "propose_command", arguments: commandJson }
+                  }
+                ]
+              }
+            }
+          ]
+        }) as Response;
+      }
+    });
+
+    expect((await adapter.generateCommandProposal(input("command"))).command).toBe("git status");
+    expect(getPath(calls[0], ["tools", 0, "function", "name"])).toBe("propose_command");
+    expect(getPath(calls[0], ["tool_choice", "function", "name"])).toBe("propose_command");
+  });
+
+  test("streaming capability reassembles SSE content deltas before validation", async () => {
+    const calls: unknown[] = [];
+    const adapter = new OpenAICompatibleAdapter(compatibleConfig({ structuredOutput: false, toolUse: false, jsonMode: false, streaming: true }), {
+      env: { OPENROUTER_API_KEY: "or-test123456789" },
+      fetchFn: async (_url, init) => {
+        calls.push(JSON.parse(String(init?.body)) as unknown);
+        return eventStreamResponse([answerJson.slice(0, 20), answerJson.slice(20)]) as Response;
+      }
+    });
+
+    expect((await adapter.generateAnswer(input("answer"))).answer).toBe("Summary.");
+    expect(getPath(calls[0], ["stream"])).toBe(true);
+  });
+
+  test("all capability flags false keeps the Stage 1 JSON-mode fallback", async () => {
+    const calls: unknown[] = [];
+    const debugEvents: unknown[] = [];
+    const adapter = new OpenAICompatibleAdapter(compatibleConfig({ structuredOutput: false, toolUse: false, jsonMode: false, streaming: false }), {
+      env: { OPENROUTER_API_KEY: "or-test123456789" },
+      debug: (event) => debugEvents.push(event),
+      fetchFn: async (_url, init) => {
+        calls.push(JSON.parse(String(init?.body)) as unknown);
+        return jsonResponse({ choices: [{ message: { content: answerJson } }] }) as Response;
+      }
+    });
+
+    expect((await adapter.generateAnswer(input("answer"))).answer).toBe("Summary.");
+    expect(getPath(calls[0], ["response_format", "type"])).toBe("json_object");
+    expect(getPath(calls[0], ["stream"])).toBeUndefined();
+    expect(JSON.stringify(getPath(calls[0], ["messages"]))).toContain("Return only one valid JSON object");
+    expect(JSON.stringify(getPath(calls[0], ["messages"]))).toContain("answer");
+    expect(debugEvents.length).toBeGreaterThan(0);
+  });
+
+  test("validateConfig probes chat completions and maps missing/auth/timeout failures", async () => {
+    const calls: unknown[] = [];
+    const adapter = new OpenAICompatibleAdapter(compatibleConfig({ structuredOutput: false, toolUse: false, jsonMode: false, streaming: false }), {
+      env: { OPENROUTER_API_KEY: "or-test123456789" },
+      fetchFn: async (_url, init) => {
+        calls.push(JSON.parse(String(init?.body)) as unknown);
+        return jsonResponse({ choices: [{ message: { content: "ok" } }] }) as Response;
+      }
+    });
+    expect((await adapter.validateConfig(compatibleConfig())).ok).toBe(true);
+    expect(getPath(calls[0], ["max_tokens"])).toBe(1);
+    await expect(adapter.validateConfig({ ...compatibleConfig(), apiKeyEnv: "MISSING_OPENROUTER_KEY", apiKey: null })).rejects.toBeInstanceOf(
+      ConfigError
+    );
+
+    const authError = await rejectedBy(
+      new OpenAICompatibleAdapter(compatibleConfig(), {
+        env: { OPENROUTER_API_KEY: "or-test123456789" },
+        fetchFn: async () => httpResponse("no", 401) as Response
+      }).validateConfig(compatibleConfig())
+    );
+    expect(authError).toBeInstanceOf(LLMError);
+    expect(errorMessage(authError)).toContain("authentication");
+
+    const timeoutError = await rejectedBy(
+      new OpenAICompatibleAdapter(compatibleConfig(), {
+        env: { OPENROUTER_API_KEY: "or-test123456789" },
+        fetchFn: async () => {
+          throw new Error("timeout");
+        }
+      }).validateConfig(compatibleConfig())
+    );
+    expect(timeoutError).toBeInstanceOf(LLMError);
+    expect(errorMessage(timeoutError)).toContain("timeout");
+  });
 });
 
 function input(responseMode: "command" | "answer", userPrompt = "git status", stdinContent = "hello"): CommandGenerationInput {
@@ -171,8 +426,15 @@ function openAIConfig(): ModelConfig {
   return { ...NeoaskConfigSchema.parse({ llm: { provider: "openai" } }).llm, apiKeyEnv: "OPENAI_API_KEY" };
 }
 
-function compatibleConfig(): ModelConfig {
-  return NeoaskConfigSchema.parse({}).llm;
+function anthropicConfig(): ModelConfig {
+  return NeoaskConfigSchema.parse({ llm: { provider: "anthropic" } }).llm;
+}
+
+function compatibleConfig(capabilities?: ModelConfig["capabilities"]): ModelConfig {
+  return {
+    ...NeoaskConfigSchema.parse({}).llm,
+    ...(capabilities === undefined ? {} : { capabilities })
+  };
 }
 
 function fakeOpenAI(outputs: string[]): OpenAIClientLike {
@@ -188,10 +450,38 @@ function fakeOpenAI(outputs: string[]): OpenAIClientLike {
   };
 }
 
+function fakeAnthropic(calls: unknown[], outputs: unknown[]): AnthropicClientLike {
+  let index = 0;
+  return {
+    messages: {
+      async create(params) {
+        calls.push(params);
+        const output = outputs[Math.min(index, outputs.length - 1)] ?? outputs[0] ?? { content: [] };
+        index += 1;
+        return output;
+      }
+    }
+  };
+}
+
+function toolResponse(name: string, toolInput: unknown): unknown {
+  return {
+    content: [
+      {
+        type: "tool_use",
+        id: "toolu_test",
+        name,
+        input: toolInput
+      }
+    ]
+  };
+}
+
 function jsonResponse(body: unknown): unknown {
   return {
     ok: true,
     status: 200,
+    headers: new Headers({ "Content-Type": "application/json" }),
     async json() {
       return body;
     },
@@ -199,4 +489,63 @@ function jsonResponse(body: unknown): unknown {
       return JSON.stringify(body);
     }
   };
+}
+
+function httpResponse(body: string, status: number): unknown {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ "Content-Type": "text/plain" }),
+    async json() {
+      return body;
+    },
+    async text() {
+      return body;
+    }
+  };
+}
+
+function eventStreamResponse(chunks: string[]): unknown {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: chunk } }] })}\n\n`));
+      }
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    }
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" }
+  });
+}
+
+function getPath(value: unknown, path: Array<string | number>): unknown {
+  let current = value;
+  for (const segment of path) {
+    if (typeof current !== "object" || current === null) return undefined;
+    if (typeof segment === "number") {
+      if (!Array.isArray(current)) return undefined;
+      current = current[segment];
+    } else {
+      current = (current as Record<string, unknown>)[segment];
+    }
+  }
+  return current;
+}
+
+async function rejectedBy(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("Expected promise to reject.");
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

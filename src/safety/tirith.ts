@@ -70,3 +70,23 @@ export class TirithSafetyEngine implements SafetyEngine {
     }
   }
 }
+
+export async function probeTirithVersion(executable: string, execaFn: typeof execa = execa, timeoutMs = 1000): Promise<string> {
+  try {
+    const result = await execaFn(executable, ["--version"], {
+      reject: false,
+      timeout: timeoutMs
+    });
+    if ("timedOut" in result && result.timedOut === true) return "unknown";
+    return parseVersionText(result.stdout) ?? parseVersionText(result.stderr) ?? "unknown";
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "timedOut" in error && error.timedOut === true) return "unknown";
+    return "unknown";
+  }
+}
+
+function parseVersionText(text: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return null;
+  return /\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/.exec(trimmed)?.[0] ?? trimmed.split(/\r?\n/, 1)[0] ?? null;
+}

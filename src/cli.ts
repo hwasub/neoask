@@ -21,6 +21,7 @@ program
   .option("--stdin", "read piped stdin when available")
   .option("--no-stdin", "ignore piped stdin")
   .option("--dry-run", "render a local dry-run proposal without executing")
+  .option("--verbose", "print redacted LLM provider debug details to stderr")
   .action(async (requestParts: string[] | undefined, options: AskCliOptions) => {
     const request = (requestParts ?? []).join(" ").trim();
     if (request.length === 0) {
@@ -39,6 +40,7 @@ program
   .option("--stdin", "read piped stdin when available")
   .option("--no-stdin", "ignore piped stdin")
   .option("--dry-run", "render a local dry-run proposal without executing")
+  .option("--verbose", "print redacted LLM provider debug details to stderr")
   .action(async (requestParts: string[], options: AskCliOptions) => {
     await runAskCommand(requestParts.join(" "), options);
   });
@@ -63,12 +65,8 @@ const safety = program.command("safety").description("Inspect command safety");
 safety.command("status").description("Show safety checker status").action(() => runSafetyCommand("status"));
 safety.command("check").description("Check one command").argument("<command...>").action((command: string[]) => runSafetyCommand("check", command.join(" ")));
 safety.command("path").description("Print tirith path").action(() => runSafetyCommand("path"));
-safety.command("install").description("Explain safety install scope").action(() => {
-  process.stdout.write("safety install is outside the Stage 1 MVP scope; tirith must be installed separately for now.\n");
-});
-safety.command("update").description("Explain safety update scope").action(() => {
-  process.stdout.write("safety update is outside the Stage 1 MVP scope.\n");
-});
+safety.command("install").description("Install tirith with checksum verification").action(() => runSafetyCommand("install"));
+safety.command("update").description("Update tirith with checksum verification").action(() => runSafetyCommand("update"));
 safety.action(() => runSafetyCommand("status"));
 
 program

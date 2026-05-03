@@ -185,6 +185,13 @@ export async function saveConfig(config: NeoaskConfig, configPath = getNeoaskPat
   await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
 }
 
+export function mergeModelConfig(config: NeoaskConfig, modelConfig: ModelConfig): NeoaskConfig {
+  return {
+    ...config,
+    llm: modelConfig
+  };
+}
+
 function applyModelDefaults(provider: LLMProvider, raw: z.infer<typeof RawModelConfigSchema>): ModelConfig {
   if (provider === "openai") {
     return {
