@@ -23,6 +23,7 @@ import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
 import { renderAnswer } from "../ui/answer.js";
 import { renderProposal } from "../ui/proposal.js";
 import { promptForDecision, promptForEditedCommand, promptForFollowUp, type Decision } from "../ui/prompts.js";
+import { withStatus } from "../ui/status.js";
 import { formatUserFacingError } from "../utils/errors.js";
 import { detectArch, detectOS, detectShell } from "../utils/platform.js";
 import { redactText, truncateUtf8 } from "../utils/redact.js";
@@ -85,16 +86,22 @@ export async function runAskFlow(
 
   if (responseMode === "answer") {
     const answer = AnswerResponseSchema.parse(
-      await llm.generateAnswer({
-        userPrompt: request,
-        responseMode,
-        cwd,
-        os: context.os,
-        arch: context.arch,
-        shell: context.shell,
-        context,
-        stdin
-      })
+      await withModelStatus(
+        "Asking model",
+        () =>
+          llm.generateAnswer({
+            userPrompt: request,
+            responseMode,
+            cwd,
+            os: context.os,
+            arch: context.arch,
+            shell: context.shell,
+            context,
+            stdin
+          }),
+        errorOutput,
+        options.verbose
+      )
     );
 
     if (answer.requiresClarification) {
@@ -110,16 +117,22 @@ export async function runAskFlow(
 
   const safety = dependencies.safety ?? createSafetyEngine(config.safety);
   let proposal = CommandProposalSchema.parse(
-    await llm.generateCommandProposal({
-      userPrompt: request,
-      responseMode,
-      cwd,
-      os: context.os,
-      arch: context.arch,
-      shell: context.shell,
-      context,
-      stdin
-    })
+    await withModelStatus(
+      "Asking model",
+      () =>
+        llm.generateCommandProposal({
+          userPrompt: request,
+          responseMode,
+          cwd,
+          os: context.os,
+          arch: context.arch,
+          shell: context.shell,
+          context,
+          stdin
+        }),
+      errorOutput,
+      options.verbose
+    )
   );
 
   if (proposal.requiresClarification) {
@@ -161,19 +174,25 @@ export async function runAskFlow(
 
     if (decision.type === "safer_alternative") {
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
-      const response = await llm.continueConversation(
-        buildSaferAlternativeConversationInput(
-          {
-            sessionId: session.id,
-            cwd,
-            os: context.os,
-            shell: context.shell,
-            context,
-            turns: session.turns
-          },
-          proposal,
-          safetyResult
-        )
+      const response = await withModelStatus(
+        "Asking for safer alternative",
+        () =>
+          llm.continueConversation(
+            buildSaferAlternativeConversationInput(
+              {
+                sessionId: session.id,
+                cwd,
+                os: context.os,
+                shell: context.shell,
+                context,
+                turns: session.turns
+              },
+              proposal,
+              safetyResult
+            )
+          ),
+        errorOutput,
+        options.verbose
       );
       const handled = await handleContinuationResponse(response, config, request, cwd, stdin, output, appendHistory, session);
       if (handled.kind === "answer") return;
@@ -185,17 +204,23 @@ export async function runAskFlow(
     if (decision.type === "follow_up") {
       await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "followed_up" }));
       const followUp = await (dependencies.promptFollowUp ?? promptForFollowUp)();
-      const response = await llm.continueConversation({
-        sessionId: session.id,
-        userMessage: followUp,
-        cwd,
-        os: context.os,
-        shell: context.shell,
-        context,
-        turns: session.turns,
-        lastProposal: proposal,
-        lastSafetyResult: safetyResult
-      });
+      const response = await withModelStatus(
+        "Asking model",
+        () =>
+          llm.continueConversation({
+            sessionId: session.id,
+            userMessage: followUp,
+            cwd,
+            os: context.os,
+            shell: context.shell,
+            context,
+            turns: session.turns,
+            lastProposal: proposal,
+            lastSafetyResult: safetyResult
+          }),
+        errorOutput,
+        options.verbose
+      );
       const handled = await handleContinuationResponse(
         response,
         config,
@@ -286,6 +311,11 @@ export async function runAskCommand(request: string, options: AskCliOptions = {}
     process.stderr.write(`${redactText(formatUserFacingError(error))}\n`);
     process.exitCode = 1;
   }
+}
+
+function withModelStatus<T>(label: string, task: () => Promise<T>, stream: Writable, verbose: boolean | undefined): Promise<T> {
+  if (verbose === true) return task();
+  return withStatus(label, task, { stream: stream as Writable & { isTTY?: boolean } });
 }
 
 function baseHistoryEntry(

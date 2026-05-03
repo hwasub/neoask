@@ -22,6 +22,7 @@ import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
 import { renderAnswer } from "../ui/answer.js";
 import { renderProposal } from "../ui/proposal.js";
 import { promptForDecision, promptForEditedCommand, type Decision } from "../ui/prompts.js";
+import { withStatus } from "../ui/status.js";
 import { formatUserFacingError } from "../utils/errors.js";
 import { detectOS, detectShell } from "../utils/platform.js";
 import { redactText } from "../utils/redact.js";
@@ -75,6 +76,7 @@ export async function runChatSession(seed: Session = createSession(), dependenci
 
 export async function runChatTurn(session: Session, userMessage: string, dependencies: ChatSessionDependencies = {}): Promise<Session> {
   const output = dependencies.output ?? process.stdout;
+  const errorOutput = dependencies.errorOutput ?? process.stderr;
   const config = dependencies.config ?? (await loadConfig());
   const cwd = dependencies.cwd ?? process.cwd();
   const context = await collectRuntimeContext(config.context, {
@@ -89,18 +91,23 @@ export async function runChatTurn(session: Session, userMessage: string, depende
     ((entry: HistoryEntry) => (config.history.enabled ? appendHistoryEntry(config.history.path, entry) : Promise.resolve()));
 
   const withUser = addTurn(session, { role: "user", content: userMessage });
-  const response = await llm.continueConversation({
-    sessionId: withUser.id,
-    userMessage,
-    cwd,
-    os: context.os,
-    shell: context.shell,
-    context,
-    turns: session.turns,
-    ...(session.lastProposal !== undefined ? { lastProposal: session.lastProposal } : {}),
-    ...(session.lastSafetyResult !== undefined ? { lastSafetyResult: session.lastSafetyResult } : {}),
-    ...(session.lastExecutionResult !== undefined ? { lastExecutionResult: session.lastExecutionResult } : {})
-  });
+  const response = await withStatus(
+    "Asking model",
+    () =>
+      llm.continueConversation({
+        sessionId: withUser.id,
+        userMessage,
+        cwd,
+        os: context.os,
+        shell: context.shell,
+        context,
+        turns: session.turns,
+        ...(session.lastProposal !== undefined ? { lastProposal: session.lastProposal } : {}),
+        ...(session.lastSafetyResult !== undefined ? { lastSafetyResult: session.lastSafetyResult } : {}),
+        ...(session.lastExecutionResult !== undefined ? { lastExecutionResult: session.lastExecutionResult } : {})
+      }),
+    { stream: errorOutput as Writable & { isTTY?: boolean } }
+  );
 
   if (response.kind === "answer") {
     const { kind: _kind, ...answerPayload } = response;

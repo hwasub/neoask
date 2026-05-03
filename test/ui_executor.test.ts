@@ -8,6 +8,7 @@ import { renderAnswer } from "../src/ui/answer.js";
 import { getDecisionChoices } from "../src/ui/prompts.js";
 import { renderProposal } from "../src/ui/proposal.js";
 import { renderSafety } from "../src/ui/safety.js";
+import { withStatus } from "../src/ui/status.js";
 import { detectExecutionMode, parseSimpleArgv } from "../src/utils/shell.js";
 
 const proposal: CommandProposal = {
@@ -130,6 +131,18 @@ describe("shell command parsing", () => {
   });
 });
 
+describe("status indicator", () => {
+  test("writes immediately on TTY and stays silent off TTY", async () => {
+    const tty = captureStream(true);
+    await withStatus("Asking model", async () => "ok", { stream: tty, intervalMs: 1000, color: false });
+    expect(tty.text).toContain("Asking model");
+
+    const plain = captureStream(false);
+    await withStatus("Asking model", async () => "ok", { stream: plain, intervalMs: 1000, color: false });
+    expect(plain.text).toBe("");
+  });
+});
+
 function safety(verdict: SafetyCheckResult["verdict"]): SafetyCheckResult {
   return {
     verdict,
@@ -165,4 +178,16 @@ function sink(): Writable {
       callback();
     }
   });
+}
+
+function captureStream(isTTY: boolean): Writable & { isTTY: boolean; text: string } {
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      stream.text += String(chunk);
+      callback();
+    }
+  }) as Writable & { isTTY: boolean; text: string };
+  stream.isTTY = isTTY;
+  stream.text = "";
+  return stream;
 }
