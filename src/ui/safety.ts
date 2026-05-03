@@ -18,7 +18,11 @@ export function renderSafety(result: SafetyCheckResult, color = false): string {
   }
 
   if (result.fallbackUsed === true) {
-    lines.push("tirith was unavailable; using built-in fallback rules.");
+    lines.push(
+      result.primaryError !== undefined
+        ? "tirith was unavailable; using built-in fallback rules."
+        : "Built-in fallback safety rules raised this verdict in addition to tirith."
+    );
     if (result.suggestion !== undefined) lines.push(result.suggestion);
   }
 

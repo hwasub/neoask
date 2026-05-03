@@ -32,7 +32,8 @@ describe("UI decisions and renderers", () => {
   });
 
   test("fallback-used notice appears", () => {
-    expect(renderSafety({ ...safety("warn"), fallbackUsed: true, suggestion: "Run `neoask safety install`." })).toContain("fallback rules");
+    expect(renderSafety({ ...safety("warn"), fallbackUsed: true, suggestion: "Run `neoask safety install`." })).toContain("fallback safety rules");
+    expect(renderSafety({ ...safety("block"), fallbackUsed: true })).toContain("in addition to tirith");
   });
 
   test("answer-mode rendering has no execution prompt", () => {

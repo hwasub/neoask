@@ -20,8 +20,28 @@ export function createSafetyEngine(config: SafetyConfig, options: SafetyRegistry
 }
 
 export function applySafetyDecision(primary: SafetyCheckResult, fallback?: SafetyCheckResult): SafetyCheckResult {
-  if (primary.verdict === "allow" || primary.verdict === "warn" || primary.verdict === "block") return primary;
+  if (primary.verdict === "block") return primary;
   if (fallback === undefined) return primary;
+
+  if (primary.verdict !== "error") {
+    if (fallback.verdict === "block") {
+      return {
+        ...fallback,
+        fallbackUsed: true,
+        suggestion: "tirith did not block this command, but neoask's conservative fallback rules did."
+      };
+    }
+
+    if (primary.verdict === "allow" && fallback.verdict === "warn") {
+      return {
+        ...fallback,
+        fallbackUsed: true,
+        suggestion: "tirith allowed this command, but neoask's conservative fallback rules raised a warning."
+      };
+    }
+
+    return primary;
+  }
 
   if (fallback.verdict === "block" || fallback.verdict === "warn") {
     return {
@@ -74,7 +94,6 @@ class PolicySafetyEngine implements SafetyEngine {
 
   async checkCommand(command: string): Promise<SafetyCheckResult> {
     const primaryResult = await this.primary.checkCommand(command);
-    if (primaryResult.verdict !== "error") return primaryResult;
     if (!this.fallbackEnabled) return primaryResult;
 
     try {

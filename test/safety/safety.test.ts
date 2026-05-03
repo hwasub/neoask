@@ -155,10 +155,12 @@ describe("safety check command", () => {
 });
 
 describe("decision policy", () => {
-  test("tirith allow warn block are final", () => {
-    for (const verdict of ["allow", "warn", "block"] as const) {
-      expect(applySafetyDecision(result(verdict, "tirith"), result("block", "fallback")).verdict).toBe(verdict);
-    }
+  test("tirith block is final, but fallback can escalate allow and warn", () => {
+    expect(applySafetyDecision(result("block", "tirith"), result("allow", "fallback")).verdict).toBe("block");
+    expect(applySafetyDecision(result("allow", "tirith"), result("block", "fallback")).verdict).toBe("block");
+    expect(applySafetyDecision(result("warn", "tirith"), result("block", "fallback")).verdict).toBe("block");
+    expect(applySafetyDecision(result("allow", "tirith"), result("warn", "fallback")).verdict).toBe("warn");
+    expect(applySafetyDecision(result("warn", "tirith"), result("allow", "fallback")).verdict).toBe("warn");
   });
 
   test("tirith error runs fallback and treats fallback allow as warn", () => {
