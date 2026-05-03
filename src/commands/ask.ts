@@ -16,7 +16,7 @@ import {
 import { formatLLMDebugEvent } from "../llm/debug.js";
 import { buildSaferAlternativeConversationInput } from "../llm/prompt.js";
 import { createLLMBackend } from "../llm/registry.js";
-import { AnswerResponseSchema, CommandProposalSchema, LLMResponseSchema, type CommandProposal, type LLMResponse } from "../llm/schema.js";
+import { AnswerResponseSchema, CommandProposalSchema, type CommandProposal, type LLMResponse } from "../llm/schema.js";
 import type { LLMBackend, ResponseMode, StdinContext } from "../llm/types.js";
 import { createSafetyEngine } from "../safety/registry.js";
 import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
@@ -175,7 +175,7 @@ export async function runAskFlow(
           safetyResult
         )
       );
-      const handled = await handleContinuationResponse(LLMResponseSchema.parse(response), config, request, cwd, stdin, output, appendHistory, session);
+      const handled = await handleContinuationResponse(response, config, request, cwd, stdin, output, appendHistory, session);
       if (handled.kind === "answer") return;
       proposal = handled.proposal;
       session = handled.session;
@@ -197,7 +197,7 @@ export async function runAskFlow(
         lastSafetyResult: safetyResult
       });
       const handled = await handleContinuationResponse(
-        LLMResponseSchema.parse(response),
+        response,
         config,
         request,
         cwd,

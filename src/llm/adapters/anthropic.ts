@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ModelConfig } from "../../core/config.js";
 import { LLMError, SchemaValidationError } from "../../utils/errors.js";
 import { redactText } from "../../utils/redact.js";
-import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema, parseLLMResponsePayload } from "../schema.js";
+import { AnswerResponseSchema, CommandProposalSchema } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
 import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
@@ -114,8 +114,8 @@ export class AnthropicAdapter implements LLMBackend {
   private async requestAndParseContinuationTool(
     messages: PromptMessage[]
   ): Promise<{ ok: true; value: LLMResponse } | { ok: false; error: unknown }> {
-    const response = await this.requestToolWithTransientRetry(messages, ContinuationPayloadSchema, CONTINUE_RESPONSE_TOOL);
-    const toolInput = extractToolInput(response, CONTINUE_RESPONSE_TOOL);
+    const response = await this.requestContinuationToolWithTransientRetry(messages);
+    const toolInput = extractContinuationToolInput(response);
     if (!toolInput.ok) {
       this.emitDebug("response", "Continuation tool-use input was missing.", {
         error: toolInput.error instanceof Error ? toolInput.error.message : String(toolInput.error)
@@ -123,12 +123,7 @@ export class AnthropicAdapter implements LLMBackend {
       return toolInput;
     }
     this.emitDebug("response", "Extracted continuation tool-use input.", { kind: "tool", input: toolInput.value });
-
-    try {
-      return { ok: true, value: parseLLMResponsePayload(toolInput.value) };
-    } catch (error) {
-      return { ok: false, error };
-    }
+    return toolInput;
   }
 
   private async requestAndParseTool<T>(
@@ -164,6 +159,19 @@ export class AnthropicAdapter implements LLMBackend {
     }
   }
 
+  private async requestContinuationToolWithTransientRetry(messages: PromptMessage[]): Promise<unknown> {
+    try {
+      return await this.requestContinuationTool(messages);
+    } catch (error) {
+      if (isAuthError(error) || !isTransientError(error)) throw normalizeLLMError(error, this.provider, this.model);
+      try {
+        return await this.requestContinuationTool(messages);
+      } catch (cause) {
+        throw normalizeLLMError(cause, this.provider, this.model);
+      }
+    }
+  }
+
   private async requestTool(messages: PromptMessage[], schema: z.ZodType<unknown>, toolName: string): Promise<unknown> {
     if (this.client.messages?.create === undefined) {
       throw new LLMError("Anthropic client does not expose messages.create.", {
@@ -182,6 +190,29 @@ export class AnthropicAdapter implements LLMBackend {
       tool_choice: { type: "tool", name: toolName }
     };
     this.emitDebug("request", "Sending Messages API tool-use request.", { path: "messages_tool_use", body });
+    const response = await this.client.messages.create(body);
+    this.emitDebug("response", "Provider returned Messages API response.", response);
+    return response;
+  }
+
+  private async requestContinuationTool(messages: PromptMessage[]): Promise<unknown> {
+    if (this.client.messages?.create === undefined) {
+      throw new LLMError("Anthropic client does not expose messages.create.", {
+        provider: this.provider,
+        model: this.model
+      });
+    }
+
+    const prompt = toAnthropicPrompt(messages);
+    const body = {
+      model: this.model,
+      max_tokens: 2048,
+      system: prompt.system,
+      messages: prompt.messages,
+      tools: [buildTool(PROPOSE_COMMAND_TOOL, CommandProposalSchema), buildTool(ANSWER_RESPONSE_TOOL, AnswerResponseSchema)],
+      tool_choice: { type: "auto" }
+    };
+    this.emitDebug("request", "Sending Messages API continuation tool-use request.", { path: "messages_continuation_tools", body });
     const response = await this.client.messages.create(body);
     this.emitDebug("response", "Provider returned Messages API response.", response);
     return response;
@@ -280,10 +311,33 @@ function extractToolInput(response: unknown, toolName: string): { ok: true; valu
   return { ok: false, error: new Error(`Anthropic response did not include a ${toolName} tool_use block.`) };
 }
 
+function extractContinuationToolInput(response: unknown): { ok: true; value: LLMResponse } | { ok: false; error: unknown } {
+  const content = getRecordValue(response, "content");
+  if (!Array.isArray(content)) {
+    return { ok: false, error: new Error("Anthropic response did not contain content blocks.") };
+  }
+
+  for (const block of content) {
+    if (!isRecord(block) || block.type !== "tool_use") continue;
+    if (block.name === PROPOSE_COMMAND_TOOL) {
+      const parsed = CommandProposalSchema.safeParse(block.input);
+      if (parsed.success) return { ok: true, value: { kind: "command", ...parsed.data } };
+      return { ok: false, error: parsed.error };
+    }
+    if (block.name === ANSWER_RESPONSE_TOOL) {
+      const parsed = AnswerResponseSchema.safeParse(block.input);
+      if (parsed.success) return { ok: true, value: { kind: "answer", ...parsed.data } };
+      return { ok: false, error: parsed.error };
+    }
+  }
+
+  return { ok: false, error: new Error("Anthropic response did not include continuation tool_use output.") };
+}
+
 function normalizeLLMError(error: unknown, provider: string, model: string): LLMError {
   if (error instanceof LLMError) return error;
   const message = error instanceof Error ? redactText(error.message) : redactText(String(error));
-  return new LLMError(`LLM request failed.\n\nProvider: ${provider}\nModel: ${model}\nReason: ${message}`, {
+  return new LLMError(`LLM request failed.\n\nReason: ${message}`, {
     provider,
     model,
     cause: error
@@ -296,8 +350,6 @@ function validationLLMError(error: unknown, provider: string, model: string): LL
     [
       "Model validation failed.",
       "",
-      `Provider: ${provider}`,
-      `Model: ${model}`,
       `Reason: ${validationReason(error)}`,
       "",
       "Run `neoask model` to configure a provider."

@@ -139,6 +139,17 @@ describe("schemas and config", () => {
     expect(formatUserFacingError(new ConfigError("Missing key."))).toContain("neoask model");
     expect(formatUserFacingError(new UserCancelledError())).not.toContain("neoask model");
   });
+
+  test("user-facing errors do not duplicate provider and model lines", () => {
+    const formatted = formatUserFacingError(
+      new LLMError("Model validation failed.\n\nReason: authentication failed.\n\nRun `neoask model` to configure a provider.", {
+        provider: "openai",
+        model: "gpt-5.2"
+      })
+    );
+    expect(formatted.match(/^Provider:/gm)).toHaveLength(1);
+    expect(formatted.match(/^Model:/gm)).toHaveLength(1);
+  });
 });
 
 describe("history and paths", () => {

@@ -15,7 +15,7 @@ import {
   type Session
 } from "../core/session.js";
 import { createLLMBackend } from "../llm/registry.js";
-import { AnswerResponseSchema, CommandProposalSchema, LLMResponseSchema, type CommandProposal } from "../llm/schema.js";
+import { AnswerResponseSchema, CommandProposalSchema, type CommandProposal } from "../llm/schema.js";
 import type { LLMBackend } from "../llm/types.js";
 import { createSafetyEngine } from "../safety/registry.js";
 import type { SafetyCheckResult, SafetyEngine } from "../safety/types.js";
@@ -89,20 +89,18 @@ export async function runChatTurn(session: Session, userMessage: string, depende
     ((entry: HistoryEntry) => (config.history.enabled ? appendHistoryEntry(config.history.path, entry) : Promise.resolve()));
 
   const withUser = addTurn(session, { role: "user", content: userMessage });
-  const response = LLMResponseSchema.parse(
-    await llm.continueConversation({
-      sessionId: withUser.id,
-      userMessage,
-      cwd,
-      os: context.os,
-      shell: context.shell,
-      context,
-      turns: session.turns,
-      ...(session.lastProposal !== undefined ? { lastProposal: session.lastProposal } : {}),
-      ...(session.lastSafetyResult !== undefined ? { lastSafetyResult: session.lastSafetyResult } : {}),
-      ...(session.lastExecutionResult !== undefined ? { lastExecutionResult: session.lastExecutionResult } : {})
-    })
-  );
+  const response = await llm.continueConversation({
+    sessionId: withUser.id,
+    userMessage,
+    cwd,
+    os: context.os,
+    shell: context.shell,
+    context,
+    turns: session.turns,
+    ...(session.lastProposal !== undefined ? { lastProposal: session.lastProposal } : {}),
+    ...(session.lastSafetyResult !== undefined ? { lastSafetyResult: session.lastSafetyResult } : {}),
+    ...(session.lastExecutionResult !== undefined ? { lastExecutionResult: session.lastExecutionResult } : {})
+  });
 
   if (response.kind === "answer") {
     const { kind: _kind, ...answerPayload } = response;

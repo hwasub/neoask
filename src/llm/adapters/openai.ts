@@ -12,6 +12,8 @@ import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValida
 import { buildConversationMessages, buildPromptMessages, schemaRepairInstruction } from "../prompt.js";
 import type { PromptMessage } from "../prompt.js";
 
+const CONTINUE_RESPONSE_SCHEMA = "continue_response";
+
 export interface OpenAIClientLike {
   responses?: {
     create(params: Record<string, unknown>): Promise<unknown>;
@@ -96,7 +98,7 @@ export class OpenAIAdapter implements LLMBackend {
   }
 
   private async requestAndValidateContinuation(messages: PromptMessage[]): Promise<LLMResponse> {
-    const firstText = await this.requestTextWithTransientRetry(messages, ContinuationPayloadSchema, "continue_response");
+    const firstText = await this.requestTextWithTransientRetry(messages, ContinuationPayloadSchema, CONTINUE_RESPONSE_SCHEMA);
     const first = validateContinuationJson(firstText);
     if (first.ok) return first.value;
     this.emitDebug("validation", "First continuation output failed schema validation; retrying with repair instruction.", {
@@ -107,7 +109,7 @@ export class OpenAIAdapter implements LLMBackend {
     const repairText = await this.requestTextWithTransientRetry(
       [...messages, schemaRepairInstruction()],
       ContinuationPayloadSchema,
-      "continue_response"
+      CONTINUE_RESPONSE_SCHEMA
     );
     const repaired = validateContinuationJson(repairText);
     if (repaired.ok) return repaired.value;
@@ -141,8 +143,9 @@ export class OpenAIAdapter implements LLMBackend {
       role: message.role,
       content: message.content
     }));
+    const useStructuredOutput = this.config.capabilities.structuredOutput && schemaName !== CONTINUE_RESPONSE_SCHEMA;
 
-    if (this.client.responses?.parse !== undefined && this.config.capabilities.structuredOutput) {
+    if (this.client.responses?.parse !== undefined && useStructuredOutput) {
       const body = {
         model: this.model,
         input,
@@ -161,7 +164,7 @@ export class OpenAIAdapter implements LLMBackend {
       const body = {
         model: this.model,
         input,
-        text: { format: this.config.capabilities.structuredOutput ? jsonSchemaFormat(schemaName, schema) : { type: "json_object" } },
+        text: { format: useStructuredOutput ? jsonSchemaFormat(schemaName, schema) : { type: "json_object" } },
         temperature: 0
       };
       this.emitDebug("request", "Sending Responses API request.", { path: "responses", body });
@@ -176,7 +179,7 @@ export class OpenAIAdapter implements LLMBackend {
       const body = {
         model: this.model,
         messages: input,
-        response_format: this.config.capabilities.structuredOutput ? chatJsonSchemaFormat(schemaName, schema) : { type: "json_object" },
+        response_format: useStructuredOutput ? chatJsonSchemaFormat(schemaName, schema) : { type: "json_object" },
         temperature: 0
       };
       this.emitDebug("request", "Sending chat completions request.", { path: "chat_completions", body });
@@ -247,7 +250,7 @@ export function resolveApiKey(config: ModelConfig, env: NodeJS.ProcessEnv = proc
   if (apiKey === undefined || apiKey.length === 0) {
     const source = config.apiKeyEnv ?? "configured API key";
     throw new ConfigError(
-      `Model validation failed.\n\nProvider: ${config.provider}\nModel: ${config.model}\nReason: ${source} is not set.\n\nRun \`neoask model\` to configure a provider.`,
+      `Model validation failed.\n\nReason: ${source} is not set.\n\nRun \`neoask model\` to configure a provider.`,
       { provider: config.provider, model: config.model }
     );
   }
@@ -347,7 +350,7 @@ function stripJsonFence(text: string): string {
 function normalizeLLMError(error: unknown, provider: string, model: string): LLMError {
   if (error instanceof LLMError) return error;
   const message = error instanceof Error ? redactText(error.message) : redactText(String(error));
-  return new LLMError(`LLM request failed.\n\nProvider: ${provider}\nModel: ${model}\nReason: ${message}`, {
+  return new LLMError(`LLM request failed.\n\nReason: ${message}`, {
     provider,
     model,
     cause: error
@@ -360,8 +363,6 @@ function validationLLMError(error: unknown, provider: string, model: string): LL
     [
       "Model validation failed.",
       "",
-      `Provider: ${provider}`,
-      `Model: ${model}`,
       `Reason: ${validationReason(error)}`,
       "",
       "Run `neoask model` to configure a provider."

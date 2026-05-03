@@ -101,6 +101,29 @@ describe("OpenAIAdapter", () => {
     if (response.kind === "command") expect(response.command).toBe("git status");
   });
 
+  test("continueConversation avoids union json_schema structured output", async () => {
+    const calls: unknown[] = [];
+    const adapter = new OpenAIAdapter(openAIConfig(), {
+      env: { OPENAI_API_KEY: "sk-test123456789" },
+      client: {
+        responses: {
+          async create(params) {
+            calls.push(params);
+            return { output_text: answerJson };
+          },
+          async parse() {
+            throw new Error("parse should not be called for continuation unions");
+          }
+        }
+      }
+    });
+
+    const response = await adapter.continueConversation(conversationInput("explain the last command"));
+    expect(response.kind).toBe("answer");
+    expect(getPath(calls[0], ["text", "format", "type"])).toBe("json_object");
+    expect(JSON.stringify(calls[0])).not.toContain("anyOf");
+  });
+
   test("invalid schema triggers exactly one repair retry", async () => {
     const calls: unknown[] = [];
     const adapter = new OpenAIAdapter(openAIConfig(), {
@@ -247,14 +270,18 @@ describe("AnthropicAdapter", () => {
     const calls: unknown[] = [];
     const adapter = new AnthropicAdapter(anthropicConfig(), {
       env: { ANTHROPIC_API_KEY: "sk-ant-test123456789" },
-      client: fakeAnthropic(calls, [toolResponse("continue_response", JSON.parse(answerJson) as unknown)])
+      client: fakeAnthropic(calls, [toolResponse("answer_response", JSON.parse(answerJson) as unknown)])
     });
 
     const response = await adapter.continueConversation(conversationInput("explain the last command"));
     expect(response.kind).toBe("answer");
     if (response.kind === "answer") expect(response.answer).toBe("Summary.");
-    expect(getPath(calls[0], ["tool_choice", "name"])).toBe("continue_response");
-    expect(JSON.stringify(getPath(calls[0], ["tools", 0, "input_schema"]))).not.toContain("\"kind\"");
+    expect(getPath(calls[0], ["tool_choice", "type"])).toBe("auto");
+    expect(getPath(calls[0], ["tools", 0, "name"])).toBe("propose_command");
+    expect(getPath(calls[0], ["tools", 1, "name"])).toBe("answer_response");
+    expect(getPath(calls[0], ["tools", 0, "input_schema", "anyOf"])).toBeUndefined();
+    expect(getPath(calls[0], ["tools", 1, "input_schema", "anyOf"])).toBeUndefined();
+    expect(JSON.stringify(calls[0])).not.toContain("continue_response");
   });
 
   test("validateConfig probes endpoint and maps missing/auth/timeout failures", async () => {
@@ -352,14 +379,21 @@ describe("OpenAICompatibleAdapter and registry", () => {
   });
 
   test("continueConversation wraps kindless compatible responses", async () => {
-    const adapter = new OpenAICompatibleAdapter(compatibleConfig({ structuredOutput: false, toolUse: false, jsonMode: false, streaming: false }), {
+    const calls: unknown[] = [];
+    const adapter = new OpenAICompatibleAdapter(compatibleConfig({ structuredOutput: true, toolUse: true, jsonMode: false, streaming: false }), {
       env: { OPENROUTER_API_KEY: "or-test123456789" },
-      fetchFn: async () => jsonResponse({ choices: [{ message: { content: answerJson } }] }) as Response
+      fetchFn: async (_url, init) => {
+        calls.push(JSON.parse(String(init?.body)) as unknown);
+        return jsonResponse({ choices: [{ message: { content: answerJson } }] }) as Response;
+      }
     });
 
     const response = await adapter.continueConversation(conversationInput("explain the last command"));
     expect(response.kind).toBe("answer");
     if (response.kind === "answer") expect(response.answer).toBe("Summary.");
+    expect(getPath(calls[0], ["response_format", "type"])).toBe("json_object");
+    expect(getPath(calls[0], ["tools"])).toBeUndefined();
+    expect(JSON.stringify(calls[0])).not.toContain("\"json_schema\"");
   });
 
   test("toolUse capability sends propose_command tool and parses arguments", async () => {

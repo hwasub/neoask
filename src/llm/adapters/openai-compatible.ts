@@ -125,13 +125,13 @@ export class OpenAICompatibleAdapter implements LLMBackend {
     const baseUrl = this.config.baseUrl ?? "https://openrouter.ai/api/v1";
     const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
     const requestMessages =
-      this.config.capabilities.toolUse || this.config.capabilities.structuredOutput
+      (this.config.capabilities.toolUse || this.config.capabilities.structuredOutput) && toolName !== CONTINUE_RESPONSE_TOOL
         ? messages
         : withJsonSchemaInstruction(messages, schema, toolName);
     const body = buildRequestBody(this.model, requestMessages, schema, toolName, this.config.capabilities);
     this.emitDebug("request", "Sending chat completion request.", {
       url,
-      path: requestPath(this.config.capabilities),
+      path: requestPath(this.config.capabilities, toolName),
       capabilities: this.config.capabilities,
       body
     });
@@ -147,7 +147,7 @@ export class OpenAICompatibleAdapter implements LLMBackend {
         signal: AbortSignal.timeout(this.config.timeoutMs)
       });
     } catch (cause) {
-      throw new LLMError(`LLM request failed.\n\nProvider: ${this.provider}\nModel: ${this.model}\nReason: network or timeout error`, {
+      throw new LLMError("LLM request failed.\n\nReason: network or timeout error", {
         provider: this.provider,
         model: this.model,
         cause
@@ -169,14 +169,14 @@ export class OpenAICompatibleAdapter implements LLMBackend {
     });
 
     if (this.config.capabilities.streaming && isEventStream(response)) {
-      const output = await readStreamingOutput(response, this.config.capabilities.toolUse);
+      const output = await readStreamingOutput(response, this.config.capabilities.toolUse && toolName !== CONTINUE_RESPONSE_TOOL);
       this.emitDebug("response", "Assembled streaming provider output.", summarizeProviderOutput(output));
       return output;
     }
 
     const responseJson = (await response.json()) as unknown;
     this.emitDebug("response", "Parsed JSON provider response envelope.", responseJson);
-    if (this.config.capabilities.toolUse) {
+    if (this.config.capabilities.toolUse && toolName !== CONTINUE_RESPONSE_TOOL) {
       const toolInput = extractToolInput(responseJson, toolName);
       if (toolInput.ok) {
         const output = { kind: "tool", input: toolInput.value } as const;
@@ -261,6 +261,11 @@ function buildRequestBody(
 
   if (capabilities.streaming) body.stream = true;
 
+  if (toolName === CONTINUE_RESPONSE_TOOL) {
+    body.response_format = { type: "json_object" };
+    return body;
+  }
+
   if (capabilities.toolUse) {
     body.tools = [buildTool(toolName, schema)];
     body.tool_choice = { type: "function", function: { name: toolName } };
@@ -342,7 +347,8 @@ function summarizeProviderOutput(output: ProviderOutput): unknown {
   };
 }
 
-function requestPath(capabilities: ModelConfig["capabilities"]): string {
+function requestPath(capabilities: ModelConfig["capabilities"], toolName: string): string {
+  if (toolName === CONTINUE_RESPONSE_TOOL) return capabilities.streaming ? "json_object_streaming" : "json_object";
   if (capabilities.toolUse) return capabilities.streaming ? "tool_use_streaming" : "tool_use";
   if (capabilities.structuredOutput) return capabilities.streaming ? "json_schema_streaming" : "json_schema";
   return capabilities.streaming ? "json_object_streaming" : "json_object";
@@ -429,7 +435,7 @@ function httpLLMError(provider: string, model: string, status: number, body: str
         ? `timeout (HTTP ${status})`
         : `HTTP ${status} ${body}`.trim();
   return Object.assign(
-    new LLMError(`LLM request failed.\n\nProvider: ${provider}\nModel: ${model}\nReason: ${reason}`, {
+    new LLMError(`LLM request failed.\n\nReason: ${reason}`, {
       provider,
       model
     }),
@@ -443,8 +449,6 @@ function validationLLMError(error: unknown, provider: string, model: string): LL
     [
       "Model validation failed.",
       "",
-      `Provider: ${provider}`,
-      `Model: ${model}`,
       `Reason: ${validationReason(error)}`,
       "",
       "Run `neoask model` to configure a provider."
