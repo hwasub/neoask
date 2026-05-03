@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { NeoaskConfigSchema } from "../src/core/config.js";
+import { mergeModelConfig, NeoaskConfigSchema } from "../src/core/config.js";
 import { appendHistoryEntry, readHistoryEntries, type HistoryEntry } from "../src/core/history.js";
 import { getNeoaskPaths } from "../src/core/paths.js";
 import { CommandProposalSchema, AnswerResponseSchema, LLMResponseSchema, type CommandProposal } from "../src/llm/schema.js";
+import { openAICompatibleSafeDefaults, parseApiKeyInput } from "../src/ui/modelSetup.js";
 import { ConfigError, ExecutionError, LLMError, SafetyError, SchemaValidationError, UserCancelledError } from "../src/utils/errors.js";
+import { redactText } from "../src/utils/redact.js";
 
 const proposal: CommandProposal = {
   intent: "inspect branch",
@@ -70,6 +72,38 @@ describe("schemas and config", () => {
     for (const ErrorClass of [ConfigError, LLMError, SchemaValidationError, SafetyError, ExecutionError, UserCancelledError]) {
       expect(new ErrorClass("x").name).toBe(ErrorClass.name);
     }
+  });
+
+  test("redaction removes common secret shapes", () => {
+    const redacted = redactText("Authorization: Bearer abcdefghijklmnop OPENAI_API_KEY=sk-secret123456789");
+    expect(redacted).toContain("[REDACTED]");
+    expect(redacted).not.toContain("sk-secret123456789");
+    expect(redacted).not.toContain("abcdefghijklmnop");
+  });
+
+  test("model setup helpers preserve unrelated config and OpenAI-compatible defaults", () => {
+    const config = NeoaskConfigSchema.parse({
+      safety: { engine: "fallback" },
+      ui: { compact: true }
+    });
+    const nextModel = NeoaskConfigSchema.parse({ llm: { provider: "anthropic", model: "claude-opus-4-7" } }).llm;
+    const merged = mergeModelConfig(config, nextModel);
+
+    expect(merged.llm.provider).toBe("anthropic");
+    expect(merged.safety).toEqual(config.safety);
+    expect(merged.ui).toEqual(config.ui);
+    expect(openAICompatibleSafeDefaults()).toEqual({
+      structuredOutput: false,
+      toolUse: false,
+      jsonMode: false,
+      streaming: true
+    });
+  });
+
+  test("model setup API key parser supports environment and inline keys", () => {
+    expect(parseApiKeyInput("env:OPENROUTER_API_KEY", null)).toEqual({ apiKey: null, apiKeyEnv: "OPENROUTER_API_KEY" });
+    expect(parseApiKeyInput("", "OPENAI_API_KEY")).toEqual({ apiKey: null, apiKeyEnv: "OPENAI_API_KEY" });
+    expect(parseApiKeyInput("local", "OPENROUTER_API_KEY")).toEqual({ apiKey: "local", apiKeyEnv: null });
   });
 });
 
