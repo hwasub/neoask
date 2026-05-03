@@ -2,7 +2,13 @@ import type { z } from "zod";
 import { z as zod } from "zod";
 import type { ModelConfig } from "../../core/config.js";
 import { LLMError, SchemaValidationError } from "../../utils/errors.js";
-import { redactText } from "../../utils/redact.js";
+import { isRecord } from "../../utils/typeGuards.js";
+import {
+  getPath,
+  isAuthError,
+  isTransientError,
+  validationLLMError
+} from "./shared.js";
 import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
 import type { LLMDebugLogger } from "../debug.js";
@@ -443,60 +449,3 @@ function httpLLMError(provider: string, model: string, status: number, body: str
   );
 }
 
-function validationLLMError(error: unknown, provider: string, model: string): LLMError {
-  if (error instanceof LLMError && error.message.startsWith("Model validation failed.")) return error;
-  return new LLMError(
-    [
-      "Model validation failed.",
-      "",
-      `Reason: ${validationReason(error)}`,
-      "",
-      "Run `neoask model` to configure a provider."
-    ].join("\n"),
-    { provider, model, cause: error }
-  );
-}
-
-function validationReason(error: unknown): string {
-  const status = getErrorStatus(error);
-  if (status === 401 || status === 403) return `authentication failed (HTTP ${status})`;
-  if (status === 408) return "timeout";
-  const message = error instanceof Error ? redactText(error.message) : redactText(String(error));
-  if (/timeout/i.test(message)) return `timeout: ${message}`;
-  return message.length === 0 ? "unknown provider error" : message;
-}
-
-function isAuthError(error: unknown): boolean {
-  const status = getErrorStatus(error);
-  return status === 401 || status === 403;
-}
-
-function isTransientError(error: unknown): boolean {
-  const status = getErrorStatus(error);
-  if (status !== undefined) return status === 408 || status === 409 || status === 429 || status >= 500;
-  return error instanceof TypeError || (error instanceof Error && /timeout|network|temporar/i.test(error.message));
-}
-
-function getErrorStatus(error: unknown): number | undefined {
-  if (!isRecord(error)) return undefined;
-  const status = error.status ?? error.statusCode;
-  return typeof status === "number" ? status : undefined;
-}
-
-function getPath(value: unknown, path: Array<string | number>): unknown {
-  let current = value;
-  for (const segment of path) {
-    if (typeof current !== "object" || current === null) return undefined;
-    if (typeof segment === "number") {
-      if (!Array.isArray(current)) return undefined;
-      current = current[segment];
-    } else {
-      current = (current as Record<string, unknown>)[segment];
-    }
-  }
-  return current;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}

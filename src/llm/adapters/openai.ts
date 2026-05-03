@@ -4,7 +4,14 @@ import type { z } from "zod";
 import type { ModelConfig } from "../../core/config.js";
 import { ConfigError, LLMError, SchemaValidationError } from "../../utils/errors.js";
 import { parseJsonStrict } from "../../utils/json.js";
-import { redactText } from "../../utils/redact.js";
+import {
+  getPath,
+  isAuthError,
+  isTransientError,
+  normalizeLLMError,
+  validationLLMError
+} from "./shared.js";
+
 import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema, parseLLMResponsePayload } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
 import type { LLMDebugLogger } from "../debug.js";
@@ -327,72 +334,8 @@ function toJsonSchema(schema: z.ZodType<unknown>): Record<string, unknown> {
   return zod.toJSONSchema(schema) as Record<string, unknown>;
 }
 
-function getPath(value: unknown, path: Array<string | number>): unknown {
-  let current = value;
-  for (const segment of path) {
-    if (typeof current !== "object" || current === null) return undefined;
-    if (typeof segment === "number") {
-      if (!Array.isArray(current)) return undefined;
-      current = current[segment];
-    } else {
-      current = (current as Record<string, unknown>)[segment];
-    }
-  }
-  return current;
-}
-
 function stripJsonFence(text: string): string {
   const trimmed = text.trim();
   const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
   return match?.[1] ?? trimmed;
-}
-
-function normalizeLLMError(error: unknown, provider: string, model: string): LLMError {
-  if (error instanceof LLMError) return error;
-  const message = error instanceof Error ? redactText(error.message) : redactText(String(error));
-  return new LLMError(`LLM request failed.\n\nReason: ${message}`, {
-    provider,
-    model,
-    cause: error
-  });
-}
-
-function validationLLMError(error: unknown, provider: string, model: string): LLMError {
-  if (error instanceof LLMError && error.message.startsWith("Model validation failed.")) return error;
-  return new LLMError(
-    [
-      "Model validation failed.",
-      "",
-      `Reason: ${validationReason(error)}`,
-      "",
-      "Run `neoask model` to configure a provider."
-    ].join("\n"),
-    { provider, model, cause: error }
-  );
-}
-
-function validationReason(error: unknown): string {
-  const status = getErrorStatus(error);
-  if (status === 401 || status === 403) return `authentication failed (HTTP ${status})`;
-  if (status === 408) return "timeout";
-  const message = error instanceof Error ? redactText(error.message) : redactText(String(error));
-  if (/timeout/i.test(message)) return `timeout: ${message}`;
-  return message.length === 0 ? "unknown provider error" : message;
-}
-
-function isAuthError(error: unknown): boolean {
-  const status = getErrorStatus(error);
-  return status === 401 || status === 403;
-}
-
-function isTransientError(error: unknown): boolean {
-  const status = getErrorStatus(error);
-  if (status !== undefined) return status === 408 || status === 409 || status === 429 || status >= 500;
-  return error instanceof TypeError || (error instanceof Error && /timeout|network|temporar/i.test(error.message));
-}
-
-function getErrorStatus(error: unknown): number | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const status = (error as { status?: unknown; statusCode?: unknown }).status ?? (error as { statusCode?: unknown }).statusCode;
-  return typeof status === "number" ? status : undefined;
 }
