@@ -26,7 +26,7 @@ import { withStatus } from "../ui/status.js";
 import { formatUserFacingError } from "../utils/errors.js";
 import { detectOS, detectShell } from "../utils/platform.js";
 import { redactText } from "../utils/redact.js";
-import { proposalFromEditedCommand } from "../utils/shell.js";
+import { proposalFromEditedCommand, proposalFromSuggestedCommand } from "../utils/shell.js";
 
 export interface ChatSessionDependencies {
   config?: NeoaskConfig;
@@ -37,7 +37,7 @@ export interface ChatSessionDependencies {
   errorOutput?: Writable;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
-  promptDecision?: (safety: SafetyCheckResult) => Promise<Decision>;
+  promptDecision?: (safety: SafetyCheckResult, proposal: CommandProposal) => Promise<Decision>;
   promptEdit?: (command: string) => Promise<string>;
   execute?: (proposal: CommandProposal) => Promise<ExecutionResult>;
   appendHistory?: (entry: HistoryEntry) => Promise<void>;
@@ -125,8 +125,9 @@ export async function runChatTurn(session: Session, userMessage: string, depende
     const safetyResult = await safety.checkCommand(proposal.command);
     next = recordSafety(recordProposal(next, proposal), safetyResult);
     output.write(`${renderProposal(proposal, safetyResult, undefined, config.ui)}\n`);
-    const decision = await (dependencies.promptDecision ?? ((result) => promptForDecision(result, config.safety.allowExecutionOnSafetyError)))(
-      safetyResult
+    const decision = await (dependencies.promptDecision ?? ((result, current) => promptForDecision(result, config.safety.allowExecutionOnSafetyError, current)))(
+      safetyResult,
+      proposal
     );
 
     if (decision.type === "retry_safety") continue;
@@ -136,6 +137,15 @@ export async function runChatTurn(session: Session, userMessage: string, depende
       const edited = await (dependencies.promptEdit ?? promptForEditedCommand)(proposal.command);
       proposal = proposalFromEditedCommand(proposal, edited, context.shell);
       next = recordProposal(addTurn(next, { role: "user", content: `Edit command: ${edited}` }), proposal);
+      continue;
+    }
+
+    if (decision.type === "run_preflight" || decision.type === "run_alternative") {
+      await appendHistory(historyEntry(config, cwd, userMessage, "command", { proposal, safety: safetyResult, decision: "edited" }));
+      const selected = selectedSuggestedCommand(proposal, decision);
+      if (selected === undefined) continue;
+      proposal = proposalFromSuggestedCommand(proposal, selected.command, decision.type === "run_preflight" ? "preflight" : "alternative");
+      next = recordProposal(addTurn(next, { role: "user", content: `Select ${decision.type}: ${selected.command}` }), proposal);
       continue;
     }
 
@@ -155,6 +165,13 @@ export async function runChatTurn(session: Session, userMessage: string, depende
     );
     return addTurn(next, summarizeAssistantTurn({ proposal, safety: safetyResult }));
   }
+}
+
+function selectedSuggestedCommand(proposal: CommandProposal, decision: Decision): { command: string } | undefined {
+  const index = decision.index ?? 0;
+  if (decision.type === "run_preflight") return proposal.preflightCommands[index];
+  if (decision.type === "run_alternative") return proposal.alternatives[index];
+  return undefined;
 }
 
 function historyEntry(

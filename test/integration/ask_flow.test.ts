@@ -89,6 +89,31 @@ describe("ask flow acceptance scenarios", () => {
     expect(history.map((entry) => entry.decision)).toEqual(["edited", "ran"]);
   });
 
+  test("preflight selection becomes a rechecked proposal before execution", async () => {
+    const history: HistoryEntry[] = [];
+    const safety = sequenceSafety([allow(), allow()]);
+    const proposal = {
+      ...command("deploy --prod"),
+      preflightCommands: [{ command: "git status --short", reason: "inspect changes first" }]
+    };
+    await runAskFlow("deploy", {}, {
+      config: config(),
+      llm: fakeLLM(proposal),
+      safety,
+      output: sink(),
+      stdinStream: tty(),
+      promptDecision: async () => ({ type: safety.calls.length === 1 ? "run_preflight" : "run", index: 0 }),
+      execute: async () => execResult("git status --short"),
+      appendHistory: async (entry) => {
+        history.push(entry);
+      }
+    });
+
+    expect(safety.calls).toEqual(["deploy --prod", "git status --short"]);
+    expect(history.map((entry) => entry.decision)).toEqual(["edited", "ran"]);
+    expect(history.at(-1)?.proposal?.command).toBe("git status --short");
+  });
+
   test("warned command can be cancelled without execution", async () => {
     const history: HistoryEntry[] = [];
     await runAskFlow("use sudo", {}, {

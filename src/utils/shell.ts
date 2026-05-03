@@ -19,6 +19,18 @@ export function proposalFromEditedCommand(
   command: string,
   shell: RuntimeShell
 ): CommandProposal {
+  return proposalFromCommand(previous, command, `Edited command for ${shell === "unknown" ? "the detected shell" : shell}.`);
+}
+
+export function proposalFromSuggestedCommand(
+  previous: CommandProposal,
+  command: string,
+  source: "preflight" | "alternative"
+): CommandProposal {
+  return proposalFromCommand(previous, command, `Selected ${source} command. It will be checked before execution.`);
+}
+
+function proposalFromCommand(previous: CommandProposal, command: string, explanation: string): CommandProposal {
   const executionMode = detectExecutionMode(command);
   const argv = executionMode === "argv" ? parseSimpleArgv(command) : null;
   return {
@@ -26,7 +38,7 @@ export function proposalFromEditedCommand(
     command,
     executionMode,
     argv,
-    explanation: `Edited command for ${shell === "unknown" ? "the detected shell" : shell}.`
+    explanation
   };
 }
 

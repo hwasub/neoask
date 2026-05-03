@@ -33,6 +33,17 @@ describe("UI decisions and renderers", () => {
     expect(getDecisionChoices(safety("error")).map((choice) => choice.value)).not.toContain("run");
   });
 
+  test("allow and warn choices can expose runnable suggestions", () => {
+    const withSuggestions = {
+      ...proposal,
+      preflightCommands: [{ command: "pwd", reason: "inspect cwd" }],
+      alternatives: [{ label: "short", command: "ls" }]
+    };
+    expect(getDecisionChoices(safety("allow"), false, withSuggestions).map((choice) => choice.value)).toContain("run_preflight");
+    expect(getDecisionChoices(safety("warn"), false, withSuggestions).map((choice) => choice.value)).toContain("run_alternative");
+    expect(getDecisionChoices(safety("block"), false, withSuggestions).map((choice) => choice.value)).not.toContain("run_preflight");
+  });
+
   test("fallback-used notice appears", () => {
     expect(renderSafety({ ...safety("warn"), fallbackUsed: true, suggestion: "Run `neoask safety install`." })).toContain("fallback safety rules");
     expect(renderSafety({ ...safety("block"), fallbackUsed: true })).toContain("in addition to tirith");

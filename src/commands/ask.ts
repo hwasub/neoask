@@ -27,7 +27,7 @@ import { withStatus } from "../ui/status.js";
 import { formatUserFacingError } from "../utils/errors.js";
 import { detectArch, detectOS, detectShell } from "../utils/platform.js";
 import { redactText, truncateUtf8 } from "../utils/redact.js";
-import { detectExecutionMode, parseSimpleArgv, proposalFromEditedCommand } from "../utils/shell.js";
+import { detectExecutionMode, parseSimpleArgv, proposalFromEditedCommand, proposalFromSuggestedCommand } from "../utils/shell.js";
 
 export interface AskCliOptions {
   command?: boolean;
@@ -45,7 +45,7 @@ export interface AskFlowDependencies {
   output?: Writable;
   errorOutput?: Writable;
   stdinStream?: NodeJS.ReadableStream & { isTTY?: boolean };
-  promptDecision?: (safety: SafetyCheckResult) => Promise<Decision>;
+  promptDecision?: (safety: SafetyCheckResult, proposal: CommandProposal) => Promise<Decision>;
   promptEdit?: (command: string) => Promise<string>;
   promptFollowUp?: () => Promise<string>;
   startChat?: (session: Session) => Promise<void>;
@@ -151,8 +151,9 @@ export async function runAskFlow(
       return;
     }
 
-    const decision = await (dependencies.promptDecision ?? ((result) => promptForDecision(result, config.safety.allowExecutionOnSafetyError)))(
-      safetyResult
+    const decision = await (dependencies.promptDecision ?? ((result, current) => promptForDecision(result, config.safety.allowExecutionOnSafetyError, current)))(
+      safetyResult,
+      proposal
     );
 
     if (decision.type === "retry_safety") continue;
@@ -169,6 +170,15 @@ export async function runAskFlow(
       const edited = await (dependencies.promptEdit ?? promptForEditedCommand)(proposal.command);
       proposal = proposalFromEditedCommand(proposal, edited, context.shell);
       session = recordProposal(addTurn(session, { role: "user", content: `Edit command: ${edited}` }), proposal);
+      continue;
+    }
+
+    if (decision.type === "run_preflight" || decision.type === "run_alternative") {
+      await appendHistory(baseHistoryEntry(config, request, responseMode, cwd, stdin, { proposal, safety: safetyResult, decision: "edited" }));
+      const selected = selectedSuggestedCommand(proposal, decision);
+      if (selected === undefined) continue;
+      proposal = proposalFromSuggestedCommand(proposal, selected.command, decision.type === "run_preflight" ? "preflight" : "alternative");
+      session = recordProposal(addTurn(session, { role: "user", content: `Select ${decision.type}: ${selected.command}` }), proposal);
       continue;
     }
 
@@ -311,6 +321,13 @@ export async function runAskCommand(request: string, options: AskCliOptions = {}
     process.stderr.write(`${redactText(formatUserFacingError(error))}\n`);
     process.exitCode = 1;
   }
+}
+
+function selectedSuggestedCommand(proposal: CommandProposal, decision: Decision): { command: string } | undefined {
+  const index = decision.index ?? 0;
+  if (decision.type === "run_preflight") return proposal.preflightCommands[index];
+  if (decision.type === "run_alternative") return proposal.alternatives[index];
+  return undefined;
 }
 
 function withModelStatus<T>(label: string, task: () => Promise<T>, stream: Writable, verbose: boolean | undefined): Promise<T> {
