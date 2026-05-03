@@ -96,7 +96,7 @@ export async function runAskFlow(
   const config = dependencies.config ?? (await loadConfig(dependencies.configPath));
   const ui = { ...config.ui, mode: options.rich === true ? "rich" : options.plain === true ? "plain" : config.ui.mode };
   const stdinConfig = { ...config.stdin, enabled: options.stdin ?? config.stdin.enabled };
-  const stdin = await readStdin(stdinConfig, { stream: dependencies.stdinStream as never });
+  const stdin = await readStdin(stdinConfig, dependencies.stdinStream !== undefined ? { stream: dependencies.stdinStream } : {});
   const responseMode = decideResponseMode(request, stdin, options);
   const cwd = dependencies.cwd ?? process.cwd();
   const contextOptions = {

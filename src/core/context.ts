@@ -2,7 +2,7 @@ import { access, readFile, readdir, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Readable } from "node:stream";
+type StdinStream = NodeJS.ReadableStream & { isTTY?: boolean };
 import { execa } from "execa";
 import type { ContextConfig } from "./config.js";
 import type { RuntimeContext, StdinConfig, StdinContext } from "../llm/types.js";
@@ -26,7 +26,7 @@ const PROJECT_MARKERS = [
 ] as const;
 
 export interface ReadStdinOptions {
-  stream?: Readable & { isTTY?: boolean };
+  stream?: StdinStream;
 }
 
 export interface CollectRuntimeContextOptions {
@@ -37,7 +37,7 @@ export interface CollectRuntimeContextOptions {
 }
 
 export async function readStdin(config: StdinConfig, options: ReadStdinOptions = {}): Promise<StdinContext> {
-  const stream = options.stream ?? (process.stdin as Readable & { isTTY?: boolean });
+  const stream: StdinStream = options.stream ?? process.stdin;
   if (!config.enabled || stream.isTTY !== false) {
     return { present: false, bytes: 0, truncated: false, contentPreview: "" };
   }
