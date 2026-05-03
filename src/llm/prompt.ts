@@ -1,0 +1,120 @@
+import type { CommandGenerationInput, ConversationInput, ResponseMode } from "./types.js";
+import { redactText, truncateUtf8 } from "../utils/redact.js";
+
+export interface PromptMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export function buildSystemInstruction(responseMode: ResponseMode): string {
+  const preamble = [
+    "You are neoask, a terminal assistant.",
+    "Do not execute anything.",
+    "Do not assess safety or risk.",
+    "Do not include risk, allow, warn, or block fields.",
+    "If the request is ambiguous, ask exactly one clarifying question (set requiresClarification=true and put the question in clarificationQuestion).",
+    "Keep outputs short.",
+    "Return only the requested structured object."
+  ].join("\n");
+
+  if (responseMode === "answer") {
+    return [
+      preamble,
+      "The user wants an answer derived from the provided context (often piped stdin). Return one AnswerResponse:",
+      "- put the user-facing answer in `answer` (markdown allowed, concise),",
+      "- summarize what you treated as input in `inputSummary` (one short line, e.g. \"stdin: 12.4 KB README.md\"),",
+      "- list any caveats in `warnings` (e.g. \"input was truncated\"),",
+      "- do NOT propose a command, do NOT include a command field,",
+      "- do not return text outside the structured object."
+    ].join("\n");
+  }
+
+  return [
+    preamble,
+    "The user wants a shell command. Return one CommandProposal:",
+    "- one primary command in `command`,",
+    "- short `explanation`,",
+    "- prefer inspect-first commands when the task is ambiguous or potentially destructive,",
+    "- preflightCommands and alternatives are display-only — neoask will not auto-run them,",
+    "- do not return text outside the structured object."
+  ].join("\n");
+}
+
+export function buildPromptMessages(input: CommandGenerationInput): PromptMessage[] {
+  const context = {
+    responseMode: input.responseMode,
+    cwd: input.cwd,
+    os: input.os,
+    arch: input.arch,
+    shell: input.shell,
+    runtimeContext: input.context,
+    stdin:
+      input.stdin !== undefined && input.stdin.present
+        ? {
+            bytes: input.stdin.bytes,
+            truncated: input.stdin.truncated,
+            content: truncateUtf8(input.stdin.content ?? input.stdin.contentPreview, input.stdin.contentPreview.length + 65536)
+          }
+        : { present: false }
+  };
+
+  const messages: PromptMessage[] = [
+    { role: "system", content: buildSystemInstruction(input.responseMode) },
+    {
+      role: "user",
+      content: redactText(
+        [
+          "Runtime context:",
+          JSON.stringify(context, null, 2),
+          "",
+          "User prompt:",
+          input.userPrompt
+        ].join("\n")
+      )
+    }
+  ];
+
+  for (const turn of input.conversation ?? []) {
+    messages.push({ role: turn.role, content: redactText(truncateUtf8(turn.content, 12000)) });
+  }
+
+  return messages;
+}
+
+export function buildConversationMessages(input: ConversationInput): PromptMessage[] {
+  const messages: PromptMessage[] = [
+    { role: "system", content: buildSystemInstruction("command") },
+    {
+      role: "user",
+      content: redactText(
+        JSON.stringify(
+          {
+            cwd: input.cwd,
+            os: input.os,
+            shell: input.shell,
+            runtimeContext: input.context,
+            lastProposal: input.lastProposal,
+            lastSafetyResult: input.lastSafetyResult,
+            lastExecutionResult: input.lastExecutionResult
+          },
+          null,
+          2
+        )
+      )
+    }
+  ];
+
+  for (const turn of input.turns) {
+    messages.push({ role: turn.role, content: redactText(truncateUtf8(turn.content, 12000)) });
+  }
+  messages.push({ role: "user", content: redactText(input.userMessage) });
+  return messages;
+}
+
+export function schemaRepairInstruction(): PromptMessage {
+  return {
+    role: "user",
+    content:
+      "The previous output was invalid or did not match the required schema. Return only one valid JSON object for the requested schema. Do not include markdown fences or commentary."
+  };
+}
