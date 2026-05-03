@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { getNeoaskPaths } from "./paths.js";
@@ -183,6 +183,7 @@ export async function loadConfig(configPath = getNeoaskPaths().configFile): Prom
 export async function saveConfig(config: NeoaskConfig, configPath = getNeoaskPaths().configFile): Promise<void> {
   await mkdir(path.dirname(configPath), { recursive: true });
   await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  await chmod(configPath, 0o600).catch(() => undefined);
 }
 
 export function mergeModelConfig(config: NeoaskConfig, modelConfig: ModelConfig): NeoaskConfig {

@@ -37,7 +37,6 @@ export function getDecisionChoices(safety: SafetyCheckResult, allowExecutionOnSa
     return [
       { name: "Ask for safer alternative", value: "safer_alternative" },
       { name: "Edit command", value: "edit" },
-      { name: "Continue in chat", value: "continue_chat" },
       { name: "Cancel", value: "cancel" }
     ];
   }

@@ -1,4 +1,4 @@
-import { loadConfig } from "../core/config.js";
+import { loadConfig, type SafetyConfig } from "../core/config.js";
 import { FallbackSafetyEngine } from "../safety/fallback.js";
 import { createSafetyEngine } from "../safety/registry.js";
 import { probeTirithVersion } from "../safety/tirith.js";
@@ -45,17 +45,17 @@ export async function runSafetyCommand(action = "status", command?: string): Pro
     const tirithPath = await findTirithExecutable(config.safety.tirithPath);
     const fallback = new FallbackSafetyEngine();
     const version = tirithPath === null ? "unknown" : await probeTirithVersion(tirithPath);
-    process.stdout.write(`${renderSafetyStatus({ tirithPath, version, fallbackAvailable: await fallback.isAvailable() })}\n`);
+    process.stdout.write(`${renderSafetyStatus({ tirithPath, version, fallbackAvailable: await fallback.isAvailable() }, config.safety.engine)}\n`);
   } catch (error) {
     process.stderr.write(`${redactText(formatUserFacingError(error))}\n`);
     process.exitCode = 1;
   }
 }
 
-export function renderSafetyStatus(status: SafetyStatusView): string {
+export function renderSafetyStatus(status: SafetyStatusView, engine: SafetyConfig["engine"] = "tirith"): string {
   return [
     "Safety",
-    "Engine: tirith",
+    `Engine: ${engine}`,
     `Path: ${status.tirithPath ?? "not installed"}`,
     `Version: ${status.version}`,
     `Status: ${status.tirithPath === null ? "missing" : "available"}`,

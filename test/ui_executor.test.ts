@@ -27,7 +27,7 @@ describe("UI decisions and renderers", () => {
     const warnChoices = getDecisionChoices(safety("warn"));
     expect(warnChoices[0]?.value).not.toBe("run");
     expect(warnChoices.map((choice) => choice.value)).toContain("run");
-    expect(getDecisionChoices(safety("block")).map((choice) => choice.value)).not.toContain("run");
+    expect(getDecisionChoices(safety("block")).map((choice) => choice.value)).toEqual(["safer_alternative", "edit", "cancel"]);
     expect(getDecisionChoices(safety("error")).map((choice) => choice.value)).not.toContain("run");
   });
 

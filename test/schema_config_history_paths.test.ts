@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { chmod, mkdtemp, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { mergeModelConfig, NeoaskConfigSchema } from "../src/core/config.js";
+import { mergeModelConfig, NeoaskConfigSchema, saveConfig } from "../src/core/config.js";
 import { appendHistoryEntry, readHistoryEntries, type HistoryEntry } from "../src/core/history.js";
 import { getNeoaskPaths } from "../src/core/paths.js";
+import { redactConfigForDisplay } from "../src/commands/config.js";
 import { CommandProposalSchema, AnswerResponseSchema, LLMResponseSchema, type CommandProposal } from "../src/llm/schema.js";
 import { openAICompatibleSafeDefaults, parseApiKeyInput } from "../src/ui/modelSetup.js";
-import { ConfigError, ExecutionError, LLMError, SafetyError, SchemaValidationError, UserCancelledError } from "../src/utils/errors.js";
+import {
+  ConfigError,
+  ExecutionError,
+  formatUserFacingError,
+  LLMError,
+  SafetyError,
+  SchemaValidationError,
+  UserCancelledError
+} from "../src/utils/errors.js";
 import { redactText } from "../src/utils/redact.js";
 
 const proposal: CommandProposal = {
@@ -105,6 +114,21 @@ describe("schemas and config", () => {
     expect(parseApiKeyInput("", "OPENAI_API_KEY")).toEqual({ apiKey: null, apiKeyEnv: "OPENAI_API_KEY" });
     expect(parseApiKeyInput("local", "OPENROUTER_API_KEY")).toEqual({ apiKey: "local", apiKeyEnv: null });
   });
+
+  test("config display redacts inline API keys without changing env references", () => {
+    const config = NeoaskConfigSchema.parse({ llm: { apiKey: "sk-secret123456789", apiKeyEnv: null } });
+    const display = redactConfigForDisplay(config);
+    expect(display.llm.apiKey).toBe("[REDACTED]");
+    expect(display.llm.apiKeyEnv).toBe(config.llm.apiKeyEnv);
+    expect(JSON.stringify(display)).not.toContain("sk-secret123456789");
+  });
+
+  test("user-facing errors use type-specific next steps", () => {
+    expect(formatUserFacingError(new SafetyError("Checksum mismatch."))).toContain("neoask safety status");
+    expect(formatUserFacingError(new ExecutionError("Command failed."))).toContain("Edit command");
+    expect(formatUserFacingError(new ConfigError("Missing key."))).toContain("neoask model");
+    expect(formatUserFacingError(new UserCancelledError())).not.toContain("neoask model");
+  });
 });
 
 describe("history and paths", () => {
@@ -139,6 +163,33 @@ describe("history and paths", () => {
     expect(read).toHaveLength(1);
     expect(read[0]?.userPrompt).toContain("[REDACTED]");
     expect(read[0]?.decision).toBe("ran");
+  });
+
+  test("history append and config save enforce restrictive file permissions", async () => {
+    if (process.platform === "win32") return;
+    const dir = await mkdtemp(path.join(os.tmpdir(), "neoask-perms-"));
+    const historyFile = path.join(dir, "history.jsonl");
+    const configFile = path.join(dir, "config.json");
+    await writeFile(historyFile, "");
+    await chmod(historyFile, 0o666);
+    await appendHistoryEntry(historyFile, {
+      id: "perms",
+      timestamp: "2026-05-03T00:00:00.000Z",
+      cwd: dir,
+      os: "darwin",
+      shell: "zsh",
+      userPrompt: "status",
+      responseMode: "command",
+      proposal,
+      safety: { verdict: "allow", findings: [], source: "fallback" },
+      decision: "cancelled",
+      provider: "openai-compatible",
+      model: "openrouter/auto"
+    });
+    await saveConfig(NeoaskConfigSchema.parse({}), configFile);
+
+    expect((await stat(historyFile)).mode & 0o777).toBe(0o600);
+    expect((await stat(configFile)).mode & 0o777).toBe(0o600);
   });
 
   test("interrupted run fixture round-trips as decision ran with SIGINT", async () => {

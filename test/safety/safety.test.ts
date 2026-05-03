@@ -129,6 +129,7 @@ describe("tirith status", () => {
     );
     expect(renderSafetyStatus({ tirithPath: null, version: "unknown", fallbackAvailable: true })).toContain("Status: missing");
     expect(renderSafetyStatus({ tirithPath: null, version: "unknown", fallbackAvailable: true })).toContain("Version: unknown");
+    expect(renderSafetyStatus({ tirithPath: null, version: "unknown", fallbackAvailable: true }, "fallback")).toContain("Engine: fallback");
   });
 });
 

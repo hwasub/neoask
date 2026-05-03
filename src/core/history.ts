@@ -1,4 +1,4 @@
-import { mkdir, readFile, appendFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { CommandProposalSchema, AnswerResponseSchema } from "../llm/schema.js";
@@ -51,6 +51,7 @@ export async function appendHistoryEntry(filePath: string, entry: HistoryEntry):
   const parsed = HistoryEntrySchema.parse(redacted);
   await mkdir(path.dirname(filePath), { recursive: true });
   await appendFile(filePath, stringifyJsonLine(parsed), { mode: 0o600 });
+  await chmod(filePath, 0o600).catch(() => undefined);
 }
 
 export async function readHistoryEntries(filePath: string): Promise<HistoryEntry[]> {

@@ -57,7 +57,8 @@ export function formatUserFacingError(error: unknown): string {
     const lines = [error.message];
     if (error.provider !== undefined) lines.push("", `Provider: ${error.provider}`);
     if (error.model !== undefined) lines.push(`Model: ${error.model}`);
-    lines.push("", "Run `neoask model` to configure a provider.");
+    const nextStep = nextStepForError(error);
+    if (nextStep !== null && !hasActionableStep(error.message)) lines.push("", nextStep);
     return lines.join("\n");
   }
 
@@ -66,4 +67,17 @@ export function formatUserFacingError(error: unknown): string {
   }
 
   return String(error);
+}
+
+function nextStepForError(error: NeoaskError): string | null {
+  if (error instanceof ConfigError || error instanceof LLMError) return "Run `neoask model` to configure a provider.";
+  if (error instanceof SchemaValidationError) return "Run `neoask --verbose` to inspect the provider response, or `neoask model` to reconfigure.";
+  if (error instanceof SafetyError) return "Run `neoask safety status` and `neoask safety install` to repair tirith.";
+  if (error instanceof ExecutionError) return "Inspect the command output above and adjust the proposal with `Edit command`.";
+  if (error instanceof UserCancelledError) return null;
+  return null;
+}
+
+function hasActionableStep(message: string): boolean {
+  return /\b(?:Run|Inspect)\s+`?neoask\b|Inspect the command output/i.test(message);
 }

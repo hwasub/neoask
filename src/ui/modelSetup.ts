@@ -109,11 +109,33 @@ async function promptOpenAICompatible(current: ModelConfig): Promise<ModelSetupR
     required: true,
     default: current.provider === "openai-compatible" ? current.model : DEFAULT_OPENROUTER_MODEL
   });
-  const apiKey = await input({
+  const defaultApiKeyEnv = current.provider === "openai-compatible" ? current.apiKeyEnv ?? "OPENROUTER_API_KEY" : "OPENROUTER_API_KEY";
+  const keyMode = await select<"env" | "inline">({
     message: "API key",
-    required: true,
-    default: current.provider === "openai-compatible" ? apiKeyInputDefault(current) : "env:OPENROUTER_API_KEY"
+    choices: [
+      { name: `Use ${defaultApiKeyEnv} environment variable`, value: "env" },
+      { name: "Enter API key now", value: "inline" }
+    ],
+    default: "env"
   });
+  const keyFields =
+    keyMode === "env"
+      ? {
+          apiKey: null,
+          apiKeyEnv: await input({
+            message: "Environment variable",
+            required: true,
+            default: defaultApiKeyEnv
+          })
+        }
+      : {
+          apiKey: await password({
+            message: "API key",
+            mask: "*",
+            validate: (value) => (value.trim().length > 0 ? true : "Enter an API key.")
+          }),
+          apiKeyEnv: null
+        };
   const capabilityMode = await select<"safe" | "manual">({
     message: "Capabilities",
     choices: [
@@ -134,7 +156,7 @@ async function promptOpenAICompatible(current: ModelConfig): Promise<ModelSetupR
       baseUrl,
       timeoutMs: current.provider === "openai-compatible" ? current.timeoutMs : 30000,
       capabilities,
-      ...parseApiKeyInput(apiKey, "OPENROUTER_API_KEY")
+      ...keyFields
     }
   };
 }
@@ -164,9 +186,4 @@ function defaultCapabilitiesFor(provider: Extract<LLMProvider, "openai" | "anthr
     jsonMode: false,
     streaming: true
   };
-}
-
-function apiKeyInputDefault(current: ModelConfig): string {
-  if (current.apiKeyEnv !== null) return `env:${current.apiKeyEnv}`;
-  return current.apiKey ?? "env:OPENROUTER_API_KEY";
 }
