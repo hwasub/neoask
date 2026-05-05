@@ -1,13 +1,19 @@
 import type { z } from "zod";
 import { z as zod } from "zod";
 import type { ModelConfig } from "../../core/config.js";
-import { LLMError, SchemaValidationError } from "../../utils/errors.js";
+import { LLMError } from "../../utils/errors.js";
 import { isRecord } from "../../utils/typeGuards.js";
 import {
+  extractTextFromResponse,
   getPath,
-  isAuthError,
-  isTransientError,
-  validationLLMError
+  requestAndValidateWithRepair,
+  resolveApiKey,
+  validateContinuationJson,
+  validateContinuationValue,
+  validationLLMError,
+  validateProviderJson,
+  validateSchemaValue,
+  withTransientRetry
 } from "./shared.js";
 import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
@@ -15,7 +21,6 @@ import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
 import { buildConversationMessages, buildPromptMessages, schemaRepairInstruction } from "../prompt.js";
 import type { PromptMessage } from "../prompt.js";
-import { extractTextFromResponse, resolveApiKey, validateContinuationJson, validateContinuationValue, validateProviderJson } from "./openai.js";
 
 const PROPOSE_COMMAND_TOOL = "propose_command";
 const ANSWER_RESPONSE_TOOL = "answer_response";
@@ -67,64 +72,42 @@ export class OpenAICompatibleAdapter implements LLMBackend {
   }
 
   private async requestAndValidate<T>(messages: PromptMessage[], schema: z.ZodType<T>, toolName: string): Promise<T> {
-    const firstOutput = await this.requestOutputWithTransientRetry(messages, schema, toolName);
-    const first = validateProviderOutput(firstOutput, schema);
-    if (first.ok) return first.value;
-    this.emitDebug("validation", "First provider output failed schema validation; retrying with repair instruction.", {
-      error: first.error instanceof Error ? first.error.message : String(first.error),
-      output: summarizeProviderOutput(firstOutput)
-    });
-
-    const repairOutput = await this.requestOutputWithTransientRetry([...messages, schemaRepairInstruction()], schema, toolName);
-    const repaired = validateProviderOutput(repairOutput, schema);
-    if (repaired.ok) return repaired.value;
-    this.emitDebug("validation", "Repaired provider output failed schema validation.", {
-      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error),
-      output: summarizeProviderOutput(repairOutput)
-    });
-
-    throw new SchemaValidationError("OpenAI-compatible provider returned invalid JSON after one repair retry.", {
+    return requestAndValidateWithRepair({
       provider: this.provider,
       model: this.model,
-      cause: repaired.error
+      initialInput: messages,
+      repairInput: [...messages, schemaRepairInstruction()],
+      request: (requestMessages) => this.requestOutputWithTransientRetry(requestMessages, schema, toolName),
+      validate: (output) => validateProviderOutput(output, schema),
+      firstFailureMessage: "First provider output failed schema validation; retrying with repair instruction.",
+      repairFailureMessage: "Repaired provider output failed schema validation.",
+      finalFailureMessage: "OpenAI-compatible provider returned invalid JSON after one repair retry.",
+      debug: (phase, message, data) => this.emitDebug(phase, message, data),
+      summarizeOutput: summarizeProviderOutput
     });
   }
 
   private async requestAndValidateContinuation(messages: PromptMessage[]): Promise<LLMResponse> {
-    const firstOutput = await this.requestOutputWithTransientRetry(messages, ContinuationPayloadSchema, CONTINUE_RESPONSE_TOOL);
-    const first = validateContinuationProviderOutput(firstOutput);
-    if (first.ok) return first.value;
-    this.emitDebug("validation", "First continuation output failed schema validation; retrying with repair instruction.", {
-      error: first.error instanceof Error ? first.error.message : String(first.error),
-      output: summarizeProviderOutput(firstOutput)
-    });
-
-    const repairOutput = await this.requestOutputWithTransientRetry(
-      [...messages, schemaRepairInstruction()],
-      ContinuationPayloadSchema,
-      CONTINUE_RESPONSE_TOOL
-    );
-    const repaired = validateContinuationProviderOutput(repairOutput);
-    if (repaired.ok) return repaired.value;
-    this.emitDebug("validation", "Repaired continuation output failed schema validation.", {
-      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error),
-      output: summarizeProviderOutput(repairOutput)
-    });
-
-    throw new SchemaValidationError("OpenAI-compatible provider returned invalid continuation output after one repair retry.", {
+    return requestAndValidateWithRepair({
       provider: this.provider,
       model: this.model,
-      cause: repaired.error
+      initialInput: messages,
+      repairInput: [...messages, schemaRepairInstruction()],
+      request: (requestMessages) =>
+        this.requestOutputWithTransientRetry(requestMessages, ContinuationPayloadSchema, CONTINUE_RESPONSE_TOOL),
+      validate: validateContinuationProviderOutput,
+      firstFailureMessage: "First continuation output failed schema validation; retrying with repair instruction.",
+      repairFailureMessage: "Repaired continuation output failed schema validation.",
+      finalFailureMessage: "OpenAI-compatible provider returned invalid continuation output after one repair retry.",
+      debug: (phase, message, data) => this.emitDebug(phase, message, data),
+      summarizeOutput: summarizeProviderOutput
     });
   }
 
   private async requestOutputWithTransientRetry(messages: PromptMessage[], schema: z.ZodType<unknown>, toolName: string): Promise<ProviderOutput> {
-    try {
-      return await this.requestOutput(messages, schema, toolName);
-    } catch (error) {
-      if (isAuthError(error) || !isTransientError(error)) throw error;
-      return this.requestOutput(messages, schema, toolName);
-    }
+    return withTransientRetry(() => this.requestOutput(messages, schema, toolName), {
+      mapError: (error) => error
+    });
   }
 
   private async requestOutput(messages: PromptMessage[], schema: z.ZodType<unknown>, toolName: string): Promise<ProviderOutput> {
@@ -201,16 +184,9 @@ export class OpenAICompatibleAdapter implements LLMBackend {
   }
 
   private async validationProbeWithTransientRetry(config: ModelConfig, apiKey: string): Promise<void> {
-    try {
-      await this.validationProbe(config, apiKey);
-    } catch (error) {
-      if (isAuthError(error) || !isTransientError(error)) throw validationLLMError(error, config.provider, config.model);
-      try {
-        await this.validationProbe(config, apiKey);
-      } catch (cause) {
-        throw validationLLMError(cause, config.provider, config.model);
-      }
-    }
+    await withTransientRetry(() => this.validationProbe(config, apiKey), {
+      mapError: (error) => validationLLMError(error, config.provider, config.model)
+    });
   }
 
   private async validationProbe(config: ModelConfig, apiKey: string): Promise<void> {
@@ -333,9 +309,7 @@ function toJsonSchema(schema: z.ZodType<unknown>): Record<string, unknown> {
 
 function validateProviderOutput<T>(output: ProviderOutput, schema: z.ZodType<T>): { ok: true; value: T } | { ok: false; error: unknown } {
   if (output.kind === "tool") {
-    const parsed = schema.safeParse(output.input);
-    if (parsed.success) return { ok: true, value: parsed.data };
-    return { ok: false, error: parsed.error };
+    return validateSchemaValue(output.input, schema);
   }
   return validateProviderJson(output.text, schema);
 }
@@ -448,4 +422,3 @@ function httpLLMError(provider: string, model: string, status: number, body: str
     { status }
   );
 }
-

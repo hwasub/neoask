@@ -6,6 +6,7 @@ import { mergeModelConfig, NeoaskConfigSchema, saveConfig } from "../src/core/co
 import { appendHistoryEntry, readHistoryEntries, type HistoryEntry } from "../src/core/history.js";
 import { getNeoaskPaths } from "../src/core/paths.js";
 import { redactConfigForDisplay, resolveConfigEditor } from "../src/commands/config.js";
+import { DEFAULT_LLM_PROVIDER, getProviderDefaults } from "../src/llm/providerDefaults.js";
 import { CommandProposalSchema, AnswerResponseSchema, LLMResponseSchema, type CommandProposal } from "../src/llm/schema.js";
 import { openAICompatibleSafeDefaults, parseApiKeyInput } from "../src/ui/modelSetup.js";
 import {
@@ -82,8 +83,25 @@ describe("schemas and config", () => {
     const config = NeoaskConfigSchema.parse({});
     expect(config.stdin).toEqual({ enabled: true, maxBytes: 65536, historyPreviewBytes: 4096 });
     expect("stdin" in config.context).toBe(false);
-    expect(config.llm.provider).toBe("openai-compatible");
+    expect(config.llm.provider).toBe(DEFAULT_LLM_PROVIDER);
     expect(config.llm.apiKeyEnv).toBe("OPENROUTER_API_KEY");
+  });
+
+  test("provider defaults centralize OpenRouter metadata", () => {
+    const defaults = getProviderDefaults("openai-compatible", {
+      OPENROUTER_API_MODEL: "openrouter/test-model"
+    });
+
+    expect(defaults.model).toBe("openrouter/test-model");
+    expect(defaults.apiKeyEnv).toBe("OPENROUTER_API_KEY");
+    expect(defaults.baseUrl).toBe("https://openrouter.ai/api/v1");
+    expect(defaults.capabilities).toEqual({
+      structuredOutput: false,
+      toolUse: false,
+      jsonMode: false,
+      streaming: true
+    });
+    expect(NeoaskConfigSchema.parse({ llm: { provider: "openai-compatible" } }).llm.baseUrl).toBe(defaults.baseUrl);
   });
 
   test("typed errors have stable names", () => {

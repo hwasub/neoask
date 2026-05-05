@@ -1,13 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { ModelConfig } from "../../core/config.js";
-import { LLMError, SchemaValidationError } from "../../utils/errors.js";
+import { LLMError } from "../../utils/errors.js";
 import { isRecord } from "../../utils/typeGuards.js";
 import {
-  isAuthError,
-  isTransientError,
   normalizeLLMError,
-  validationLLMError
+  requestAndValidateWithRepair,
+  resolveApiKey,
+  validateSchemaValue,
+  validationLLMError,
+  withTransientRetry
 } from "./shared.js";
 import { AnswerResponseSchema, CommandProposalSchema } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
@@ -15,7 +17,6 @@ import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
 import { buildConversationMessages, buildPromptMessages, schemaRepairInstruction } from "../prompt.js";
 import type { PromptMessage } from "../prompt.js";
-import { resolveApiKey } from "./openai.js";
 
 const PROPOSE_COMMAND_TOOL = "propose_command";
 const ANSWER_RESPONSE_TOOL = "answer_response";
@@ -78,49 +79,36 @@ export class AnthropicAdapter implements LLMBackend {
   }
 
   private async requestAndValidate<T>(messages: PromptMessage[], schema: z.ZodType<T>, toolName: string): Promise<T> {
-    const first = await this.requestAndParseTool(messages, schema, toolName);
-    if (first.ok) return first.value;
-    this.emitDebug("validation", "First tool output failed schema validation; retrying with repair instruction.", {
-      error: first.error instanceof Error ? first.error.message : String(first.error)
-    });
-
-    const repaired = await this.requestAndParseTool([...messages, schemaRepairInstruction()], schema, toolName);
-    if (repaired.ok) return repaired.value;
-    this.emitDebug("validation", "Repaired tool output failed schema validation.", {
-      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error)
-    });
-
-    throw new SchemaValidationError(`Anthropic returned invalid ${toolName} tool output after one repair retry.`, {
+    return requestAndValidateWithRepair({
       provider: this.provider,
       model: this.model,
-      cause: repaired.error
+      initialInput: messages,
+      repairInput: [...messages, schemaRepairInstruction()],
+      request: (requestMessages) => this.requestToolWithTransientRetry(requestMessages, schema, toolName),
+      validate: (response) => this.validateToolResponse(response, schema, toolName),
+      firstFailureMessage: "First tool output failed schema validation; retrying with repair instruction.",
+      repairFailureMessage: "Repaired tool output failed schema validation.",
+      finalFailureMessage: `Anthropic returned invalid ${toolName} tool output after one repair retry.`,
+      debug: (phase, message, data) => this.emitDebug(phase, message, data)
     });
   }
 
   private async requestAndValidateContinuation(messages: PromptMessage[]): Promise<LLMResponse> {
-    const first = await this.requestAndParseContinuationTool(messages);
-    if (first.ok) return first.value;
-    this.emitDebug("validation", "First continuation tool output failed schema validation; retrying with repair instruction.", {
-      error: first.error instanceof Error ? first.error.message : String(first.error)
-    });
-
-    const repaired = await this.requestAndParseContinuationTool([...messages, schemaRepairInstruction()]);
-    if (repaired.ok) return repaired.value;
-    this.emitDebug("validation", "Repaired continuation tool output failed schema validation.", {
-      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error)
-    });
-
-    throw new SchemaValidationError("Anthropic returned invalid continuation tool output after one repair retry.", {
+    return requestAndValidateWithRepair({
       provider: this.provider,
       model: this.model,
-      cause: repaired.error
+      initialInput: messages,
+      repairInput: [...messages, schemaRepairInstruction()],
+      request: (requestMessages) => this.requestContinuationToolWithTransientRetry(requestMessages),
+      validate: (response) => this.validateContinuationToolResponse(response),
+      firstFailureMessage: "First continuation tool output failed schema validation; retrying with repair instruction.",
+      repairFailureMessage: "Repaired continuation tool output failed schema validation.",
+      finalFailureMessage: "Anthropic returned invalid continuation tool output after one repair retry.",
+      debug: (phase, message, data) => this.emitDebug(phase, message, data)
     });
   }
 
-  private async requestAndParseContinuationTool(
-    messages: PromptMessage[]
-  ): Promise<{ ok: true; value: LLMResponse } | { ok: false; error: unknown }> {
-    const response = await this.requestContinuationToolWithTransientRetry(messages);
+  private validateContinuationToolResponse(response: unknown): { ok: true; value: LLMResponse } | { ok: false; error: unknown } {
     const toolInput = extractContinuationToolInput(response);
     if (!toolInput.ok) {
       this.emitDebug("response", "Continuation tool-use input was missing.", {
@@ -132,12 +120,11 @@ export class AnthropicAdapter implements LLMBackend {
     return toolInput;
   }
 
-  private async requestAndParseTool<T>(
-    messages: PromptMessage[],
+  private validateToolResponse<T>(
+    response: unknown,
     schema: z.ZodType<T>,
     toolName: string
-  ): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
-    const response = await this.requestToolWithTransientRetry(messages, schema, toolName);
+  ): { ok: true; value: T } | { ok: false; error: unknown } {
     const toolInput = extractToolInput(response, toolName);
     if (!toolInput.ok) {
       this.emitDebug("response", "Tool-use input was missing.", {
@@ -147,35 +134,19 @@ export class AnthropicAdapter implements LLMBackend {
     }
     this.emitDebug("response", "Extracted tool-use input.", { kind: "tool", input: toolInput.value });
 
-    const parsed = schema.safeParse(toolInput.value);
-    if (parsed.success) return { ok: true, value: parsed.data };
-    return { ok: false, error: parsed.error };
+    return validateSchemaValue(toolInput.value, schema);
   }
 
   private async requestToolWithTransientRetry(messages: PromptMessage[], schema: z.ZodType<unknown>, toolName: string): Promise<unknown> {
-    try {
-      return await this.requestTool(messages, schema, toolName);
-    } catch (error) {
-      if (isAuthError(error) || !isTransientError(error)) throw normalizeLLMError(error, this.provider, this.model);
-      try {
-        return await this.requestTool(messages, schema, toolName);
-      } catch (cause) {
-        throw normalizeLLMError(cause, this.provider, this.model);
-      }
-    }
+    return withTransientRetry(() => this.requestTool(messages, schema, toolName), {
+      mapError: (error) => normalizeLLMError(error, this.provider, this.model)
+    });
   }
 
   private async requestContinuationToolWithTransientRetry(messages: PromptMessage[]): Promise<unknown> {
-    try {
-      return await this.requestContinuationTool(messages);
-    } catch (error) {
-      if (isAuthError(error) || !isTransientError(error)) throw normalizeLLMError(error, this.provider, this.model);
-      try {
-        return await this.requestContinuationTool(messages);
-      } catch (cause) {
-        throw normalizeLLMError(cause, this.provider, this.model);
-      }
-    }
+    return withTransientRetry(() => this.requestContinuationTool(messages), {
+      mapError: (error) => normalizeLLMError(error, this.provider, this.model)
+    });
   }
 
   private async requestTool(messages: PromptMessage[], schema: z.ZodType<unknown>, toolName: string): Promise<unknown> {
@@ -225,16 +196,9 @@ export class AnthropicAdapter implements LLMBackend {
   }
 
   private async validationProbeWithTransientRetry(config: ModelConfig): Promise<void> {
-    try {
-      await this.validationProbe(config);
-    } catch (error) {
-      if (isAuthError(error) || !isTransientError(error)) throw validationLLMError(error, config.provider, config.model);
-      try {
-        await this.validationProbe(config);
-      } catch (cause) {
-        throw validationLLMError(cause, config.provider, config.model);
-      }
-    }
+    await withTransientRetry(() => this.validationProbe(config), {
+      mapError: (error) => validationLLMError(error, config.provider, config.model)
+    });
   }
 
   private async validationProbe(config: ModelConfig): Promise<void> {

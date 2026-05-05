@@ -3,10 +3,8 @@ import path from "node:path";
 import { z } from "zod";
 import { getNeoaskPaths } from "./paths.js";
 import type { LLMProvider, ProviderCapabilities, StdinConfig } from "../llm/types.js";
+import { DEFAULT_LLM_PROVIDER, getProviderDefaults } from "../llm/providerDefaults.js";
 import { ConfigError, SchemaValidationError } from "../utils/errors.js";
-
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-const DEFAULT_OPENROUTER_MODEL = process.env.OPENROUTER_API_MODEL ?? "openrouter/auto";
 
 const ProviderCapabilitiesSchema = z
   .object({
@@ -121,7 +119,7 @@ const RawNeoaskConfigSchema = z.preprocess(
 
 export const NeoaskConfigSchema = RawNeoaskConfigSchema.transform((raw) => {
   const rawModel = RawModelConfigSchema.parse(raw.llm);
-  const provider = rawModel.provider ?? "openai-compatible";
+  const provider = rawModel.provider ?? DEFAULT_LLM_PROVIDER;
   const history = HistoryConfigSchema.parse(raw.history);
   return {
     llm: applyModelDefaults(provider, rawModel),
@@ -195,52 +193,19 @@ export function mergeModelConfig(config: NeoaskConfig, modelConfig: ModelConfig)
 }
 
 function applyModelDefaults(provider: LLMProvider, raw: z.infer<typeof RawModelConfigSchema>): ModelConfig {
-  if (provider === "openai") {
-    return {
-      provider,
-      model: raw.model ?? "gpt-5.2",
-      apiKeyEnv: raw.apiKeyEnv ?? "OPENAI_API_KEY",
-      apiKey: raw.apiKey ?? null,
-      baseUrl: raw.baseUrl ?? null,
-      timeoutMs: raw.timeoutMs ?? 30000,
-      capabilities: {
-        structuredOutput: raw.capabilities?.structuredOutput ?? true,
-        toolUse: raw.capabilities?.toolUse ?? true,
-        jsonMode: raw.capabilities?.jsonMode ?? true,
-        streaming: raw.capabilities?.streaming ?? true
-      }
-    };
-  }
-
-  if (provider === "anthropic") {
-    return {
-      provider,
-      model: raw.model ?? "claude-opus-4-7",
-      apiKeyEnv: raw.apiKeyEnv ?? "ANTHROPIC_API_KEY",
-      apiKey: raw.apiKey ?? null,
-      baseUrl: raw.baseUrl ?? null,
-      timeoutMs: raw.timeoutMs ?? 30000,
-      capabilities: {
-        structuredOutput: raw.capabilities?.structuredOutput ?? false,
-        toolUse: raw.capabilities?.toolUse ?? true,
-        jsonMode: raw.capabilities?.jsonMode ?? false,
-        streaming: raw.capabilities?.streaming ?? true
-      }
-    };
-  }
-
+  const defaults = getProviderDefaults(provider);
   return {
     provider,
-    model: raw.model ?? DEFAULT_OPENROUTER_MODEL,
-    apiKeyEnv: raw.apiKeyEnv ?? "OPENROUTER_API_KEY",
+    model: raw.model ?? defaults.model,
+    apiKeyEnv: raw.apiKeyEnv ?? defaults.apiKeyEnv,
     apiKey: raw.apiKey ?? null,
-    baseUrl: raw.baseUrl ?? OPENROUTER_BASE_URL,
-    timeoutMs: raw.timeoutMs ?? 30000,
+    baseUrl: raw.baseUrl ?? defaults.baseUrl,
+    timeoutMs: raw.timeoutMs ?? defaults.timeoutMs,
     capabilities: {
-      structuredOutput: raw.capabilities?.structuredOutput ?? false,
-      toolUse: raw.capabilities?.toolUse ?? false,
-      jsonMode: raw.capabilities?.jsonMode ?? false,
-      streaming: raw.capabilities?.streaming ?? true
+      structuredOutput: raw.capabilities?.structuredOutput ?? defaults.capabilities.structuredOutput,
+      toolUse: raw.capabilities?.toolUse ?? defaults.capabilities.toolUse,
+      jsonMode: raw.capabilities?.jsonMode ?? defaults.capabilities.jsonMode,
+      streaming: raw.capabilities?.streaming ?? defaults.capabilities.streaming
     }
   };
 }

@@ -2,22 +2,32 @@ import OpenAI from "openai";
 import { z as zod } from "zod";
 import type { z } from "zod";
 import type { ModelConfig } from "../../core/config.js";
-import { ConfigError, LLMError, SchemaValidationError } from "../../utils/errors.js";
-import { parseJsonStrict } from "../../utils/json.js";
+import { LLMError } from "../../utils/errors.js";
 import {
-  getPath,
-  isAuthError,
-  isTransientError,
+  extractTextFromResponse,
   normalizeLLMError,
-  validationLLMError
+  requestAndValidateWithRepair,
+  resolveApiKey,
+  validateContinuationJson,
+  validationLLMError,
+  validateProviderJson,
+  withTransientRetry
 } from "./shared.js";
 
-import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema, parseLLMResponsePayload } from "../schema.js";
+import { AnswerResponseSchema, CommandProposalSchema, ContinuationPayloadSchema } from "../schema.js";
 import type { AnswerResponse, CommandProposal, LLMResponse } from "../schema.js";
 import type { LLMDebugLogger } from "../debug.js";
 import type { CommandGenerationInput, ConversationInput, LLMBackend, ModelValidationResult } from "../types.js";
 import { buildConversationMessages, buildPromptMessages, schemaRepairInstruction } from "../prompt.js";
 import type { PromptMessage } from "../prompt.js";
+
+export {
+  extractTextFromResponse,
+  resolveApiKey,
+  validateContinuationJson,
+  validateContinuationValue,
+  validateProviderJson
+} from "./shared.js";
 
 const CONTINUE_RESPONSE_SCHEMA = "continue_response";
 
@@ -81,68 +91,41 @@ export class OpenAIAdapter implements LLMBackend {
   }
 
   private async requestAndValidate<T>(messages: PromptMessage[], schema: z.ZodType<T>, schemaName: string): Promise<T> {
-    const firstText = await this.requestTextWithTransientRetry(messages, schema, schemaName);
-    const first = validateProviderJson(firstText, schema);
-    if (first.ok) return first.value;
-    this.emitDebug("validation", "First provider output failed schema validation; retrying with repair instruction.", {
-      error: first.error instanceof Error ? first.error.message : String(first.error),
-      output: { kind: "text", text: firstText }
-    });
-
-    const repairText = await this.requestTextWithTransientRetry([...messages, schemaRepairInstruction()], schema, schemaName);
-    const repaired = validateProviderJson(repairText, schema);
-    if (repaired.ok) return repaired.value;
-    this.emitDebug("validation", "Repaired provider output failed schema validation.", {
-      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error),
-      output: { kind: "text", text: repairText }
-    });
-
-    throw new SchemaValidationError("OpenAI returned invalid structured output after one repair retry.", {
+    return requestAndValidateWithRepair({
       provider: this.provider,
       model: this.model,
-      cause: repaired.error
+      initialInput: messages,
+      repairInput: [...messages, schemaRepairInstruction()],
+      request: (requestMessages) => this.requestTextWithTransientRetry(requestMessages, schema, schemaName),
+      validate: (text) => validateProviderJson(text, schema),
+      firstFailureMessage: "First provider output failed schema validation; retrying with repair instruction.",
+      repairFailureMessage: "Repaired provider output failed schema validation.",
+      finalFailureMessage: "OpenAI returned invalid structured output after one repair retry.",
+      debug: (phase, message, data) => this.emitDebug(phase, message, data),
+      summarizeOutput: (text) => ({ kind: "text", text })
     });
   }
 
   private async requestAndValidateContinuation(messages: PromptMessage[]): Promise<LLMResponse> {
-    const firstText = await this.requestTextWithTransientRetry(messages, ContinuationPayloadSchema, CONTINUE_RESPONSE_SCHEMA);
-    const first = validateContinuationJson(firstText);
-    if (first.ok) return first.value;
-    this.emitDebug("validation", "First continuation output failed schema validation; retrying with repair instruction.", {
-      error: first.error instanceof Error ? first.error.message : String(first.error),
-      output: { kind: "text", text: firstText }
-    });
-
-    const repairText = await this.requestTextWithTransientRetry(
-      [...messages, schemaRepairInstruction()],
-      ContinuationPayloadSchema,
-      CONTINUE_RESPONSE_SCHEMA
-    );
-    const repaired = validateContinuationJson(repairText);
-    if (repaired.ok) return repaired.value;
-    this.emitDebug("validation", "Repaired continuation output failed schema validation.", {
-      error: repaired.error instanceof Error ? repaired.error.message : String(repaired.error),
-      output: { kind: "text", text: repairText }
-    });
-
-    throw new SchemaValidationError("OpenAI returned invalid continuation output after one repair retry.", {
+    return requestAndValidateWithRepair({
       provider: this.provider,
       model: this.model,
-      cause: repaired.error
+      initialInput: messages,
+      repairInput: [...messages, schemaRepairInstruction()],
+      request: (requestMessages) => this.requestTextWithTransientRetry(requestMessages, ContinuationPayloadSchema, CONTINUE_RESPONSE_SCHEMA),
+      validate: validateContinuationJson,
+      firstFailureMessage: "First continuation output failed schema validation; retrying with repair instruction.",
+      repairFailureMessage: "Repaired continuation output failed schema validation.",
+      finalFailureMessage: "OpenAI returned invalid continuation output after one repair retry.",
+      debug: (phase, message, data) => this.emitDebug(phase, message, data),
+      summarizeOutput: (text) => ({ kind: "text", text })
     });
   }
 
   private async requestTextWithTransientRetry(messages: PromptMessage[], schema: z.ZodType<unknown>, schemaName: string): Promise<string> {
-    try {
-      return await this.requestText(messages, schema, schemaName);
-    } catch (error) {
-      if (isAuthError(error) || !isTransientError(error)) throw normalizeLLMError(error, this.provider, this.model);
-      try {
-        return await this.requestText(messages, schema, schemaName);
-      } catch (cause) {
-        throw normalizeLLMError(cause, this.provider, this.model);
-      }
-    }
+    return withTransientRetry(() => this.requestText(messages, schema, schemaName), {
+      mapError: (error) => normalizeLLMError(error, this.provider, this.model)
+    });
   }
 
   private async requestText(messages: PromptMessage[], schema: z.ZodType<unknown>, schemaName: string): Promise<string> {
@@ -204,16 +187,9 @@ export class OpenAIAdapter implements LLMBackend {
   }
 
   private async validationProbeWithTransientRetry(config: ModelConfig): Promise<void> {
-    try {
-      await this.validationProbe(config);
-    } catch (error) {
-      if (isAuthError(error) || !isTransientError(error)) throw validationLLMError(error, config.provider, config.model);
-      try {
-        await this.validationProbe(config);
-      } catch (cause) {
-        throw validationLLMError(cause, config.provider, config.model);
-      }
-    }
+    await withTransientRetry(() => this.validationProbe(config), {
+      mapError: (error) => validationLLMError(error, config.provider, config.model)
+    });
   }
 
   private async validationProbe(config: ModelConfig): Promise<void> {
@@ -252,64 +228,6 @@ export class OpenAIAdapter implements LLMBackend {
   }
 }
 
-export function resolveApiKey(config: ModelConfig, env: NodeJS.ProcessEnv = process.env): string {
-  const apiKey = config.apiKey ?? (config.apiKeyEnv !== null ? env[config.apiKeyEnv] : undefined);
-  if (apiKey === undefined || apiKey.length === 0) {
-    const source = config.apiKeyEnv ?? "configured API key";
-    throw new ConfigError(
-      `Model validation failed.\n\nReason: ${source} is not set.\n\nRun \`neoask model\` to configure a provider.`,
-      { provider: config.provider, model: config.model }
-    );
-  }
-  return apiKey;
-}
-
-export function validateProviderJson<T>(
-  text: string,
-  schema: z.ZodType<T>
-): { ok: true; value: T } | { ok: false; error: unknown } {
-  try {
-    return { ok: true, value: schema.parse(parseJsonStrict(stripJsonFence(text))) };
-  } catch (error) {
-    return { ok: false, error };
-  }
-}
-
-export function validateContinuationJson(text: string): { ok: true; value: LLMResponse } | { ok: false; error: unknown } {
-  try {
-    return validateContinuationValue(parseJsonStrict(stripJsonFence(text)));
-  } catch (error) {
-    return { ok: false, error };
-  }
-}
-
-export function validateContinuationValue(value: unknown): { ok: true; value: LLMResponse } | { ok: false; error: unknown } {
-  try {
-    return { ok: true, value: parseLLMResponsePayload(value) };
-  } catch (error) {
-    return { ok: false, error };
-  }
-}
-
-export function extractTextFromResponse(response: unknown): string {
-  if (typeof response === "string") return response;
-  if (typeof response !== "object" || response === null) return JSON.stringify(response);
-
-  if ("output_parsed" in response) return JSON.stringify(response.output_parsed);
-  if ("output_text" in response && typeof response.output_text === "string") return response.output_text;
-
-  const choiceContent = getPath(response, ["choices", 0, "message", "content"]);
-  if (typeof choiceContent === "string") return choiceContent;
-
-  const parsed = getPath(response, ["choices", 0, "message", "parsed"]);
-  if (parsed !== undefined) return JSON.stringify(parsed);
-
-  const outputContent = getPath(response, ["output", 0, "content", 0, "text"]);
-  if (typeof outputContent === "string") return outputContent;
-
-  return JSON.stringify(response);
-}
-
 function jsonSchemaFormat(name: string, schema: z.ZodType<unknown>): Record<string, unknown> {
   return {
     type: "json_schema",
@@ -332,10 +250,4 @@ function chatJsonSchemaFormat(name: string, schema: z.ZodType<unknown>): Record<
 
 function toJsonSchema(schema: z.ZodType<unknown>): Record<string, unknown> {
   return zod.toJSONSchema(schema) as Record<string, unknown>;
-}
-
-function stripJsonFence(text: string): string {
-  const trimmed = text.trim();
-  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
-  return match?.[1] ?? trimmed;
 }

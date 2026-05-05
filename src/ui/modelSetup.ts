@@ -1,9 +1,7 @@
 import { confirm, input, password, select } from "@inquirer/prompts";
 import type { ModelConfig } from "../core/config.js";
 import type { LLMProvider, ProviderCapabilities } from "../llm/types.js";
-
-export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-const DEFAULT_OPENROUTER_MODEL = process.env.OPENROUTER_API_MODEL ?? "openrouter/auto";
+import { getProviderCapabilities, getProviderDefaults } from "../llm/providerDefaults.js";
 
 export interface ModelSetupResult {
   modelConfig: ModelConfig;
@@ -23,18 +21,12 @@ export async function promptModelSetup(current: ModelConfig): Promise<ModelSetup
     default: current.provider
   });
 
-  if (provider === "openai") return promptOfficialProvider(current, provider, ["gpt-5.2", "gpt-5.2-mini"], "OPENAI_API_KEY");
-  if (provider === "anthropic") return promptOfficialProvider(current, provider, ["claude-opus-4-7"], "ANTHROPIC_API_KEY");
+  if (provider === "openai" || provider === "anthropic") return promptOfficialProvider(current, provider);
   return promptOpenAICompatible(current);
 }
 
 export function openAICompatibleSafeDefaults(): ProviderCapabilities {
-  return {
-    structuredOutput: false,
-    toolUse: false,
-    jsonMode: false,
-    streaming: true
-  };
+  return getProviderCapabilities("openai-compatible");
 }
 
 export function parseApiKeyInput(value: string, fallbackEnv: string | null): ApiKeyFields {
@@ -49,10 +41,11 @@ export function parseApiKeyInput(value: string, fallbackEnv: string | null): Api
 
 async function promptOfficialProvider(
   current: ModelConfig,
-  provider: Extract<LLMProvider, "openai" | "anthropic">,
-  modelChoices: string[],
-  defaultApiKeyEnv: string
+  provider: Extract<LLMProvider, "openai" | "anthropic">
 ): Promise<ModelSetupResult> {
+  const defaults = getProviderDefaults(provider);
+  const modelChoices = defaults.modelChoices;
+  const defaultApiKeyEnv = defaults.apiKeyEnv;
   const defaultModel = modelChoices[0] ?? current.model;
   const modelChoice = await select<string>({
     message: "Model",
@@ -90,26 +83,28 @@ async function promptOfficialProvider(
     modelConfig: {
       provider,
       model,
-      baseUrl: provider === current.provider ? current.baseUrl : null,
-      timeoutMs: provider === current.provider ? current.timeoutMs : 30000,
-      capabilities: defaultCapabilitiesFor(provider),
+      baseUrl: provider === current.provider ? current.baseUrl : defaults.baseUrl,
+      timeoutMs: provider === current.provider ? current.timeoutMs : defaults.timeoutMs,
+      capabilities: defaults.capabilities,
       ...keyFields
     }
   };
 }
 
 async function promptOpenAICompatible(current: ModelConfig): Promise<ModelSetupResult> {
+  const defaults = getProviderDefaults("openai-compatible");
+  const defaultBaseUrl = defaults.baseUrl ?? "";
   const baseUrl = await input({
     message: "Base URL",
     required: true,
-    default: current.provider === "openai-compatible" ? current.baseUrl ?? OPENROUTER_BASE_URL : OPENROUTER_BASE_URL
+    default: current.provider === "openai-compatible" ? current.baseUrl ?? defaultBaseUrl : defaultBaseUrl
   });
   const model = await input({
     message: "Model",
     required: true,
-    default: current.provider === "openai-compatible" ? current.model : DEFAULT_OPENROUTER_MODEL
+    default: current.provider === "openai-compatible" ? current.model : defaults.model
   });
-  const defaultApiKeyEnv = current.provider === "openai-compatible" ? current.apiKeyEnv ?? "OPENROUTER_API_KEY" : "OPENROUTER_API_KEY";
+  const defaultApiKeyEnv = current.provider === "openai-compatible" ? current.apiKeyEnv ?? defaults.apiKeyEnv : defaults.apiKeyEnv;
   const keyMode = await select<"env" | "inline">({
     message: "API key",
     choices: [
@@ -154,7 +149,7 @@ async function promptOpenAICompatible(current: ModelConfig): Promise<ModelSetupR
       provider: "openai-compatible",
       model,
       baseUrl,
-      timeoutMs: current.provider === "openai-compatible" ? current.timeoutMs : 30000,
+      timeoutMs: current.provider === "openai-compatible" ? current.timeoutMs : defaults.timeoutMs,
       capabilities,
       ...keyFields
     }
@@ -167,23 +162,5 @@ async function promptCapabilities(defaults: ProviderCapabilities): Promise<Provi
     toolUse: await confirm({ message: "Tool use?", default: defaults.toolUse }),
     jsonMode: await confirm({ message: "JSON mode?", default: defaults.jsonMode }),
     streaming: await confirm({ message: "Streaming?", default: defaults.streaming })
-  };
-}
-
-function defaultCapabilitiesFor(provider: Extract<LLMProvider, "openai" | "anthropic">): ProviderCapabilities {
-  if (provider === "openai") {
-    return {
-      structuredOutput: true,
-      toolUse: true,
-      jsonMode: true,
-      streaming: true
-    };
-  }
-
-  return {
-    structuredOutput: false,
-    toolUse: true,
-    jsonMode: false,
-    streaming: true
   };
 }
