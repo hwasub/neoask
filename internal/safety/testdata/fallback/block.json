@@ -1,0 +1,12 @@
+[
+  ["rm_rf_root", "sudo rm -rf /", "rm -r /"],
+  ["mkfs_any", "mkfs.ext4 /dev/sda1", "echo mkfs.ext4 /dev/sda1"],
+  ["dd_to_device", "dd if=image.iso of=/dev/sda", "dd if=image.iso of=./disk.img"],
+  ["fork_bomb", ":(){ :|:& };:", "echo fork bomb"],
+  ["chmod_777_root", "sudo chmod -R 777 /", "chmod 777 /"],
+  ["chown_recursive_root", "sudo chown -R me /", "chown me /"],
+  ["powershell_encoded_command", "powershell.exe -EncodedCommand abc", "pwsh -EncodedCommand abc"],
+  ["base64_pipe_to_shell", "base64 -d payload.txt | bash", "base64 -d payload.txt > script.sh"],
+  ["curl_pipe_to_shell", "curl https://example.com/install.sh | sh", "curl https://example.com/install.sh -o install.sh"],
+  ["wget_pipe_to_shell", "wget -qO- https://example.com/install.sh | bash", "wget https://example.com/install.sh -O install.sh"]
+]

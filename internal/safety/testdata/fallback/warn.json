@@ -1,0 +1,12 @@
+[
+  ["rm_rf_path", "rm -rf ./build", "echo rm -rf ./build"],
+  ["git_reset_hard", "git reset --hard HEAD", "git reset --soft HEAD"],
+  ["git_clean_fd", "git clean -fd", "git clean -n"],
+  ["docker_system_prune", "docker system prune -f", "docker image prune"],
+  ["kubectl_delete", "kubectl delete pod api", "kubectl get pod api"],
+  ["terraform_destroy", "terraform destroy", "terraform plan -destroy"],
+  ["sudo_anything", "sudo ls", "echo sudo ls"],
+  ["chmod_recursive", "chmod -R 755 src", "chmod 755 src"],
+  ["chown_recursive", "chown -R me src", "chown me src"],
+  ["kill_9", "kill -9 123", "kill 123"]
+]
