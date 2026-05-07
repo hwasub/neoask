@@ -298,9 +298,9 @@ func (a *OpenAICompatibleAdapter) validationProbe(ctx context.Context, cfg confi
 	}
 	url := strings.TrimRight(baseURL, "/") + "/chat/completions"
 	payload := map[string]any{
-		"model":      cfg.Model,
-		"messages":   []map[string]any{{"role": "user", "content": "Reply with ok."}},
-		"max_tokens": 1,
+		"model":                 cfg.Model,
+		"messages":              []map[string]any{{"role": "user", "content": "Reply with ok."}},
+		"max_completion_tokens": 1,
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
