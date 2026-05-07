@@ -1,0 +1,107 @@
+package rich
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/sheeki03/neoask/internal/safety"
+)
+
+func sampleProposal() *llm.CommandProposal {
+	return &llm.CommandProposal{
+		Intent:      "list files",
+		Command:     "ls -la",
+		Explanation: "list everything",
+		Alternatives: []llm.CommandAlternative{
+			{Label: "long form", Command: "ls --all -l"},
+		},
+	}
+}
+
+// TUI1: ProposalScreen with allow verdict, narrow term renders the
+// allow-tagged safety section and the proposal label.
+func TestRenderProposalAllowNarrow(t *testing.T) {
+	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "tirith"}
+	out := RenderProposal(80, "list files", sampleProposal(), result, nil, nil)
+	require.Contains(t, out, i18n.T("ui.rich.heading.proposed_command"))
+	require.Contains(t, out, "ls -la")
+	require.Contains(t, out, "ALLOW")
+	require.Contains(t, out, i18n.T("ui.rich.heading.safety"))
+}
+
+// TUI2: ProposalScreen with warn verdict, wide term puts proposal and
+// safety side-by-side.
+func TestRenderProposalWarnWide(t *testing.T) {
+	result := &safety.SafetyCheckResult{
+		Verdict: safety.VerdictWarn,
+		Source:  "tirith",
+		Findings: []safety.SafetyFinding{
+			{RuleID: "sudo", Severity: safety.SeverityMedium, Title: "sudo", Message: "elevated"},
+		},
+	}
+	out := RenderProposal(120, "wat", sampleProposal(), result, nil, nil)
+	require.Contains(t, out, "WARN")
+	require.Contains(t, out, "sudo")
+}
+
+// TUI3: ProposalScreen with block verdict surfaces the block notice.
+func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
+	result := &safety.SafetyCheckResult{
+		Verdict: safety.VerdictBlock,
+		Source:  "tirith",
+	}
+	out := RenderProposal(120, "rm -rf /", sampleProposal(), result, nil, nil)
+	require.Contains(t, out, "BLOCK")
+	require.Contains(t, out, i18n.T("ui.rich.label.block_notice"))
+}
+
+// TUI15: width=80 should produce a column layout (proposal pane stacked
+// above the safety pane). Detect by inspecting that the proposal heading
+// appears on a different line than "BLOCK"/safety verdict, with significant
+// vertical space between.
+func TestLayoutWidth80IsColumn(t *testing.T) {
+	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "tirith"}
+	out := RenderProposal(80, "x", sampleProposal(), result, nil, nil)
+	lines := strings.Split(out, "\n")
+	heading := lineIndexContaining(lines, i18n.T("ui.rich.heading.proposed_command"))
+	verdict := lineIndexContaining(lines, "ALLOW")
+	require.NotEqual(t, -1, heading)
+	require.NotEqual(t, -1, verdict)
+	// Column layout: safety verdict appears on a later line than the
+	// proposal heading by more than the safety panel height (>= ~5 lines).
+	// Practically: heading < verdict is enough; detect column by the gap.
+	require.Less(t, heading, verdict)
+	require.Greater(t, verdict-heading, 4)
+}
+
+// TUI16: width=120 should produce a row layout. Detect by checking that
+// "ALLOW" appears on roughly the same line as "Proposed command".
+func TestLayoutWidth120IsRow(t *testing.T) {
+	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "tirith"}
+	out := RenderProposal(120, "x", sampleProposal(), result, nil, nil)
+	lines := strings.Split(out, "\n")
+	heading := lineIndexContaining(lines, i18n.T("ui.rich.heading.proposed_command"))
+	verdict := lineIndexContaining(lines, "ALLOW")
+	require.NotEqual(t, -1, heading)
+	require.NotEqual(t, -1, verdict)
+	// Row layout: heading and verdict are within a few lines of each other
+	// because both panes start at the top of the body.
+	delta := verdict - heading
+	if delta < 0 {
+		delta = -delta
+	}
+	require.LessOrEqual(t, delta, 4)
+}
+
+func lineIndexContaining(lines []string, needle string) int {
+	for i, l := range lines {
+		if strings.Contains(l, needle) {
+			return i
+		}
+	}
+	return -1
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"github.com/sheeki03/neoask/internal/ask"
@@ -22,6 +23,12 @@ import (
 	"github.com/sheeki03/neoask/internal/ui"
 	"github.com/sheeki03/neoask/internal/version"
 )
+
+// termSize returns the current terminal size of stdout. Wrap so we can
+// tweak the source without churning import lines.
+func termSize() (int, int, error) {
+	return term.GetSize(os.Stdout.Fd())
+}
 
 // Execute parses os.Args and runs the appropriate subcommand. Returns an
 // error if the command failed; main() is responsible for printing it.
@@ -228,8 +235,11 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		Verbose:     options.Verbose,
 		Plain:       options.Plain,
 		Rich:        options.Rich,
+		Width:       terminalWidth(),
+		Request:     request,
+		StdinCtx:    &stdinCtx,
 	}
-	promptIO, renderer, answerRenderer := ui.SelectPromptIO(uiOpts)
+	promptIO, renderer, answerRenderer, _ := ui.SelectPromptIO(uiOpts)
 
 	rt := &ask.Runtime{
 		Request:        request,
@@ -351,4 +361,13 @@ func isStderrTTY() bool {
 		return false
 	}
 	return (info.Mode() & os.ModeCharDevice) != 0
+}
+
+// terminalWidth returns the current terminal width, falling back to 100
+// when detection fails (e.g. non-TTY).
+func terminalWidth() int {
+	if w, _, err := termSize(); err == nil && w > 0 {
+		return w
+	}
+	return 100
 }

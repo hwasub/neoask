@@ -1,0 +1,295 @@
+package rich
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/sheeki03/neoask/internal/shell"
+	"github.com/sheeki03/neoask/internal/version"
+)
+
+// hasUnresolvedPlaceholders returns true when the proposal's command still
+// contains <UPPER_TOKEN> tokens.
+func hasUnresolvedPlaceholders(proposal *llm.CommandProposal) bool {
+	if proposal == nil {
+		return false
+	}
+	return len(shell.PlaceholderNamesInCommand(proposal.Command)) > 0
+}
+
+// unresolvedPlaceholders enumerates the still-unresolved placeholders in
+// `proposal.Command`, joining model-supplied descriptors when present.
+func unresolvedPlaceholders(proposal *llm.CommandProposal) []llm.CommandPlaceholder {
+	if proposal == nil {
+		return nil
+	}
+	known := make(map[string]llm.CommandPlaceholder, len(proposal.Placeholders))
+	for _, p := range proposal.Placeholders {
+		known[p.Name] = p
+	}
+	names := shell.PlaceholderNamesInCommand(proposal.Command)
+	out := make([]llm.CommandPlaceholder, 0, len(names))
+	for _, name := range names {
+		if p, ok := known[name]; ok {
+			out = append(out, p)
+			continue
+		}
+		out = append(out, llm.CommandPlaceholder{
+			Name:   name,
+			Prompt: i18n.T("shell.placeholder_prompt", name),
+		})
+	}
+	return out
+}
+
+// FollowUpNote mirrors plain.FollowUpNote / ask.FollowUpNote without an
+// import cycle.
+type FollowUpNote struct {
+	Question string
+	Answer   string
+}
+
+// WidthThreshold is the cutoff above which the proposal/safety panes lay
+// out side-by-side. Matches src/ui/rich/screens.tsx (`wide = width >= 96`).
+const WidthThreshold = 96
+
+// frameWidth mirrors src/ui/rich/layout.tsx Frame: clamp [60, 120] then -2.
+func frameWidth(termWidth int) int {
+	w := termWidth - 2
+	if w < 60 {
+		w = 60
+	}
+	if w > 120 {
+		w = 120
+	}
+	return w
+}
+
+// RenderHeader returns the "neoask v…" header line.
+func RenderHeader() string {
+	return defaultStyles.Header.Render("neoask") +
+		defaultStyles.HeaderTag.Render(" v"+version.Version)
+}
+
+// RenderRequest renders the muted `ask "<request>"` line.
+func RenderRequest(request string) string {
+	return defaultStyles.Muted.Render(`ask "` + request + `"`)
+}
+
+var placeholderTokenRE = regexp.MustCompile(`<([A-Z][A-Z0-9_]*)>`)
+
+// RenderCommand renders a command string with placeholder tokens highlighted.
+//
+// Mirrors CommandText in src/ui/rich/layout.tsx: tokens use accent color/bold,
+// the rest is the primary command color.
+func RenderCommand(command string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range placeholderTokenRE.FindAllStringIndex(command, -1) {
+		if m[0] > last {
+			b.WriteString(defaultStyles.Command.Render(command[last:m[0]]))
+		}
+		b.WriteString(defaultStyles.Token.Render(command[m[0]:m[1]]))
+		last = m[1]
+	}
+	if last < len(command) {
+		b.WriteString(defaultStyles.Command.Render(command[last:]))
+	}
+	return b.String()
+}
+
+// RenderProposal builds the proposal+safety screen. Width is the terminal
+// width (fallback to 100 when unknown).
+//
+// This is the rich analogue of plain.RenderProposal. All visible labels go
+// through i18n.T.
+func RenderProposal(
+	width int,
+	request string,
+	proposal *llm.CommandProposal,
+	result *safety.SafetyCheckResult,
+	stdin *llm.StdinContext,
+	notes []FollowUpNote,
+) string {
+	if proposal == nil {
+		return ""
+	}
+	fw := frameWidth(width)
+	wide := width >= WidthThreshold
+
+	header := RenderHeader()
+	requestLine := RenderRequest(request)
+
+	var stdinLine string
+	if stdin != nil && stdin.Present {
+		stdinLine = defaultStyles.Muted.Render(
+			i18n.T("ui.rich.label.stdin_received", formatBytes(stdin.Bytes)),
+		)
+	}
+
+	leftWidth := fw - 4
+	rightWidth := 34
+	if wide {
+		leftWidth = fw - rightWidth - 6
+	}
+	leftPane := buildProposalPane(proposal, notes, leftWidth)
+	rightPane := buildSafetyPane(result, hasUnresolvedPlaceholders(proposal))
+
+	var body string
+	if wide && rightPane != "" {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, leftPane, "  ", rightPane)
+	} else {
+		if rightPane != "" {
+			body = lipgloss.JoinVertical(lipgloss.Left, leftPane, rightPane)
+		} else {
+			body = leftPane
+		}
+	}
+
+	parts := []string{header, requestLine}
+	if stdinLine != "" {
+		parts = append(parts, stdinLine)
+	}
+	parts = append(parts, "", body)
+
+	frame := defaultStyles.Frame.Width(fw)
+	return frame.Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+}
+
+func buildProposalPane(proposal *llm.CommandProposal, notes []FollowUpNote, width int) string {
+	if width < 30 {
+		width = 30
+	}
+	var lines []string
+	lines = append(lines,
+		defaultStyles.Heading.Render(i18n.T("ui.rich.heading.proposed_command")),
+		"",
+		defaultStyles.Panel.Render(RenderCommand(proposal.Command)),
+		"",
+		defaultStyles.Heading.Render(i18n.T("ui.rich.heading.explanation")),
+		proposal.Explanation,
+	)
+
+	placeholders := unresolvedPlaceholders(proposal)
+	if len(placeholders) > 0 {
+		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.heading.values_required")))
+		for _, p := range placeholders {
+			desc := i18n.T("ui.plain.proposal.value_required_default")
+			if p.Description != nil && *p.Description != "" {
+				desc = *p.Description
+			}
+			lines = append(lines, defaultStyles.Token.Render("<"+p.Name+">")+" "+desc)
+		}
+	}
+
+	if len(notes) > 0 {
+		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.heading.follow_up_answers")))
+		for _, n := range notes {
+			lines = append(lines, defaultStyles.HotkeyTag.Render("Q ")+n.Question)
+			lines = append(lines, defaultStyles.HotkeyTag.Render("A ")+n.Answer)
+		}
+	}
+
+	if len(proposal.Alternatives) > 0 {
+		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.heading.alternatives")))
+		for i, a := range proposal.Alternatives {
+			label := strconv.Itoa(i+1) + ". " + defaultStyles.Command.Render(a.Command)
+			lines = append(lines, label)
+			if a.Label != "" {
+				lines = append(lines, "   "+defaultStyles.Muted.Render(a.Label))
+			}
+		}
+	}
+
+	pane := defaultStyles.Panel.Width(width)
+	return pane.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+}
+
+func buildSafetyPane(result *safety.SafetyCheckResult, placeholdersPending bool) string {
+	if result == nil && !placeholdersPending {
+		return ""
+	}
+	heading := defaultStyles.Heading.Render(i18n.T("ui.rich.heading.safety"))
+	if result == nil {
+		body := []string{
+			heading,
+			i18n.T("ui.rich.label.safety_pending"),
+			defaultStyles.Muted.Render(i18n.T("ui.rich.label.fill_required_first")),
+		}
+		return defaultStyles.SafetyPane.Render(lipgloss.JoinVertical(lipgloss.Left, body...))
+	}
+
+	verdictStr := string(result.Verdict)
+	verdictBadge := lipgloss.NewStyle().Foreground(verdictColor(verdictStr)).Bold(true).
+		Render(strings.ToUpper(verdictStr))
+	lines := []string{heading,
+		i18n.T("ui.rich.label.result") + " " + verdictBadge,
+	}
+	if len(result.Findings) == 0 {
+		lines = append(lines, i18n.T("ui.rich.label.no_issues"))
+	} else {
+		lines = append(lines, i18n.T("ui.rich.label.findings", len(result.Findings)))
+	}
+	for _, f := range result.Findings {
+		ruleStyle := lipgloss.NewStyle().Foreground(severityColor(string(f.Severity)))
+		lines = append(lines, "", ruleStyle.Render(f.RuleID), defaultStyles.Muted.Render(f.Message))
+	}
+	if result.Source != "" {
+		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.source")), result.Source)
+	}
+	if result.FallbackUsed {
+		lines = append(lines, lipgloss.NewStyle().Foreground(colorWarn).Render(i18n.T("ui.rich.label.fallback_used")))
+	}
+	if result.Verdict == safety.VerdictBlock {
+		lines = append(lines, lipgloss.NewStyle().Foreground(colorBlock).Render(i18n.T("ui.rich.label.block_notice")))
+	}
+	return defaultStyles.SafetyPane.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+}
+
+// RenderAnswer is the rich analogue of plain.RenderAnswer. We delegate to a
+// lipgloss-styled wrap; flow.go invokes this through runtime.AnswerRenderer.
+func RenderAnswer(width int, answer *llm.AnswerResponse) string {
+	if answer == nil {
+		return ""
+	}
+	fw := frameWidth(width)
+	parts := []string{
+		RenderHeader(),
+		"",
+		defaultStyles.Heading.Render(i18n.T("ui.rich.heading.answer")),
+		answer.Answer,
+	}
+	if answer.InputSummary != nil && *answer.InputSummary != "" {
+		parts = append(parts, "", defaultStyles.Muted.Render(*answer.InputSummary))
+	}
+	if len(answer.Citations) > 0 {
+		parts = append(parts, "", defaultStyles.Heading.Render(i18n.T("ui.rich.heading.citations")))
+		for _, c := range answer.Citations {
+			parts = append(parts, "  "+c)
+		}
+	}
+	if len(answer.Warnings) > 0 {
+		parts = append(parts, "", defaultStyles.Heading.Render(i18n.T("ui.rich.heading.warnings")))
+		for _, w := range answer.Warnings {
+			parts = append(parts, lipgloss.NewStyle().Foreground(colorWarn).Render("  "+w))
+		}
+	}
+	return defaultStyles.Frame.Width(fw).Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+}
+
+// formatBytes is duplicated from plain.FormatBytes to avoid an import cycle.
+func formatBytes(b int) string {
+	if b < 1024 {
+		return strconv.Itoa(b) + " B"
+	}
+	if b < 1024*1024 {
+		return strconv.FormatFloat(float64(b)/1024.0, 'f', 1, 64) + " KB"
+	}
+	return strconv.FormatFloat(float64(b)/(1024.0*1024.0), 'f', 1, 64) + " MB"
+}

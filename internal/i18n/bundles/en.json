@@ -228,5 +228,44 @@
   "error.ask.history_append_failed": "Failed to append history entry.\n\nReason: %s",
   "error.ask.execution_failed": "Command execution failed.\n\nReason: %s",
   "error.ask.unknown_response_kind": "LLM returned an unsupported response kind.",
-  "error.ask.cwd_missing": "Working directory does not exist: %s"
+  "error.ask.cwd_missing": "Working directory does not exist: %s",
+
+  "ui.rich.heading.proposed_command": "Proposed command",
+  "ui.rich.heading.explanation": "Explanation",
+  "ui.rich.heading.values_required": "Values required",
+  "ui.rich.heading.follow_up_answers": "Follow-up answers",
+  "ui.rich.heading.alternatives": "Alternatives",
+  "ui.rich.heading.safety": "Safety",
+  "ui.rich.heading.answer": "Answer",
+  "ui.rich.heading.citations": "Citations",
+  "ui.rich.heading.warnings": "Warnings",
+  "ui.rich.label.stdin_received": "stdin %s received",
+  "ui.rich.label.result": "Result",
+  "ui.rich.label.no_issues": "No issues detected",
+  "ui.rich.label.findings": "%d finding(s)",
+  "ui.rich.label.source": "Source",
+  "ui.rich.label.fallback_used": "fallback used",
+  "ui.rich.label.block_notice": "This command cannot be run.",
+  "ui.rich.label.safety_pending": "Result pending",
+  "ui.rich.label.fill_required_first": "Fill required values before the safety check.",
+
+  "ui.rich.prompt.decision_title": "Run this command?",
+  "ui.rich.prompt.placeholder_title": "Fill required values?",
+  "ui.rich.prompt.alternative_title": "Alternative command",
+  "ui.rich.prompt.edit_title": "Edit command",
+  "ui.rich.prompt.edit_description": "Submit will re-run the safety check.",
+  "ui.rich.prompt.edit_submit": "Submit for safety check",
+  "ui.rich.prompt.continue_submit": "Continue",
+  "ui.rich.prompt.follow_up_title": "Follow-up",
+  "ui.rich.prompt.follow_up_submit": "Ask model",
+
+  "ui.rich.help.choice": "Enter: select  Up/Down/Tab: move  Hotkey: jump  Esc/Ctrl+C: cancel",
+  "ui.rich.help.cancel_hint": "Esc/Ctrl+C: cancel",
+
+  "ui.rich.placeholder_form.heading": "Fill in values",
+  "ui.rich.placeholder_form.error_required": "All values are required.",
+  "ui.rich.placeholder_form.next_or_submit": "Enter: next/submit",
+  "ui.rich.placeholder_form.help_keys": "Tab/Shift+Tab/Up/Down: move  Esc/Ctrl+C: cancel",
+
+  "ui.rich.spinner.asking_model": "Asking model"
 }
