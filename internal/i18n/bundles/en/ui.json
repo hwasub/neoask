@@ -63,6 +63,7 @@
   "ui.plain.clarification.default_question": "Clarification required.",
   "ui.plain.prompt.value_required": "(value required)",
   "ui.plain.prompt.invalid_selection": "Invalid selection.",
+  "ui.plain.prompt.choice_input": "[1-%d, default = %s]: ",
 
   "ui.rich.heading.proposed_command": "Proposed command",
   "ui.rich.heading.explanation": "Explanation",
