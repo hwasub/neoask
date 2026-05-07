@@ -55,6 +55,31 @@ Safety
     Cancel       ← no Run option at all
 ```
 
+## Install
+
+neoask ships as a single static binary — no runtime needed. Pre-built binaries
+for Linux, macOS, and Windows are published on each GitHub release. The
+`install.sh` / `install.ps1` scripts download and verify the SHA-256 against
+`checksums.txt` before placing the binary in your PATH.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sheeki03/neoask/main/install.sh | sh
+```
+
+```powershell
+iwr -useb https://raw.githubusercontent.com/sheeki03/neoask/main/install.ps1 | iex
+```
+
+## Build from source
+
+neoask is written in Go (1.26+). Clone and run:
+
+```sh
+make build         # host binary at dist/neoask
+make build-all     # all six release artifacts
+make test          # go test ./... -race
+```
+
 ## License
 
 [Apache License 2.0](LICENSE)

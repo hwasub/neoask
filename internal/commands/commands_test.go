@@ -1,0 +1,636 @@
+package commands
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sheeki03/neoask/internal/config"
+	"github.com/sheeki03/neoask/internal/history"
+	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/sheeki03/neoask/internal/safety"
+)
+
+// fakeBackend is a minimal LLMBackend for the doctor / model tests. It never
+// touches the network.
+type fakeBackend struct {
+	ok      bool
+	message string
+	err     error
+}
+
+func (f *fakeBackend) Provider() llm.Provider { return llm.ProviderOpenAICompatible }
+func (f *fakeBackend) Model() string          { return "fake-model" }
+func (f *fakeBackend) GenerateCommandProposal(_ context.Context, _ llm.CommandGenerationInput) (llm.CommandProposal, error) {
+	return llm.CommandProposal{}, nil
+}
+func (f *fakeBackend) GenerateAnswer(_ context.Context, _ llm.CommandGenerationInput) (llm.AnswerResponse, error) {
+	return llm.AnswerResponse{}, nil
+}
+func (f *fakeBackend) ContinueConversation(_ context.Context, _ llm.ConversationInput) (llm.LLMResponse, error) {
+	return llm.LLMResponse{}, nil
+}
+func (f *fakeBackend) ValidateConfig(_ context.Context, _ config.ModelConfig) (llm.ModelValidationResult, error) {
+	if f.err != nil {
+		return llm.ModelValidationResult{}, f.err
+	}
+	return llm.ModelValidationResult{OK: f.ok, Message: f.message}, nil
+}
+func (f *fakeBackend) ListModels(_ context.Context) ([]llm.ModelInfo, error) {
+	return nil, nil
+}
+
+// --- Doctor (DC1-DC4) ---
+
+func TestDoctor_DC1_OfflineNoConfig(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	var stdout, stderr bytes.Buffer
+
+	err := RunDoctor(context.Background(), DoctorOptions{
+		Offline:    true,
+		ConfigPath: cfgPath,
+		LookupEnv:  func(string) (string, bool) { return "", false },
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+	out := stdout.String()
+	assert.Contains(t, out, "Config: defaults")
+	assert.Contains(t, out, "skipped (offline)")
+}
+
+func TestDoctor_DC2_OfflineWithValidConfig(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	err := RunDoctor(context.Background(), DoctorOptions{
+		Offline:    true,
+		ConfigPath: cfgPath,
+		LookupEnv:  func(string) (string, bool) { return "", false },
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+	out := stdout.String()
+	assert.Contains(t, out, "Config: "+cfgPath)
+	assert.Contains(t, out, "skipped (offline)")
+}
+
+func TestDoctor_DC3_OnlineBadAPIKey(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+
+	var stdout, stderr bytes.Buffer
+	err := RunDoctor(context.Background(), DoctorOptions{
+		Offline:    false,
+		ConfigPath: cfgPath,
+		LookupEnv:  func(string) (string, bool) { return "", false },
+		LLMBuilder: func(_ config.ModelConfig) (llm.LLMBackend, error) {
+			return &fakeBackend{ok: false, message: "OPENROUTER_API_KEY is not set"}, nil
+		},
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+	out := stdout.String()
+	assert.Contains(t, out, "LLM network validation: failed")
+	assert.Contains(t, out, "OPENROUTER_API_KEY")
+}
+
+func TestDoctor_DC4_OnlineNetworkDownDoesNotHang(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+
+	var stdout, stderr bytes.Buffer
+	start := time.Now()
+	err := RunDoctor(context.Background(), DoctorOptions{
+		Offline:    false,
+		ConfigPath: cfgPath,
+		LookupEnv:  func(string) (string, bool) { return "", false },
+		LLMBuilder: func(_ config.ModelConfig) (llm.LLMBackend, error) {
+			return &fakeBackend{err: fmt.Errorf("network down")}, nil
+		},
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), 6*time.Second)
+	assert.Contains(t, stdout.String(), "LLM network validation: failed")
+}
+
+// --- Config (CFG1-CFG6) ---
+
+func TestConfig_CFG1_GetValidKey(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunConfigGet(ConfigOptions{ConfigPath: cfgPath}, "llm.provider", &stdout, &stderr))
+	assert.Equal(t, `"openai-compatible"`+"\n", stdout.String())
+}
+
+func TestConfig_CFG2_GetUnknownKey(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	err := RunConfigGet(ConfigOptions{ConfigPath: cfgPath}, "nonsense.key", &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, stderr.String(), "Unknown config key")
+}
+
+func TestConfig_CFG3_SetValidValuePersisted(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "ui.compact", "true", &stdout, &stderr))
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.True(t, loaded.UI.Compact)
+}
+
+func TestConfig_CFG4_SetInvalidValueFileUnchanged(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	require.NoError(t, config.Save(cfgPath, cfg))
+	originalBytes, _ := os.ReadFile(cfgPath)
+
+	var stdout, stderr bytes.Buffer
+	err := RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "ui.mode", "neon", &stdout, &stderr)
+	require.Error(t, err)
+
+	currentBytes, _ := os.ReadFile(cfgPath)
+	assert.Equal(t, string(originalBytes), string(currentBytes))
+}
+
+func TestConfig_CFG5_PathPrintsAbsolute(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+
+	var stdout bytes.Buffer
+	require.NoError(t, RunConfigPath(ConfigOptions{ConfigPath: cfgPath}, &stdout))
+	assert.Equal(t, cfgPath+"\n", stdout.String())
+}
+
+func TestConfig_CFG6_ResetRemovesFile(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	require.NoError(t, config.Save(cfgPath, cfg))
+	require.FileExists(t, cfgPath)
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunConfigReset(ConfigOptions{ConfigPath: cfgPath}, &stdout, &stderr))
+
+	_, err := os.Stat(cfgPath)
+	require.True(t, os.IsNotExist(err))
+}
+
+func TestConfig_APIKeySetIsForbidden(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+
+	var stdout, stderr bytes.Buffer
+	err := RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "llm.apiKey", "sk-secret", &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, stderr.String(), "Refusing to write API key")
+}
+
+// --- History (HS1-HS4) ---
+
+func TestHistory_HS1_EmptyShowsNoEntries(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.History.Path = filepath.Join(tmp, "history.jsonl")
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunHistoryList(HistoryOptions{ConfigPath: cfgPath}, &stdout, &stderr))
+	assert.Contains(t, stdout.String(), "No history entries")
+}
+
+func TestHistory_HS2_LastNEntriesWithRelativeTime(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.History.Path = filepath.Join(tmp, "history.jsonl")
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	now := time.Now()
+	for i := 0; i < 25; i++ {
+		entry := history.Entry{
+			ID:           fmt.Sprintf("00000000-%04d-0000-0000-000000000000", i),
+			Timestamp:    now.Add(-time.Duration((25-i)*5) * time.Minute).UTC().Format(time.RFC3339Nano),
+			UserPrompt:   fmt.Sprintf("entry %d", i),
+			ResponseMode: "command",
+			Decision:     history.DecisionRan,
+		}
+		require.NoError(t, history.Append(cfg.History.Path, entry))
+	}
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunHistoryList(HistoryOptions{
+		ConfigPath: cfgPath,
+		Now:        func() time.Time { return now },
+	}, &stdout, &stderr))
+	out := stdout.String()
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	assert.Equal(t, 20, len(lines))
+	// Newest first, so first line is "entry 24" (5 minutes ago)
+	assert.Contains(t, lines[0], "entry 24")
+	assert.Contains(t, lines[0], "minutes ago")
+}
+
+func TestHistory_HS3_FilterSinceAndGrep(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.History.Path = filepath.Join(tmp, "history.jsonl")
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	now := time.Now()
+	// 5 entries, oldest 5 days ago, mix of "git" and "ls"
+	prompts := []string{"git status", "ls -la", "git push", "ls /tmp", "git log"}
+	for i, p := range prompts {
+		entry := history.Entry{
+			ID:           fmt.Sprintf("11111111-%04d-0000-0000-000000000000", i),
+			Timestamp:    now.Add(-time.Duration(5-i) * 24 * time.Hour).UTC().Format(time.RFC3339Nano),
+			UserPrompt:   p,
+			ResponseMode: "command",
+			Decision:     history.DecisionRan,
+		}
+		require.NoError(t, history.Append(cfg.History.Path, entry))
+	}
+
+	// Grep only
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunHistoryList(HistoryOptions{
+		ConfigPath: cfgPath,
+		Grep:       "GIT",
+		Now:        func() time.Time { return now },
+	}, &stdout, &stderr))
+	out := stdout.String()
+	assert.Contains(t, out, "git status")
+	assert.Contains(t, out, "git push")
+	assert.Contains(t, out, "git log")
+	assert.NotContains(t, out, "ls -la")
+
+	// Since: only most-recent two days
+	stdout.Reset()
+	stderr.Reset()
+	since := now.Add(-2 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	require.NoError(t, RunHistoryList(HistoryOptions{
+		ConfigPath: cfgPath,
+		Since:      since,
+		Now:        func() time.Time { return now },
+	}, &stdout, &stderr))
+	out = stdout.String()
+	assert.Contains(t, out, "git log")
+	// "ls /tmp" was 1 day ago, after since
+	assert.Contains(t, out, "ls /tmp")
+	assert.NotContains(t, out, "git status")
+}
+
+func TestHistory_HS4_ApiKeysAreRedacted(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.History.Path = filepath.Join(tmp, "history.jsonl")
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	entry := history.Entry{
+		ID:           "abcdefab-1234-5678-9abc-def012345678",
+		Timestamp:    time.Now().UTC().Format(time.RFC3339Nano),
+		UserPrompt:   "leak my OPENROUTER_API_KEY=sk-or-v1-1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+		ResponseMode: "command",
+		Decision:     history.DecisionRan,
+	}
+	require.NoError(t, history.Append(cfg.History.Path, entry))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunHistoryList(HistoryOptions{ConfigPath: cfgPath}, &stdout, &stderr))
+	// History.Append redacts before writing, so the listing also won't show it.
+	out := stdout.String()
+	assert.NotContains(t, out, "sk-or-v1-1234567890abcdef")
+}
+
+func TestHistory_InvalidSinceReturnsError(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.History.Path = filepath.Join(tmp, "history.jsonl")
+	require.NoError(t, config.Save(cfgPath, cfg))
+	// Need at least one entry so the empty short-circuit doesn't return early.
+	require.NoError(t, history.Append(cfg.History.Path, history.Entry{
+		ID: "x", Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		UserPrompt: "x", ResponseMode: "command", Decision: history.DecisionRan,
+	}))
+
+	var stdout, stderr bytes.Buffer
+	err := RunHistoryList(HistoryOptions{
+		ConfigPath: cfgPath,
+		Since:      "not-a-date",
+	}, &stdout, &stderr)
+	require.Error(t, err)
+}
+
+func TestFormatRelativeTime(t *testing.T) {
+	now := time.Date(2026, 5, 7, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		offset time.Duration
+		want   string
+	}{
+		{0, "just now"},
+		{-30 * time.Second, "30 seconds ago"},
+		{-90 * time.Second, "1 minute ago"},
+		{-25 * time.Minute, "25 minutes ago"},
+		{-90 * time.Minute, "1 hour ago"},
+		{-5 * time.Hour, "5 hours ago"},
+		{-25 * time.Hour, "yesterday"},
+		{-3 * 24 * time.Hour, "3 days ago"},
+		{-10 * 24 * time.Hour, "1 weeks ago"},
+		{-60 * 24 * time.Hour, "2 months ago"},
+		{-400 * 24 * time.Hour, "1 years ago"},
+	}
+	for _, c := range cases {
+		ts := now.Add(c.offset).Format(time.RFC3339Nano)
+		got := FormatRelativeTime(ts, now)
+		assert.Equal(t, c.want, got, "offset=%v", c.offset)
+	}
+	assert.Equal(t, "unknown", FormatRelativeTime("not-a-time", now))
+}
+
+// --- Model (MD1-MD3) ---
+
+func TestModel_MD1_Interactive_WritesConfig(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	// Feed: provider=2 (anthropic), model=claude-x, env name=ANTHROPIC_API_KEY (default)
+	stdin := strings.NewReader("2\nclaude-test\n\n")
+	var stdout, stderr bytes.Buffer
+	err := RunModel(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, config.ProviderAnthropic, loaded.LLM.Provider)
+	assert.Equal(t, "claude-test", loaded.LLM.Model)
+}
+
+func TestModel_MD2_NonInteractiveUsesDefaults(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	err := RunModel(context.Background(), ModelOptions{
+		ConfigPath:     cfgPath,
+		NonInteractive: true,
+		Provider:       "openai",
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, config.ProviderOpenAI, loaded.LLM.Provider)
+}
+
+func TestModel_MD3_InvalidProvider(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	err := RunModel(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Provider:   "myllm",
+	}, &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, stderr.String(), "Unknown provider")
+}
+
+// --- Safety (SF1-SF7) ---
+
+type stubEngine struct {
+	verdict safety.SafetyVerdict
+}
+
+func (s *stubEngine) Name() string { return "stub" }
+func (s *stubEngine) IsAvailable(_ context.Context) (bool, error) {
+	return true, nil
+}
+func (s *stubEngine) CheckCommand(_ context.Context, _ string) (safety.SafetyCheckResult, error) {
+	return safety.SafetyCheckResult{Verdict: s.verdict, Source: "stub"}, nil
+}
+
+func TestSafety_SF1_StatusWithoutTirithMetadata(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunSafetyStatus(context.Background(), SafetyOptions{ConfigPath: cfgPath}, &stdout, &stderr))
+	out := stdout.String()
+	assert.Contains(t, out, "Engine:")
+	assert.Contains(t, out, "Fallback rules:")
+}
+
+func TestSafety_SF2_StatusFallbackOnly(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.Safety.Engine = "fallback"
+	cfg.Safety.TirithPath = "/nonexistent/tirith"
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunSafetyStatus(context.Background(), SafetyOptions{ConfigPath: cfgPath}, &stdout, &stderr))
+	out := stdout.String()
+	assert.Contains(t, out, "Engine: fallback")
+	assert.Contains(t, out, "Path: not installed")
+}
+
+func TestSafety_SF3_CheckAllow(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	outcome, err := RunSafetyCheck(context.Background(), SafetyOptions{
+		ConfigPath: cfgPath,
+		EngineFactory: func(_ config.SafetyConfig) safety.SafetyEngine {
+			return &stubEngine{verdict: safety.VerdictAllow}
+		},
+	}, "ls -la", &stdout, &stderr)
+	require.NoError(t, err)
+	assert.Equal(t, safety.VerdictAllow, outcome.Verdict)
+	assert.Contains(t, stdout.String(), "[ALLOW]")
+}
+
+func TestSafety_SF4_CheckBlock(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	outcome, err := RunSafetyCheck(context.Background(), SafetyOptions{
+		ConfigPath: cfgPath,
+		EngineFactory: func(_ config.SafetyConfig) safety.SafetyEngine {
+			return &stubEngine{verdict: safety.VerdictBlock}
+		},
+	}, "rm -rf /", &stdout, &stderr)
+	require.NoError(t, err)
+	assert.Equal(t, safety.VerdictBlock, outcome.Verdict)
+	assert.Contains(t, stdout.String(), "[BLOCK]")
+}
+
+func TestSafety_SF5_InstallDryRun(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunSafetyInstall(context.Background(), SafetyOptions{
+		ConfigPath: cfgPath,
+		DryRun:     true,
+	}, &stdout, &stderr))
+	out := stdout.String()
+	assert.Contains(t, out, "Dry-run")
+	assert.Contains(t, out, "https://github.com/sheeki03/tirith")
+}
+
+func TestSafety_SF6_InstallSuccessRendersResult(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	err := RunSafetyInstall(context.Background(), SafetyOptions{
+		ConfigPath: cfgPath,
+		InstallFn: func(_ safety.TirithInstallOptions) (safety.TirithInstallResult, error) {
+			return safety.TirithInstallResult{
+				Path:      "/tmp/tirith",
+				Version:   "1.2.3",
+				SHA256:    "abc",
+				AssetName: "tirith-x86_64-unknown-linux-gnu.tar.gz",
+				SourceURL: "https://example.invalid",
+			}, nil
+		},
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+	out := stdout.String()
+	assert.Contains(t, out, "Installed tirith 1.2.3")
+	assert.Contains(t, out, "Path: /tmp/tirith")
+	assert.Contains(t, out, "SHA256: abc")
+}
+
+func TestSafety_SF7_UpdateRollsBackOnFailure(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	err := RunSafetyUpdate(context.Background(), SafetyOptions{
+		ConfigPath: cfgPath,
+		UpdateFn: func(_ safety.TirithInstallOptions) (safety.TirithInstallResult, error) {
+			return safety.TirithInstallResult{}, fmt.Errorf("smoke failed; rolled back")
+		},
+	}, &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, stderr.String(), "rolled back")
+}
+
+func TestSafety_CheckEmptyCommandErrors(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	_, err := RunSafetyCheck(context.Background(), SafetyOptions{ConfigPath: cfgPath}, "  ", &stdout, &stderr)
+	require.Error(t, err)
+}
+
+// --- Install URL parity (INST1-INST2) ---
+
+func TestInstall_INST1_InstallShReferencesArtifactNames(t *testing.T) {
+	bytes, err := os.ReadFile(repoFile("install.sh"))
+	require.NoError(t, err)
+	body := string(bytes)
+	// install.sh constructs the artifact name from neoask-$platform-$cpu, and
+	// our Makefile produces neoask-{linux,darwin}-{x64,arm64}. Check that the
+	// pattern is preserved.
+	assert.Contains(t, body, "neoask-$platform-$cpu")
+	assert.Contains(t, body, "platform=\"linux\"")
+	assert.Contains(t, body, "platform=\"darwin\"")
+	assert.Contains(t, body, "cpu=\"arm64\"")
+	assert.Contains(t, body, "cpu=\"x64\"")
+}
+
+func TestInstall_INST2_InstallPs1ReferencesArtifactName(t *testing.T) {
+	bytes, err := os.ReadFile(repoFile("install.ps1"))
+	require.NoError(t, err)
+	body := string(bytes)
+	assert.Contains(t, body, "neoask-windows-x64.exe")
+}
+
+// repoFile resolves a path relative to the repo root from any package.
+func repoFile(name string) string {
+	wd, _ := os.Getwd()
+	for {
+		candidate := filepath.Join(wd, name)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+		parent := filepath.Dir(wd)
+		if parent == wd {
+			return name
+		}
+		wd = parent
+	}
+}
+
+// --- Cutover (CUT1-CUT4 covered by build / git checks) ---
+
+func TestVersion_PrintsValue(t *testing.T) {
+	var stdout bytes.Buffer
+	require.NoError(t, RunVersion(&stdout))
+	out := strings.TrimSpace(stdout.String())
+	assert.NotEmpty(t, out)
+}
+
+func TestConfig_GetAPIKeyIsAlwaysRedacted(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	v := "leak-me"
+	cfg.LLM.APIKey = &v
+	// We bypass save/validate by writing JSON directly so the inline key sticks.
+	body, _ := json.Marshal(cfg)
+	require.NoError(t, os.WriteFile(cfgPath, body, 0o600))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunConfigGet(ConfigOptions{ConfigPath: cfgPath}, "llm.apiKey", &stdout, &stderr))
+	out := stdout.String()
+	assert.Contains(t, out, "[REDACTED]")
+	assert.NotContains(t, out, "leak-me")
+}

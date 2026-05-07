@@ -21,7 +21,7 @@ If the spec and another doc disagree, the spec wins — and you should fix the o
 
 ## 1. What this project is
 
-neoask is a TypeScript/Bun terminal assistant that turns natural-language requests into shell commands, runs them through an external safety checker (`tirith`) plus a fallback, and executes them only after explicit user confirmation. Distribution is OS-specific single-file binaries via Bun Compile.
+neoask is a Go terminal assistant that turns natural-language requests into shell commands, runs them through an external safety checker (`tirith`) plus a fallback, and executes them only after explicit user confirmation. Distribution is OS-specific single-file binaries built with `go build` (CGO disabled).
 
 The product loop is fixed: **propose → safety check → confirm → execute → record**. If your change does not serve that loop, justify it in your handoff.
 
@@ -31,20 +31,19 @@ The product loop is fixed: **propose → safety check → confirm → execute �
 
 | Area | Decision |
 |---|---|
-| Language | TypeScript (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`) |
-| Runtime / package manager / bundler | Bun (pinned in `package.json`) |
-| Test runner | `bun test` |
-| Type checker | `bun x tsc --noEmit` |
-| CLI parsing | `commander` |
-| Prompts | `@inquirer/prompts` for plain fallback/model setup; Ink for rich TTY flows |
-| Schema validation | `zod` |
-| Subprocess | `execa` (uniform, even though Bun has `Bun.spawn`) |
-| LLM SDKs | `openai`, `@anthropic-ai/sdk` |
-| Distribution | Bun Compile, six targets (spec §6.1) |
+| Language | Go 1.26 (`CGO_ENABLED=0`) |
+| Build / test | `go build`, `go test ./... -race` |
+| Vet / type check | `go vet ./...` |
+| CLI parsing | `github.com/spf13/cobra` |
+| Prompts | `bufio.Scanner` for plain fallback/model setup; `charmbracelet/bubbletea` + `bubbles` + `huh` for rich TTY flows |
+| Schema validation | `github.com/santhosh-tekuri/jsonschema/v6` (parsing) and `github.com/invopop/jsonschema` (struct→schema) |
+| Subprocess | `os/exec` behind an `Exec` interface (mocked in tests) |
+| LLM SDKs | `openai/openai-go`, `anthropics/anthropic-sdk-go` |
+| Distribution | `make build-all`, six targets cross-compiled (matches §6.1 of the spec) |
 
-**Do not introduce new dependencies casually.** Spec §5.3 sets a conservative dependency policy. Bun + Node stdlib first. If you genuinely need a new dep, justify it in the agent log.
+**Do not introduce new dependencies casually.** Spec §5.3 sets a conservative dependency policy. Go stdlib first. If you genuinely need a new dep, justify it in the agent log.
 
-**Rich terminal UI exception:** Ink + React are approved for TTY-only rich UI work. Keep a plain fallback for non-TTY/CI/dumb terminals, and do not introduce other broad frameworks excluded by spec §5.4 without maintainer approval.
+**Rich terminal UI exception:** the Charm libraries (bubbletea, bubbles, lipgloss, huh) are approved for TTY-only rich UI work. Keep a plain fallback for non-TTY/CI/dumb terminals, and do not introduce other broad frameworks excluded by spec §5.4 without maintainer approval.
 
 ### 2.1 Resolved decisions agents must follow
 
@@ -54,7 +53,7 @@ These are locked in `_nogit_docs/00.GOAL.md` §6.1. Do not relitigate without ma
 - **tirith release source:** `https://github.com/sheeki03/tirith/releases/latest`. Refuse to install without a verified SHA256. (R-2)
 - **License:** Apache-2.0 for neoask. tirith's AGPL stays attributed in `THIRD_PARTY_NOTICES.md`. (R-3)
 
-Provisional defaults agents should implement (overridable by maintainer): see `_nogit_docs/00.GOAL.md` §6.2 — `doctor --offline` semantics, Windows shell selection, and `bun-types`+`@types/node` policy.
+Provisional defaults agents should implement (overridable by maintainer): see `_nogit_docs/00.GOAL.md` §6.2 — `doctor --offline` semantics, Windows shell selection, and Go module / dependency policy.
 
 ---
 
@@ -77,7 +76,7 @@ Follow this loop. It is short on purpose.
    - Schemas before adapters; types before UI; tests before declaring done.
 5. **Verify.**
    - Run the verification listed for the task plus the stage's verification commands.
-   - At minimum: `bun x tsc --noEmit` and `bun test` related files.
+   - At minimum: `go vet ./...` and `go test` for the touched package(s).
    - Inspect `git status` and `git diff` yourself before reporting completion.
 6. **Update [`_nogit_docs/AGENT_LOGS.md`](./_nogit_docs/AGENT_LOGS.md).** Use the entry template defined there. New entry on top.
 7. **Hand off** using the format in §7 below.
@@ -91,45 +90,45 @@ If you are blocked, do not invent behavior. Record the blocker under "Open Quest
 These rules are non-negotiable; they exist because violating them breaks the safety contract or the architecture.
 
 ### 4.1 Safety contract
-- **Every** model-generated command goes through `SafetyEngine.checkCommand` before execution. There is no allowlist or shortcut.
+- **Every** model-generated command goes through `SafetyEngine.CheckCommand` before execution. There is no allowlist or shortcut.
 - Edited, alternative, and follow-up commands are **re-checked**; previous safety results are not reused.
 - A `block` verdict removes the `Run` option from the UI. There is no `--force` flag.
-- The LLM is never the source of truth for safety. `CommandProposalSchema` does not contain risk fields, and the system prompt forbids the model from emitting them.
-- Redact through `src/utils/redact.ts` before anything reaches `history.jsonl` or stderr logs.
+- The LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON schema) does not contain risk fields, and the system prompt forbids the model from emitting them.
+- Redact through `internal/redact` before anything reaches `history.jsonl` or stderr logs.
 
 ### 4.2 Architectural separation
-- `src/core/*` and `src/llm/*` are pure: no `process.exit`, no `console.log`, no `inquirer.*`. Side effects live in `src/cli.ts`, `src/commands/*`, `src/ui/*`.
-- LLM provider details stay behind `LLMBackend`. Core flow code does not import OpenAI/Anthropic SDKs.
-- Safety provider details stay behind `SafetyEngine`. Core flow code does not call `tirith` directly.
+- `internal/{ask,llm,safety,executor,config,history,...}` are pure: no `os.Exit`, no `fmt.Println` to stdout, no interactive prompts. Side effects live in `cmd/neoask/main.go`, `internal/cli/*`, `internal/commands/*`, `internal/ui/*`.
+- LLM provider details stay behind the `LLMBackend` interface. Core flow code does not import OpenAI/Anthropic SDKs.
+- Safety provider details stay behind the `SafetyEngine` interface. Core flow code does not call `tirith` directly.
 - File ownership is in `_nogit_docs/01.PLAN.md` "File / module ownership map". Don't put code in the wrong file because it's convenient.
 
 ### 4.3 Schema first
-- Define / update Zod schemas before writing the adapter or UI that consumes them.
-- All LLM responses are Zod-validated *even when the SDK already enforces a schema* (provider-side schemas can drift, and OpenAI-compatible servers may not honor them).
+- Define / update the Go struct + JSON-schema for an LLM response before writing the adapter or UI that consumes it.
+- All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when the SDK already enforces a schema* (provider-side schemas can drift, and OpenAI-compatible servers may not honor them).
 
 ### 4.4 Errors
-- Throw the typed error classes in `src/utils/errors.ts`; never throw bare strings or generic `Error`.
+- Use the typed error helpers in `internal/errors`; never return bare `errors.New` for user-facing errors.
 - User-facing error messages name the provider/model/cause and an actionable next step (spec §19.2).
 - Retry policy is in spec §19.3 — follow it exactly. No silent retries.
 
 ### 4.5 Subprocess execution
-- Use `execa` for both safety checks and command execution.
+- Use `os/exec` behind the `Exec` interface in `internal/safety` and `internal/executor`. Tests inject a fake.
 - argv mode is the default; shell mode is reserved for proposals that contain shell operators (spec §14.1).
 - Stream stdio for executions; only persist bounded previews to history (spec §14.2, §16).
 
 ### 4.6 Configuration & paths
-- Config and data paths come from `src/core/paths.ts`. Do not hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
-- All config reads go through the loader in `src/core/config.ts`, which Zod-validates and applies defaults.
+- Config and data paths come from `internal/paths`. Do not hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
+- All config reads go through `internal/config.Load`, which validates JSON and applies defaults.
 
 ### 4.7 Tests
 - Pure logic, schemas, and parsers must have unit tests.
-- LLM and tirith integrations are tested with hand-written mocks/fixtures (no extra mocking framework).
+- LLM and tirith integrations are tested with hand-written mocks/fixtures (`stretchr/testify` is the only mocking helper).
 - Spec §24 enumerates required tests; treat that list as a floor, not a ceiling.
 
 ### 4.8 Cross-cutting "don'ts"
 - Don't add comments that restate the code; comment only non-obvious *why*.
 - Don't introduce backward-compat shims for code that hasn't shipped yet.
-- Don't commit `dist/`, `node_modules/`, `*.log`, or anything under `_nogit_*`.
+- Don't commit `dist/`, `*.log`, or anything under `_nogit_*`.
 - Don't bypass `--no-verify`, `--no-gpg-sign`, or pre-commit hooks.
 - Don't auto-merge dependency updates (spec §5.3).
 
@@ -137,21 +136,22 @@ These rules are non-negotiable; they exist because violating them breaks the saf
 
 ## 5. Verification commands
 
-Run what the task needs, not the entire suite, but never less than the typecheck.
+Run what the task needs, not the entire suite, but never less than `go vet`.
 
 ```bash
 # Always
-bun x tsc --noEmit
+go vet ./...
 
-# When you touched src/ or test/
-bun test
+# When you touched any package under internal/ or cmd/
+go test ./... -race
 
-# When you touched a specific module
-bun test test/<area>
+# When you touched a specific package
+go test ./internal/<area>/... -race
 
 # When you touched the CLI surface or built artifacts
-bun run scripts/build.ts          # produces dist/neoask for the host
-bun run scripts/smoke.ts          # smoke checks against the local binary
+make build                       # produces dist/neoask for the host
+make build-all                   # all six release binaries
+HOME=/tmp/neoask-smoke ./scripts/smoke.sh dist/neoask-linux-x64
 
 # Working-tree state before reporting done
 git status --short --branch
@@ -189,14 +189,14 @@ After every session — completed task, partial task, or research dive — produ
 - <bullet>
 
 ### Files modified
-- `path/to/file.ts` — <one line>
-- `path/to/other.ts` — <one line>
+- `path/to/file.go` — <one line>
+- `path/to/other.go` — <one line>
 
 ### Tests / checks run
 | Command | Result |
 |---|---|
-| `bun x tsc --noEmit` | clean |
-| `bun test test/safety` | 12 passed |
+| `go vet ./...` | clean |
+| `go test ./internal/safety/... -race` | 12 passed |
 | <other> | <result> |
 
 ### Remaining work

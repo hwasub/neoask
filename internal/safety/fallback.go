@@ -222,6 +222,12 @@ func (e *FallbackSafetyEngine) Name() string { return "fallback" }
 // IsAvailable always succeeds — the fallback rules are embedded in the binary.
 func (e *FallbackSafetyEngine) IsAvailable(_ context.Context) (bool, error) { return true, nil }
 
+// RuleCount returns the total number of compiled rules (block + warn).
+// Used by `safety status` to report the current rule pack size.
+func (e *FallbackSafetyEngine) RuleCount() int {
+	return len(e.blockRules) + len(e.warnRules)
+}
+
 // CheckCommand runs the rules against `command` after normalization. A single
 // block-rule hit short-circuits with verdict=block; otherwise all warn rules
 // that match contribute findings; otherwise verdict=allow.

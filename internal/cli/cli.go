@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sheeki03/neoask/internal/ask"
+	"github.com/sheeki03/neoask/internal/commands"
 	"github.com/sheeki03/neoask/internal/config"
 	"github.com/sheeki03/neoask/internal/executor"
 	"github.com/sheeki03/neoask/internal/history"
@@ -56,11 +57,11 @@ func buildRoot(stdout, stderr io.Writer) *cobra.Command {
 	}
 
 	root.AddCommand(buildAskCommand(stdout, stderr))
-	root.AddCommand(buildModelCommand())
-	root.AddCommand(buildConfigCommand())
-	root.AddCommand(buildHistoryCommand())
-	root.AddCommand(buildSafetyCommand())
-	root.AddCommand(buildDoctorCommand())
+	root.AddCommand(buildModelCommand(stdout, stderr))
+	root.AddCommand(buildConfigCommand(stdout, stderr))
+	root.AddCommand(buildHistoryCommand(stdout, stderr))
+	root.AddCommand(buildSafetyCommand(stdout, stderr))
+	root.AddCommand(buildDoctorCommand(stdout, stderr))
 	root.AddCommand(buildVersionCommand(stdout))
 
 	return root
@@ -98,80 +99,246 @@ func buildAskCommand(stdout, stderr io.Writer) *cobra.Command {
 	return c
 }
 
-func buildModelCommand() *cobra.Command {
+func buildModelCommand(stdout, stderr io.Writer) *cobra.Command {
 	c := newCommand("model", "cli.cmd.model.short", "")
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return runStub(cmd) }
+	c.Flags().Bool("non-interactive", false, i18n.T("cli.flag.non_interactive"))
+	c.Flags().String("provider", "", i18n.T("cli.flag.provider"))
+	c.Flags().Bool("validate", false, i18n.T("cli.flag.validate"))
+	c.RunE = func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		nonInteractive, _ := cmd.Flags().GetBool("non-interactive")
+		provider, _ := cmd.Flags().GetString("provider")
+		validate, _ := cmd.Flags().GetBool("validate")
+		return commands.RunModel(ctx, commands.ModelOptions{
+			NonInteractive: nonInteractive,
+			Provider:       provider,
+			Stdin:          os.Stdin,
+			Validate:       validate,
+		}, stdout, stderr)
+	}
 	return c
 }
 
-func buildConfigCommand() *cobra.Command {
+func buildConfigCommand(stdout, stderr io.Writer) *cobra.Command {
 	c := newCommand("config", "cli.cmd.config.short", "")
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return runStub(cmd) }
+	c.RunE = func(cmd *cobra.Command, _ []string) error {
+		return commands.RunConfigShow(commands.ConfigOptions{}, stdout, stderr)
+	}
 	c.AddCommand(
-		stubLeaf("show", "cli.cmd.config.show.short"),
-		stubLeaf("path", "cli.cmd.config.path.short"),
-		stubLeaf("edit", "cli.cmd.config.edit.short"),
-		stubLeaf("reset", "cli.cmd.config.reset.short"),
+		&cobra.Command{
+			Use:   "show",
+			Short: i18n.T("cli.cmd.config.show.short"),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return commands.RunConfigShow(commands.ConfigOptions{}, stdout, stderr)
+			},
+		},
+		&cobra.Command{
+			Use:   "path",
+			Short: i18n.T("cli.cmd.config.path.short"),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return commands.RunConfigPath(commands.ConfigOptions{}, stdout)
+			},
+		},
+		&cobra.Command{
+			Use:   "get <key>",
+			Short: i18n.T("cli.cmd.config.get.short"),
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return commands.RunConfigGet(commands.ConfigOptions{}, args[0], stdout, stderr)
+			},
+		},
+		&cobra.Command{
+			Use:   "set <key> <value>",
+			Short: i18n.T("cli.cmd.config.set.short"),
+			Args:  cobra.ExactArgs(2),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return commands.RunConfigSet(commands.ConfigOptions{}, args[0], args[1], stdout, stderr)
+			},
+		},
+		&cobra.Command{
+			Use:   "reset",
+			Short: i18n.T("cli.cmd.config.reset.short"),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return commands.RunConfigReset(commands.ConfigOptions{}, stdout, stderr)
+			},
+		},
 	)
 	return c
 }
 
-func buildHistoryCommand() *cobra.Command {
+func buildHistoryCommand(stdout, stderr io.Writer) *cobra.Command {
 	c := newCommand("history", "cli.cmd.history.short", "")
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return runStub(cmd) }
+	c.Flags().Int("limit", 20, i18n.T("cli.flag.limit"))
+	c.Flags().String("since", "", i18n.T("cli.flag.since"))
+	c.Flags().String("grep", "", i18n.T("cli.flag.grep"))
+	c.RunE = func(cmd *cobra.Command, _ []string) error {
+		return runHistoryList(cmd, stdout, stderr)
+	}
+	listCmd := &cobra.Command{
+		Use:   "list",
+		Short: i18n.T("cli.cmd.history.list.short"),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runHistoryList(cmd, stdout, stderr)
+		},
+	}
+	listCmd.Flags().Int("limit", 20, i18n.T("cli.flag.limit"))
+	listCmd.Flags().String("since", "", i18n.T("cli.flag.since"))
+	listCmd.Flags().String("grep", "", i18n.T("cli.flag.grep"))
+
 	c.AddCommand(
-		stubLeaf("list", "cli.cmd.history.list.short"),
-		argLeaf("show <id>", "cli.cmd.history.show.short", "cli.arg.id"),
-		stubLeaf("clear", "cli.cmd.history.clear.short"),
+		listCmd,
+		&cobra.Command{
+			Use:   "show <id>",
+			Short: i18n.T("cli.cmd.history.show.short"),
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return commands.RunHistoryShow(commands.HistoryOptions{}, args[0], stdout, stderr)
+			},
+		},
+		&cobra.Command{
+			Use:   "clear",
+			Short: i18n.T("cli.cmd.history.clear.short"),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return commands.RunHistoryClear(commands.HistoryOptions{}, stdout, stderr)
+			},
+		},
 	)
 	return c
 }
 
-func buildSafetyCommand() *cobra.Command {
+func runHistoryList(cmd *cobra.Command, stdout, stderr io.Writer) error {
+	limit, _ := cmd.Flags().GetInt("limit")
+	since, _ := cmd.Flags().GetString("since")
+	grep, _ := cmd.Flags().GetString("grep")
+	return commands.RunHistoryList(commands.HistoryOptions{
+		Limit: limit,
+		Since: since,
+		Grep:  grep,
+	}, stdout, stderr)
+}
+
+func buildSafetyCommand(stdout, stderr io.Writer) *cobra.Command {
 	c := newCommand("safety", "cli.cmd.safety.short", "")
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return runStub(cmd) }
+	c.RunE = func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return commands.RunSafetyStatus(ctx, commands.SafetyOptions{}, stdout, stderr)
+	}
 	c.AddCommand(
-		stubLeaf("status", "cli.cmd.safety.status.short"),
-		argLeaf("check <command...>", "cli.cmd.safety.check.short", "cli.arg.command"),
-		stubLeaf("path", "cli.cmd.safety.path.short"),
-		stubLeaf("install", "cli.cmd.safety.install.short"),
-		stubLeaf("update", "cli.cmd.safety.update.short"),
+		&cobra.Command{
+			Use:   "status",
+			Short: i18n.T("cli.cmd.safety.status.short"),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				ctx := cmd.Context()
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				return commands.RunSafetyStatus(ctx, commands.SafetyOptions{}, stdout, stderr)
+			},
+		},
+		&cobra.Command{
+			Use:   "check <command...>",
+			Short: i18n.T("cli.cmd.safety.check.short"),
+			Args:  cobra.MinimumNArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				ctx := cmd.Context()
+				if ctx == nil {
+					ctx = context.Background()
+				}
+				command := strings.Join(args, " ")
+				outcome, err := commands.RunSafetyCheck(ctx, commands.SafetyOptions{}, command, stdout, stderr)
+				if err != nil {
+					return err
+				}
+				if outcome.Verdict == safety.VerdictBlock || outcome.Verdict == safety.VerdictError {
+					return errSafetyVerdictBlocking
+				}
+				return nil
+			},
+		},
+		&cobra.Command{
+			Use:   "path",
+			Short: i18n.T("cli.cmd.safety.path.short"),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return commands.RunSafetyPath(commands.SafetyOptions{}, stdout, stderr)
+			},
+		},
+		buildSafetyInstallCommand(stdout, stderr),
+		buildSafetyUpdateCommand(stdout, stderr),
 	)
 	return c
 }
 
-func buildDoctorCommand() *cobra.Command {
+func buildSafetyInstallCommand(stdout, stderr io.Writer) *cobra.Command {
+	c := &cobra.Command{
+		Use:   "install",
+		Short: i18n.T("cli.cmd.safety.install.short"),
+	}
+	c.Flags().Bool("dry-run", false, i18n.T("cli.flag.dry_run"))
+	c.RunE = func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
+		return commands.RunSafetyInstall(ctx, commands.SafetyOptions{DryRun: dryRun}, stdout, stderr)
+	}
+	return c
+}
+
+func buildSafetyUpdateCommand(stdout, stderr io.Writer) *cobra.Command {
+	c := &cobra.Command{
+		Use:   "update",
+		Short: i18n.T("cli.cmd.safety.update.short"),
+	}
+	c.Flags().Bool("dry-run", false, i18n.T("cli.flag.dry_run"))
+	c.RunE = func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		dryRun, _ := cmd.Flags().GetBool("dry-run")
+		return commands.RunSafetyUpdate(ctx, commands.SafetyOptions{DryRun: dryRun}, stdout, stderr)
+	}
+	return c
+}
+
+func buildDoctorCommand(stdout, stderr io.Writer) *cobra.Command {
 	c := newCommand("doctor", "cli.cmd.doctor.short", "")
 	c.Flags().Bool("offline", false, i18n.T("cli.flag.offline"))
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return runStub(cmd) }
+	c.RunE = func(cmd *cobra.Command, _ []string) error {
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		offline, _ := cmd.Flags().GetBool("offline")
+		return commands.RunDoctor(ctx, commands.DoctorOptions{Offline: offline}, stdout, stderr)
+	}
 	return c
 }
 
 func buildVersionCommand(stdout io.Writer) *cobra.Command {
 	c := newCommand("version", "cli.cmd.version.short", "")
 	c.RunE = func(_ *cobra.Command, _ []string) error {
-		fmt.Fprintln(stdout, version.Version)
-		return nil
+		return commands.RunVersion(stdout)
 	}
 	return c
 }
 
-func stubLeaf(use, shortKey string) *cobra.Command {
-	c := newCommand(use, shortKey, "")
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return runStub(cmd) }
-	return c
-}
+// errSafetyVerdictBlocking is returned by `safety check` when the verdict is
+// `block` or `error`. main() maps it to exit code 1 without printing.
+var errSafetyVerdictBlocking = errors.New("safety check returned a non-allow verdict")
 
-func argLeaf(use, shortKey, _argKey string) *cobra.Command {
-	c := newCommand(use, shortKey, "")
-	c.Args = cobra.ArbitraryArgs
-	c.RunE = func(cmd *cobra.Command, _ []string) error { return runStub(cmd) }
-	return c
-}
-
-func runStub(cmd *cobra.Command) error {
-	fmt.Fprintln(cmd.ErrOrStderr(), i18n.T("stub.not_implemented"))
-	return nil
+// IsSafetyVerdictBlocking reports whether the error came from `safety check`
+// with a block/error verdict. main() uses this to set exit 1 without printing
+// the error message (the verdict was already rendered to stdout).
+func IsSafetyVerdictBlocking(err error) bool {
+	return errors.Is(err, errSafetyVerdictBlocking)
 }
 
 // runAsk wires the full ask flow: load config, build LLM + safety, collect

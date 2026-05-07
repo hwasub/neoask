@@ -55,6 +55,30 @@ Safety
     Cancel       ← Run 옵션 자체가 없음
 ```
 
+## 설치
+
+neoask는 별도 런타임 없이 단일 정적 바이너리로 배포됩니다. Linux, macOS, Windows
+바이너리가 GitHub 릴리스에 게시되며, `install.sh` / `install.ps1` 스크립트는
+`checksums.txt`로 SHA-256을 검증한 뒤 PATH에 설치합니다.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sheeki03/neoask/main/install.sh | sh
+```
+
+```powershell
+iwr -useb https://raw.githubusercontent.com/sheeki03/neoask/main/install.ps1 | iex
+```
+
+## 소스로부터 빌드
+
+neoask는 Go (1.26+)로 작성되어 있습니다.
+
+```sh
+make build         # dist/neoask 호스트 바이너리
+make build-all     # 6종 릴리스 아티팩트 전체
+make test          # go test ./... -race
+```
+
 ## 라이선스
 
 [Apache License 2.0](LICENSE)
