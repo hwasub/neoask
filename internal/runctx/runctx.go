@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
+
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/platform"
@@ -130,8 +132,8 @@ func ReadStdin(cfg config.StdinConfig, opts ReadStdinOptions) (llm.StdinContext,
 	}
 	r := opts.Reader
 	if r == nil {
-		info, err := os.Stdin.Stat()
-		if err == nil && (info.Mode()&os.ModeCharDevice) != 0 {
+		// Interactive terminal -> nothing piped on stdin; skip the read.
+		if term.IsTerminal(os.Stdin.Fd()) {
 			return llm.StdinContext{Present: false}, nil
 		}
 		r = os.Stdin

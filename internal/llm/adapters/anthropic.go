@@ -11,12 +11,6 @@ import (
 	"strings"
 	"time"
 
-	// Imported solely so the dependency is declared and ready for future
-	// migration to the SDK's typed message shapes. The current adapter uses
-	// hand-rolled HTTP so its surface is auditable and trivially fakeable in
-	// tests via an injected *http.Client.
-	_ "github.com/anthropics/anthropic-sdk-go"
-
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
 )

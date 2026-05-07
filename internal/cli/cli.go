@@ -506,29 +506,13 @@ func envMap() map[string]string {
 	return out
 }
 
-func isStdinTTY() bool {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return (info.Mode() & os.ModeCharDevice) != 0
-}
-
-func isStdoutTTY() bool {
-	info, err := os.Stdout.Stat()
-	if err != nil {
-		return false
-	}
-	return (info.Mode() & os.ModeCharDevice) != 0
-}
-
-func isStderrTTY() bool {
-	info, err := os.Stderr.Stat()
-	if err != nil {
-		return false
-	}
-	return (info.Mode() & os.ModeCharDevice) != 0
-}
+// isStdinTTY / isStdoutTTY / isStderrTTY rely on charmbracelet/x/term's
+// syscall-based check, which correctly distinguishes interactive terminals
+// from character devices like /dev/null (the previous os.ModeCharDevice
+// check returned true for /dev/null too).
+func isStdinTTY() bool  { return term.IsTerminal(os.Stdin.Fd()) }
+func isStdoutTTY() bool { return term.IsTerminal(os.Stdout.Fd()) }
+func isStderrTTY() bool { return term.IsTerminal(os.Stderr.Fd()) }
 
 // terminalWidth returns the current terminal width, falling back to 100
 // when detection fails (e.g. non-TTY).

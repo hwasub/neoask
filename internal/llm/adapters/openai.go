@@ -10,12 +10,6 @@ import (
 	"strings"
 	"time"
 
-	// Imported solely so the dependency is declared and ready for future
-	// migration to typed SDK request shapes; the adapter itself uses
-	// hand-rolled HTTP for testability and to keep all three adapters on the
-	// same execution path.
-	_ "github.com/openai/openai-go"
-
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
 )

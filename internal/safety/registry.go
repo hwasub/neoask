@@ -2,6 +2,7 @@ package safety
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/i18n"
@@ -187,37 +188,16 @@ func (e *PolicySafetyEngine) CheckCommand(ctx context.Context, command string) (
 }
 
 // callFallbackSafely runs the fallback with a recover() wrapper so that a
-// panic surfaces as a typed error instead of crashing the process.
+// panic surfaces as an error instead of crashing the process.
 func callFallbackSafely(ctx context.Context, engine SafetyEngine, command string) (result SafetyCheckResult, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if e, ok := r.(error); ok {
 				err = e
-			} else {
-				err = newRuntimeError(r)
+				return
 			}
+			err = fmt.Errorf("fallback panicked: %v", r)
 		}
 	}()
 	return engine.CheckCommand(ctx, command)
-}
-
-type runtimeError struct{ value any }
-
-func (e runtimeError) Error() string {
-	if e.value == nil {
-		return "fallback panicked"
-	}
-	return formatPanic(e.value)
-}
-
-func newRuntimeError(v any) error { return runtimeError{value: v} }
-
-func formatPanic(v any) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	if e, ok := v.(error); ok {
-		return e.Error()
-	}
-	return "fallback panicked"
 }
