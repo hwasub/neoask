@@ -28,8 +28,10 @@ func TestRootHelpRunsWithoutArgs(t *testing.T) {
 }
 
 func TestSubcommandStubsExecuteWithoutError(t *testing.T) {
+	// `ask` is no longer a stub in S4 — it requires a real LLM and is
+	// covered by internal/ask tests. The other subcommands remain stubs
+	// until S6.
 	subs := [][]string{
-		{"ask", "do", "something"},
 		{"model"},
 		{"config"},
 		{"config", "show"},

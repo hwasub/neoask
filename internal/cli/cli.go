@@ -1,13 +1,25 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/sheeki03/neoask/internal/ask"
+	"github.com/sheeki03/neoask/internal/config"
+	"github.com/sheeki03/neoask/internal/executor"
+	"github.com/sheeki03/neoask/internal/history"
 	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/sheeki03/neoask/internal/llm"
+	_ "github.com/sheeki03/neoask/internal/llm/adapters" // registers built-in adapters
+	"github.com/sheeki03/neoask/internal/runctx"
+	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/sheeki03/neoask/internal/ui"
 	"github.com/sheeki03/neoask/internal/version"
 )
 
@@ -33,10 +45,10 @@ func buildRoot(stdout, stderr io.Writer) *cobra.Command {
 			fmt.Fprintln(stderr, i18n.T("cli.root.help_when_no_request"))
 			return cmd.Help()
 		}
-		return runStub(cmd)
+		return runAsk(cmd, args, stdout, stderr)
 	}
 
-	root.AddCommand(buildAskCommand())
+	root.AddCommand(buildAskCommand(stdout, stderr))
 	root.AddCommand(buildModelCommand())
 	root.AddCommand(buildConfigCommand())
 	root.AddCommand(buildHistoryCommand())
@@ -69,12 +81,12 @@ func addAskFlags(c *cobra.Command) {
 	c.Flags().Bool("rich", false, i18n.T("cli.flag.rich"))
 }
 
-func buildAskCommand() *cobra.Command {
+func buildAskCommand(stdout, stderr io.Writer) *cobra.Command {
 	c := newCommand("ask [request...]", "cli.cmd.ask.short", "")
 	addAskFlags(c)
 	c.Args = cobra.ArbitraryArgs
 	c.RunE = func(cmd *cobra.Command, args []string) error {
-		return runStub(cmd)
+		return runAsk(cmd, args, stdout, stderr)
 	}
 	return c
 }
@@ -153,4 +165,190 @@ func argLeaf(use, shortKey, _argKey string) *cobra.Command {
 func runStub(cmd *cobra.Command) error {
 	fmt.Fprintln(cmd.ErrOrStderr(), i18n.T("stub.not_implemented"))
 	return nil
+}
+
+// runAsk wires the full ask flow: load config, build LLM + safety, collect
+// runtime context, ask the model, and hand off to the state machine.
+//
+// In S4 the rich UI falls back to plain. Errors are translated to a
+// user-facing message via i18n.
+func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	request := strings.TrimSpace(strings.Join(args, " "))
+	if request == "" {
+		fmt.Fprintln(stderr, i18n.T("cli.root.help_when_no_request"))
+		return cmd.Help()
+	}
+
+	options := readAskFlags(cmd)
+	cfg, err := config.Load("")
+	if err != nil {
+		return err
+	}
+
+	backend, err := llm.CreateLLMBackend(cfg.LLM, llm.RegistryOptions{Env: llm.OSEnv()})
+	if err != nil {
+		return err
+	}
+
+	safetyEngine := safety.CreateSafetyEngine(cfg.Safety, safety.SafetyRegistryOptions{})
+
+	stdinCtx, err := runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: isStdinTTY()})
+	if err != nil {
+		return wrapErr(stderr, "error.ask.stdin_read_failed", err)
+	}
+
+	cwd, _ := os.Getwd()
+	rctx, err := runctx.CollectRuntimeContext(ctx, cfg.Context, runctx.CollectOptions{
+		Cwd:        cwd,
+		UserPrompt: request,
+	})
+	if err != nil {
+		return wrapErr(stderr, "error.ask.context_collection_failed", err)
+	}
+
+	mode := llm.ModeCommand
+	if options.Answer {
+		mode = llm.ModeAnswer
+	}
+
+	uiOpts := ui.SelectOptions{
+		UI:          cfg.UI,
+		Stdin:       os.Stdin,
+		Stdout:      stdout,
+		Stderr:      stderr,
+		StdinIsTTY:  isStdinTTY(),
+		StdoutIsTTY: isStdoutTTY(),
+		StderrIsTTY: isStderrTTY(),
+		Env:         envMap(),
+		Verbose:     options.Verbose,
+		Plain:       options.Plain,
+		Rich:        options.Rich,
+	}
+	promptIO, renderer, answerRenderer := ui.SelectPromptIO(uiOpts)
+
+	rt := &ask.Runtime{
+		Request:        request,
+		Options:        options,
+		Config:         cfg,
+		ResponseMode:   mode,
+		Cwd:            cwd,
+		Context:        rctx,
+		Stdin:          stdinCtx,
+		LLM:            backend,
+		Safety:         safetyEngine,
+		Output:         stdout,
+		ErrorOutput:    stderr,
+		PromptIO:       promptIO,
+		AppendHistory:  appendHistoryFn(cfg),
+		Execute:        executeFn(cfg),
+		Renderer:       renderer,
+		AnswerRenderer: answerRenderer,
+	}
+
+	input := llm.CommandGenerationInput{
+		UserPrompt:   request,
+		ResponseMode: mode,
+		Cwd:          cwd,
+		OS:           rctx.OS,
+		Arch:         rctx.Arch,
+		Shell:        rctx.Shell,
+		Context:      rctx,
+	}
+	if stdinCtx.Present {
+		input.Stdin = &stdinCtx
+	}
+
+	if mode == llm.ModeAnswer {
+		ans, err := backend.GenerateAnswer(ctx, input)
+		if err != nil {
+			return wrapErr(stderr, "error.ask.proposal_failed", err)
+		}
+		return ask.RunAnswerMode(ctx, rt, ans)
+	}
+	proposal, err := backend.GenerateCommandProposal(ctx, input)
+	if err != nil {
+		return wrapErr(stderr, "error.ask.proposal_failed", err)
+	}
+	return ask.RunCommandMode(ctx, rt, proposal)
+}
+
+func readAskFlags(cmd *cobra.Command) ask.AskCliOptions {
+	get := func(name string) bool {
+		v, _ := cmd.Flags().GetBool(name)
+		return v
+	}
+	return ask.AskCliOptions{
+		Command: get("command"),
+		Answer:  get("answer"),
+		Stdin:   get("stdin"),
+		NoStdin: get("no-stdin"),
+		DryRun:  get("dry-run"),
+		Verbose: get("verbose"),
+		Plain:   get("plain"),
+		Rich:    get("rich"),
+	}
+}
+
+func appendHistoryFn(cfg config.Config) func(history.Entry) error {
+	return func(e history.Entry) error {
+		if !cfg.History.Enabled {
+			return nil
+		}
+		return history.Append(cfg.History.Path, e)
+	}
+}
+
+func executeFn(cfg config.Config) func(context.Context, *llm.CommandProposal) (*executor.ExecutionResult, error) {
+	return func(ctx context.Context, p *llm.CommandProposal) (*executor.ExecutionResult, error) {
+		return executor.ExecuteCommand(ctx, p, executor.Options{
+			MaxStdoutPreviewBytes: cfg.History.MaxStdoutPreviewBytes,
+			MaxStderrPreviewBytes: cfg.History.MaxStderrPreviewBytes,
+			InstallSigintHandler:  true,
+		})
+	}
+}
+
+func wrapErr(_ io.Writer, key string, cause error) error {
+	return errors.New(i18n.T(key, cause.Error()))
+}
+
+func envMap() map[string]string {
+	out := make(map[string]string, 32)
+	for _, kv := range os.Environ() {
+		eq := strings.IndexByte(kv, '=')
+		if eq <= 0 {
+			continue
+		}
+		out[kv[:eq]] = kv[eq+1:]
+	}
+	return out
+}
+
+func isStdinTTY() bool {
+	info, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
+}
+
+func isStdoutTTY() bool {
+	info, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
+}
+
+func isStderrTTY() bool {
+	info, err := os.Stderr.Stat()
+	if err != nil {
+		return false
+	}
+	return (info.Mode() & os.ModeCharDevice) != 0
 }

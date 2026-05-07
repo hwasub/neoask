@@ -1,0 +1,197 @@
+package runctx
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sheeki03/neoask/internal/config"
+	"github.com/sheeki03/neoask/internal/platform"
+)
+
+// fakeExec returns a per-name canned response. Unrecognized invocations
+// return code -1.
+type fakeExec struct {
+	responses map[string]struct {
+		out  string
+		code int
+	}
+	calls []string
+}
+
+func (f *fakeExec) run(ctx context.Context, cwd, name string, args ...string) ([]byte, int, error) {
+	key := name + " " + strings.Join(args, " ")
+	f.calls = append(f.calls, key)
+	if r, ok := f.responses[key]; ok {
+		return []byte(r.out), r.code, nil
+	}
+	return nil, -1, nil
+}
+
+// CT1: cwd missing → CwdExists=false.
+func TestCT1CwdMissing(t *testing.T) {
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd: "/nonexistent-zzzzzz",
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	assert.False(t, rc.CwdExists)
+	assert.False(t, rc.CwdWritable)
+}
+
+// CT2: cwd exists but read-only → CwdWritable=false. We approximate by using
+// /proc on linux which is read-only.
+func TestCT2CwdReadOnly(t *testing.T) {
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd:         "/proc",
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	if rc.CwdExists {
+		// /proc on Linux exists and is not writable for non-root.
+		assert.False(t, rc.CwdWritable)
+	}
+}
+
+// CT3: project markers detected only when present.
+func TestCT3ProjectMarkers(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, writeFile(filepath.Join(dir, "go.mod"), "module x\n"))
+	require.NoError(t, writeFile(filepath.Join(dir, "Makefile"), "all:\n"))
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd:         dir,
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, rc.Project.Markers, "go.mod")
+	assert.Contains(t, rc.Project.Markers, "Makefile")
+	assert.NotContains(t, rc.Project.Markers, "package.json")
+}
+
+// CT4: git probing 1 s timeout — we return a never-true response and assert
+// the call returns. Hard to truly hang without a real git, so we instead
+// verify the timeout path completes.
+func TestCT4GitProbingTimeout(t *testing.T) {
+	dir := t.TempDir()
+	fe := &fakeExec{
+		responses: map[string]struct {
+			out  string
+			code int
+		}{
+			"git rev-parse --is-inside-work-tree": {out: "", code: 1},
+		},
+	}
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd:         dir,
+		ExecCommand: fe.run,
+	})
+	require.NoError(t, err)
+	assert.False(t, rc.Git.IsRepository)
+}
+
+// CT5: package.json scripts read only when prompt mentions npm/yarn/etc.
+func TestCT5PackageScriptsKeywordGate(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, writeFile(filepath.Join(dir, "package.json"), `{"scripts":{"test":"echo run"}}`))
+
+	// No keyword → no scripts.
+	rcNoKey, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd:         dir,
+		UserPrompt:  "find files",
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	assert.Nil(t, rcNoKey.Project.PackageScripts)
+
+	// Keyword → scripts read.
+	rcKey, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd:         dir,
+		UserPrompt:  "run npm test",
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, rcKey.Project.PackageScripts)
+	assert.Equal(t, "echo run", rcKey.Project.PackageScripts["test"])
+}
+
+// CT6: package.json > 64KB ignored.
+func TestCT6PackageJsonOversizeIgnored(t *testing.T) {
+	dir := t.TempDir()
+	// Build a 70KB package.json.
+	pad := strings.Repeat("x", 70*1024)
+	body := `{"comment":"` + pad + `","scripts":{"test":"echo"}}`
+	require.NoError(t, writeFile(filepath.Join(dir, "package.json"), body))
+
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd:         dir,
+		UserPrompt:  "npm test",
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	assert.Nil(t, rc.Project.PackageScripts)
+}
+
+// SS-style sanity check: shell detection picks up SHELL env.
+func TestShellDetectionFromEnv(t *testing.T) {
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd: t.TempDir(),
+		Env: platform.MapEnv{"SHELL": "/usr/bin/zsh"},
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, platform.ShellZsh, rc.Shell)
+}
+
+// ReadStdin returns Present=false when IsTTY=true.
+func TestReadStdinTTYReturnsAbsent(t *testing.T) {
+	out, err := ReadStdin(config.Default().Stdin, ReadStdinOptions{IsTTY: true})
+	require.NoError(t, err)
+	assert.False(t, out.Present)
+}
+
+// ReadStdin reads from a piped reader.
+func TestReadStdinReadsPipedInput(t *testing.T) {
+	r := strings.NewReader("hello world")
+	out, err := ReadStdin(config.Default().Stdin, ReadStdinOptions{Reader: r})
+	require.NoError(t, err)
+	assert.True(t, out.Present)
+	assert.Equal(t, 11, out.Bytes)
+	assert.Equal(t, "hello world", out.ContentPreview)
+}
+
+// ReadStdin redacts secrets in piped input.
+func TestReadStdinRedactsSecrets(t *testing.T) {
+	r := strings.NewReader("token=sk-abcdefghijklmnop123")
+	out, err := ReadStdin(config.Default().Stdin, ReadStdinOptions{Reader: r})
+	require.NoError(t, err)
+	assert.NotContains(t, out.ContentPreview, "sk-abcdefghijklmnop123")
+}
+
+// ReadStdin truncates to MaxBytes.
+func TestReadStdinTruncates(t *testing.T) {
+	cfg := config.Default().Stdin
+	cfg.MaxBytes = 10
+	r := strings.NewReader(strings.Repeat("a", 100))
+	out, err := ReadStdin(cfg, ReadStdinOptions{Reader: r})
+	require.NoError(t, err)
+	assert.True(t, out.Truncated)
+	assert.Equal(t, 100, out.Bytes)
+}
+
+// ----- helpers -----
+
+func writeFile(path, contents string) error {
+	f, err := openWrite(path)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(contents); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}

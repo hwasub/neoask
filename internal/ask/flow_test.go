@@ -1,0 +1,492 @@
+package ask
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sheeki03/neoask/internal/config"
+	"github.com/sheeki03/neoask/internal/executor"
+	"github.com/sheeki03/neoask/internal/history"
+	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/sheeki03/neoask/internal/safety"
+)
+
+// ----- fakes -----
+
+type stubLLM struct {
+	queue []llm.LLMResponse
+}
+
+func (s *stubLLM) Provider() llm.Provider { return llm.ProviderOpenAI }
+func (s *stubLLM) Model() string          { return "stub" }
+func (s *stubLLM) GenerateCommandProposal(ctx context.Context, input llm.CommandGenerationInput) (llm.CommandProposal, error) {
+	return llm.CommandProposal{}, errors.New("not used")
+}
+func (s *stubLLM) GenerateAnswer(ctx context.Context, input llm.CommandGenerationInput) (llm.AnswerResponse, error) {
+	return llm.AnswerResponse{}, errors.New("not used")
+}
+func (s *stubLLM) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
+	if len(s.queue) == 0 {
+		return llm.LLMResponse{}, errors.New("stubLLM: no canned response")
+	}
+	r := s.queue[0]
+	s.queue = s.queue[1:]
+	return r, nil
+}
+func (s *stubLLM) ValidateConfig(ctx context.Context, cfg config.ModelConfig) (llm.ModelValidationResult, error) {
+	return llm.ModelValidationResult{OK: true}, nil
+}
+func (s *stubLLM) ListModels(ctx context.Context) ([]llm.ModelInfo, error) { return nil, nil }
+
+type stubSafety struct {
+	queue     []safety.SafetyCheckResult
+	calls     int
+	lastInput string
+}
+
+func (s *stubSafety) Name() string { return "stub" }
+func (s *stubSafety) IsAvailable(ctx context.Context) (bool, error) { return true, nil }
+func (s *stubSafety) CheckCommand(ctx context.Context, command string) (safety.SafetyCheckResult, error) {
+	s.calls++
+	s.lastInput = command
+	if len(s.queue) == 0 {
+		return safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "stub"}, nil
+	}
+	r := s.queue[0]
+	if len(s.queue) > 1 {
+		s.queue = s.queue[1:]
+	}
+	return r, nil
+}
+
+type scriptedDecision struct {
+	decision Decision
+	err      error
+}
+
+type stubPromptIO struct {
+	decisions             []scriptedDecision
+	placeholderDecisions  []scriptedDecision
+	edits                 []string
+	clarifications        []string
+	placeholderValueMaps  []map[string]string
+	followUps             []string
+	lastDecisionResult    *safety.SafetyCheckResult
+	lastDecisionProposal  *llm.CommandProposal
+	decisionCalls         int
+	placeholderDecisionCalls int
+	editCalls             int
+	clarificationCalls    int
+	placeholderValueCalls int
+	followUpCalls         int
+}
+
+func (s *stubPromptIO) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (Decision, error) {
+	s.decisionCalls++
+	s.lastDecisionResult = result
+	s.lastDecisionProposal = proposal
+	if len(s.decisions) == 0 {
+		return Decision{Type: DecisionCancel}, nil
+	}
+	d := s.decisions[0]
+	s.decisions = s.decisions[1:]
+	return d.decision, d.err
+}
+
+func (s *stubPromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (Decision, error) {
+	s.placeholderDecisionCalls++
+	if len(s.placeholderDecisions) == 0 {
+		return Decision{Type: DecisionCancel}, nil
+	}
+	d := s.placeholderDecisions[0]
+	s.placeholderDecisions = s.placeholderDecisions[1:]
+	return d.decision, d.err
+}
+
+func (s *stubPromptIO) Edit(ctx context.Context, current string) (string, error) {
+	s.editCalls++
+	if len(s.edits) == 0 {
+		return current, nil
+	}
+	e := s.edits[0]
+	s.edits = s.edits[1:]
+	return e, nil
+}
+
+func (s *stubPromptIO) Clarification(ctx context.Context, question string, options []llm.ClarificationOption) (string, error) {
+	s.clarificationCalls++
+	if len(s.clarifications) == 0 {
+		return "", nil
+	}
+	c := s.clarifications[0]
+	s.clarifications = s.clarifications[1:]
+	return c, nil
+}
+
+func (s *stubPromptIO) PlaceholderValues(ctx context.Context, placeholders []llm.CommandPlaceholder) (map[string]string, error) {
+	s.placeholderValueCalls++
+	if len(s.placeholderValueMaps) == 0 {
+		return map[string]string{}, nil
+	}
+	v := s.placeholderValueMaps[0]
+	s.placeholderValueMaps = s.placeholderValueMaps[1:]
+	return v, nil
+}
+
+func (s *stubPromptIO) FollowUp(ctx context.Context) (string, error) {
+	s.followUpCalls++
+	if len(s.followUps) == 0 {
+		return "", nil
+	}
+	f := s.followUps[0]
+	s.followUps = s.followUps[1:]
+	return f, nil
+}
+
+// ----- harness -----
+
+type harness struct {
+	runtime    *Runtime
+	llm        *stubLLM
+	safety     *stubSafety
+	prompt     *stubPromptIO
+	history    []history.Entry
+	executions []*llm.CommandProposal
+	output     strings.Builder
+}
+
+func newHarness() *harness {
+	h := &harness{
+		llm:    &stubLLM{},
+		safety: &stubSafety{},
+		prompt: &stubPromptIO{},
+	}
+	h.runtime = &Runtime{
+		Request:      "do a thing",
+		Config:       config.Default(),
+		ResponseMode: llm.ModeCommand,
+		Cwd:          "/tmp/test",
+		LLM:          h.llm,
+		Safety:       h.safety,
+		Output:       &h.output,
+		ErrorOutput:  &h.output,
+		PromptIO:     h.prompt,
+		Renderer: func(p *llm.CommandProposal, r *safety.SafetyCheckResult, _ []FollowUpNote) string {
+			return "[render]"
+		},
+		AppendHistory: func(e history.Entry) error {
+			h.history = append(h.history, e)
+			return nil
+		},
+		Execute: func(ctx context.Context, p *llm.CommandProposal) (*executor.ExecutionResult, error) {
+			h.executions = append(h.executions, p)
+			ec := 0
+			return &executor.ExecutionResult{Command: p.Command, ExecutionMode: p.ExecutionMode, Cwd: "/tmp", ExitCode: &ec}, nil
+		},
+	}
+	return h
+}
+
+func basicProposal(command string) llm.CommandProposal {
+	return llm.CommandProposal{
+		Intent:        "test",
+		Command:       command,
+		ExecutionMode: "argv",
+		Explanation:   "test",
+	}
+}
+
+// ----- tests -----
+
+// FL1: allow → run → executes, history records ran.
+func TestFL1AllowRun(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "ls", h.executions[0].Command)
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.DecisionRan, h.history[0].Decision)
+}
+
+// FL2: warn → run → executes, history records ran.
+func TestFL2WarnRun(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictWarn, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm /tmp/x"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.DecisionRan, h.history[0].Decision)
+}
+
+// FL3: block → no Run option in choices.
+func TestFL3BlockNoRunOption(t *testing.T) {
+	// We assert on the plain UI's decision-choice table directly because the
+	// flow asks the PromptIO and the PromptIO is what enforces that choice.
+	// The contract is: when verdict=block, the Decision returned will not be
+	// "run" (cancel/edit/safer_alternative only).
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictBlock, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionCancel}}}
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 0)
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.DecisionBlocked, h.history[0].Decision)
+}
+
+// FL4: edit → re-check safety → second safety call uses edited command.
+func TestFL4EditRechecksSafety(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictWarn, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionEdit}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	h.prompt.edits = []string{"ls -la"}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, h.safety.calls, 2)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "ls -la", h.executions[0].Command)
+}
+
+// FL5: run_alternative → re-checks safety, executes alternative.
+func TestFL5RunAlternative(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictWarn, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionRunAlternative, Index: 0}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	prop := basicProposal("rm -rf foo")
+	prop.Alternatives = []llm.CommandAlternative{
+		{Label: "safer", Command: "rm -rf -- foo"},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, prop)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, h.safety.calls, 2)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "rm -rf -- foo", h.executions[0].Command)
+}
+
+// FL6: safer_alternative → calls llm.continueConversation with safer prompt.
+func TestFL6SaferAlternative(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictBlock, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionSaferAlternative}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	saferProposal := basicProposal("ls")
+	h.llm.queue = []llm.LLMResponse{
+		{Kind: llm.KindCommand, Command: &saferProposal},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "ls", h.executions[0].Command)
+}
+
+// FL7: follow_up returns answer → followUpNotes appended.
+func TestFL7FollowUpAnswerAppendsNote(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionFollowUp}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	h.prompt.followUps = []string{"why?"}
+	answer := llm.AnswerResponse{Intent: "explain", Answer: "because"}
+	h.llm.queue = []llm.LLMResponse{
+		{Kind: llm.KindAnswer, Answer: &answer},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	// History should contain at least: followed_up, answered, ran.
+	decisions := []history.Decision{}
+	for _, e := range h.history {
+		decisions = append(decisions, e.Decision)
+	}
+	assert.Contains(t, decisions, history.DecisionFollowedUp)
+	assert.Contains(t, decisions, history.DecisionAnswered)
+	assert.Contains(t, decisions, history.DecisionRan)
+}
+
+// FL8: follow_up returns command → state resets.
+func TestFL8FollowUpCommandResets(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionFollowUp}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	h.prompt.followUps = []string{"better idea?"}
+	newCmd := basicProposal("ls -la")
+	h.llm.queue = []llm.LLMResponse{
+		{Kind: llm.KindCommand, Command: &newCmd},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "ls -la", h.executions[0].Command)
+}
+
+// FL9: clarification required → continuation called.
+func TestFL9ClarificationCallsContinuation(t *testing.T) {
+	h := newHarness()
+	q := "Which dir?"
+	clarifyProposal := basicProposal("ls")
+	clarifyProposal.RequiresClarification = true
+	clarifyProposal.ClarificationQuestion = &q
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.prompt.clarifications = []string{"this one"}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	resolved := basicProposal("ls /this")
+	h.llm.queue = []llm.LLMResponse{
+		{Kind: llm.KindCommand, Command: &resolved},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, clarifyProposal)
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "ls /this", h.executions[0].Command)
+	assert.Equal(t, 1, h.prompt.clarificationCalls)
+}
+
+// FL10/11: placeholder unresolved → placeholder decision flow → values substituted.
+func TestFL10FL11PlaceholderFlow(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.prompt.placeholderDecisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	h.prompt.placeholderValueMaps = []map[string]string{{"NAME": "world"}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+
+	prop := basicProposal("echo <NAME>")
+	err := RunCommandMode(context.Background(), h.runtime, prop)
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "echo world", h.executions[0].Command)
+}
+
+// FL12: dry-run → no execute, history records cancelled.
+func TestFL12DryRunCancels(t *testing.T) {
+	h := newHarness()
+	h.runtime.Options.DryRun = true
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 0)
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.DecisionCancelled, h.history[0].Decision)
+	assert.Equal(t, 0, h.prompt.decisionCalls)
+}
+
+// FL13: cancel → history records cancelled.
+func TestFL13Cancel(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionCancel}}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.DecisionCancelled, h.history[0].Decision)
+}
+
+// FL14: retry_safety → activeSafety cleared, re-checked.
+func TestFL14RetrySafetyRechecks(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictError, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionRetrySafety}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, h.safety.calls, 2)
+	require.Len(t, h.executions, 1)
+}
+
+// FL15: ensureSafety memoization — same command not re-checked.
+func TestFL15SafetyMemoizationSameCommand(t *testing.T) {
+	// We trigger memoization by having the user pick "follow_up" producing
+	// an answer (state mutates without changing command). After the answer
+	// returns, the next iteration should NOT call safety again because the
+	// command hasn't changed.
+	h := newHarness()
+	// Provide enough safety responses but verify call count stays at 1.
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"}, // would only be consumed if safety.CheckCommand re-runs
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionFollowUp}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	h.prompt.followUps = []string{"why?"}
+	answer := llm.AnswerResponse{Intent: "explain", Answer: "because"}
+	h.llm.queue = []llm.LLMResponse{
+		{Kind: llm.KindAnswer, Answer: &answer},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	// Safety should be called exactly once (memoized for the unchanged command).
+	assert.Equal(t, 1, h.safety.calls)
+}
+
+// FL16: ensureSafety re-runs after edit.
+func TestFL16SafetyRerunsAfterEdit(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionEdit}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	h.prompt.edits = []string{"ls -la"}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, h.safety.calls)
+}

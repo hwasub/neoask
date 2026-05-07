@@ -10,7 +10,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/sheeki03/neoask/internal/executor"
+	"github.com/sheeki03/neoask/internal/llm"
 	"github.com/sheeki03/neoask/internal/redact"
+	"github.com/sheeki03/neoask/internal/safety"
 )
 
 type Decision string
@@ -31,24 +35,23 @@ type StdinPreview struct {
 }
 
 // Entry mirrors the TypeScript HistoryEntry. Proposal / Answer / Safety /
-// Execution carry the encoded payloads as raw JSON for now; their typed
-// schemas land in S2 (safety) and S3 (LLM). Append/read works identically.
+// Execution carry typed payloads as of S4; redaction runs in Append.
 type Entry struct {
-	ID           string           `json:"id"`
-	Timestamp    string           `json:"timestamp"`
-	CWD          string           `json:"cwd"`
-	OS           string           `json:"os"`
-	Shell        string           `json:"shell"`
-	UserPrompt   string           `json:"userPrompt"`
-	ResponseMode string           `json:"responseMode"`
-	Proposal     *json.RawMessage `json:"proposal,omitempty"`
-	Answer       *json.RawMessage `json:"answer,omitempty"`
-	Safety       *json.RawMessage `json:"safety,omitempty"`
-	Execution    *json.RawMessage `json:"execution,omitempty"`
-	Decision     Decision         `json:"decision"`
-	Provider     string           `json:"provider"`
-	Model        string           `json:"model"`
-	StdinPreview *StdinPreview    `json:"stdinPreview,omitempty"`
+	ID           string                    `json:"id"`
+	Timestamp    string                    `json:"timestamp"`
+	CWD          string                    `json:"cwd"`
+	OS           string                    `json:"os"`
+	Shell        string                    `json:"shell"`
+	UserPrompt   string                    `json:"userPrompt"`
+	ResponseMode string                    `json:"responseMode"`
+	Proposal     *llm.CommandProposal      `json:"proposal,omitempty"`
+	Answer       *llm.AnswerResponse       `json:"answer,omitempty"`
+	Safety       *safety.SafetyCheckResult `json:"safety,omitempty"`
+	Execution    *executor.ExecutionResult `json:"execution,omitempty"`
+	Decision     Decision                  `json:"decision"`
+	Provider     string                    `json:"provider"`
+	Model        string                    `json:"model"`
+	StdinPreview *StdinPreview             `json:"stdinPreview,omitempty"`
 }
 
 func NewID(now time.Time) string {
@@ -59,7 +62,10 @@ func Append(filePath string, entry Entry) error {
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
 		return err
 	}
-	redacted := redactEntry(entry)
+	redacted, err := redactEntry(entry)
+	if err != nil {
+		return err
+	}
 	line, err := json.Marshal(redacted)
 	if err != nil {
 		return err
@@ -106,33 +112,73 @@ func Read(filePath string) ([]Entry, error) {
 	return out, nil
 }
 
-func redactEntry(e Entry) Entry {
+// redactEntry produces a copy of `e` with user/LLM-generated content scrubbed
+// of secrets via the redact package. Typed payloads round-trip through JSON
+// so the redactor can walk arbitrary nested structures.
+func redactEntry(e Entry) (Entry, error) {
 	e.UserPrompt = redact.Text(e.UserPrompt)
-	e.Proposal = redactRaw(e.Proposal)
-	e.Answer = redactRaw(e.Answer)
-	e.Safety = redactRaw(e.Safety)
-	e.Execution = redactRaw(e.Execution)
+
+	if e.Proposal != nil {
+		v, err := redactValue(e.Proposal)
+		if err != nil {
+			return e, err
+		}
+		var out llm.CommandProposal
+		if err := json.Unmarshal(v, &out); err != nil {
+			return e, err
+		}
+		e.Proposal = &out
+	}
+	if e.Answer != nil {
+		v, err := redactValue(e.Answer)
+		if err != nil {
+			return e, err
+		}
+		var out llm.AnswerResponse
+		if err := json.Unmarshal(v, &out); err != nil {
+			return e, err
+		}
+		e.Answer = &out
+	}
+	if e.Safety != nil {
+		v, err := redactValue(e.Safety)
+		if err != nil {
+			return e, err
+		}
+		var out safety.SafetyCheckResult
+		if err := json.Unmarshal(v, &out); err != nil {
+			return e, err
+		}
+		e.Safety = &out
+	}
+	if e.Execution != nil {
+		v, err := redactValue(e.Execution)
+		if err != nil {
+			return e, err
+		}
+		var out executor.ExecutionResult
+		if err := json.Unmarshal(v, &out); err != nil {
+			return e, err
+		}
+		e.Execution = &out
+	}
 	if e.StdinPreview != nil {
 		preview := *e.StdinPreview
 		preview.ContentPreview = redact.Text(preview.ContentPreview)
 		e.StdinPreview = &preview
 	}
-	return e
+	return e, nil
 }
 
-func redactRaw(raw *json.RawMessage) *json.RawMessage {
-	if raw == nil {
-		return nil
-	}
-	var anyVal any
-	if err := json.Unmarshal(*raw, &anyVal); err != nil {
-		return raw
-	}
-	redacted := redact.Unknown(anyVal)
-	bytes, err := json.Marshal(redacted)
+func redactValue(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
 	if err != nil {
-		return raw
+		return nil, err
 	}
-	out := json.RawMessage(bytes)
-	return &out
+	var any_ any
+	if err := json.Unmarshal(b, &any_); err != nil {
+		return nil, err
+	}
+	redacted := redact.Unknown(any_)
+	return json.Marshal(redacted)
 }

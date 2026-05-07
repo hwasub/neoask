@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/sheeki03/neoask/internal/llm"
 )
 
 func TestNewIDIsUnique(t *testing.T) {
@@ -69,12 +71,17 @@ func TestReadMissingFileReturnsEmpty(t *testing.T) {
 func TestRedactsSecretsInPromptAndProposal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "history.jsonl")
-	proposal := json.RawMessage(`{"command":"echo sk-abcdefghijklmnop123"}`)
+	proposal := &llm.CommandProposal{
+		Intent:        "echo a token",
+		Command:       "echo sk-abcdefghijklmnop123",
+		ExecutionMode: "argv",
+		Explanation:   "echo a known token",
+	}
 	e := Entry{
 		ID: "x", Timestamp: "t", CWD: "/", OS: "linux", Shell: "bash",
 		UserPrompt:   "use sk-abcdefghijklmnop123",
 		ResponseMode: "command",
-		Proposal:     &proposal,
+		Proposal:     proposal,
 		Decision:     DecisionRan,
 		Provider:     "openai",
 		Model:        "m",
@@ -86,5 +93,7 @@ func TestRedactsSecretsInPromptAndProposal(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.NotContains(t, got[0].UserPrompt, "sk-abcdefghijklmnop123")
 	require.NotNil(t, got[0].Proposal)
-	assert.NotContains(t, string(*got[0].Proposal), "sk-abcdefghijklmnop123")
+	b, err := json.Marshal(got[0].Proposal)
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "sk-abcdefghijklmnop123")
 }
