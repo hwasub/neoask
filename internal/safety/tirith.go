@@ -101,7 +101,7 @@ type TirithSafetyEngine struct {
 	FS         FSAccess
 }
 
-// TirithSafetyEngineOptions matches the TS constructor surface.
+// TirithSafetyEngineOptions configures NewTirithSafetyEngine.
 type TirithSafetyEngineOptions struct {
 	TirithPath string
 	TimeoutMs  int
@@ -112,7 +112,7 @@ type TirithSafetyEngineOptions struct {
 }
 
 // NewTirithSafetyEngine returns an engine with optional overrides. Defaults
-// match the TS implementation: `tirithPath="auto"`, `timeoutMs=3000`.
+// are `tirithPath="auto"`, `timeoutMs=3000`.
 func NewTirithSafetyEngine(opts TirithSafetyEngineOptions) *TirithSafetyEngine {
 	tp := opts.TirithPath
 	if tp == "" {
@@ -161,7 +161,7 @@ func (e *TirithSafetyEngine) IsAvailable(ctx context.Context) (bool, error) {
 
 // CheckCommand invokes tirith twice if necessary: once with `--format json`,
 // then a fallback to text mode if the binary refuses the JSON flag. A timeout
-// on the JSON attempt is NOT retried in text mode (matches TS behavior).
+// on the JSON attempt is NOT retried in text mode.
 func (e *TirithSafetyEngine) CheckCommand(ctx context.Context, command string) (SafetyCheckResult, error) {
 	exe := e.findExecutable()
 	if exe == "" {

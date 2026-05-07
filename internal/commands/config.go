@@ -178,171 +178,115 @@ func lookupConfigKey(cfg config.Config, key string) (any, bool) {
 // setConfigKey mutates cfg in place. Only known scalar keys are accepted; the
 // caller follows up with full schema validation.
 func setConfigKey(cfg *config.Config, key, raw string) error {
-	switch key {
-	case "llm.provider":
-		switch raw {
-		case "openai", "anthropic", "openai-compatible":
-			cfg.LLM.Provider = config.LLMProvider(raw)
-		default:
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-	case "llm.model":
-		if raw == "" {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.LLM.Model = raw
-	case "llm.apiKeyEnv":
-		v := raw
-		cfg.LLM.APIKeyEnv = &v
-	case "llm.baseUrl":
-		v := raw
-		cfg.LLM.BaseURL = &v
-	case "llm.timeoutMs":
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.LLM.TimeoutMs = n
-	case "safety.engine":
-		switch raw {
-		case "tirith", "fallback":
-			cfg.Safety.Engine = raw
-		default:
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-	case "safety.tirithPath":
-		cfg.Safety.TirithPath = raw
-	case "safety.checkTimeoutMs":
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Safety.CheckTimeoutMs = n
-	case "safety.fallbackEnabled":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Safety.FallbackEnabled = b
-	case "safety.downloadIfMissing":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Safety.DownloadIfMissing = b
-	case "safety.allowExecutionOnSafetyError":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Safety.AllowExecutionOnSafetyError = b
-	case "execution.confirmBeforeExecute":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Execution.ConfirmBeforeExecute = b
-	case "execution.allowShellMode":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Execution.AllowShellMode = b
-	case "execution.requireTypedConfirmationForWarn":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Execution.RequireTypedConfirmationForWarn = b
-	case "execution.blockOnSafetyBlock":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Execution.BlockOnSafetyBlock = b
-	case "context.enabled":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Context.Enabled = b
-	case "context.includeGit":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Context.IncludeGit = b
-	case "context.includePackageScripts":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Context.IncludePackageScripts = b
-	case "stdin.enabled":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Stdin.Enabled = b
-	case "stdin.maxBytes":
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Stdin.MaxBytes = n
-	case "stdin.historyPreviewBytes":
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.Stdin.HistoryPreviewBytes = n
-	case "history.enabled":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.History.Enabled = b
-	case "history.path":
-		if raw == "" {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.History.Path = raw
-	case "history.maxStdoutPreviewBytes":
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.History.MaxStdoutPreviewBytes = n
-	case "history.maxStderrPreviewBytes":
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.History.MaxStderrPreviewBytes = n
-	case "ui.mode":
-		switch raw {
-		case "auto", "rich", "plain":
-			cfg.UI.Mode = raw
-		default:
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-	case "ui.color":
-		switch raw {
-		case "auto", "always", "never":
-			cfg.UI.Color = raw
-		default:
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-	case "ui.compact":
-		b, err := parseBool(raw)
-		if err != nil {
-			return apperrors.Config("config.error.invalid_value", key, raw)
-		}
-		cfg.UI.Compact = b
-	default:
+	apply, ok := configKeySetters[key]
+	if !ok {
 		return apperrors.Config("config.error.unknown_key", key)
 	}
+	if !apply(cfg, raw) {
+		return apperrors.Config("config.error.invalid_value", key, raw)
+	}
 	return nil
+}
+
+// keySetter writes raw into cfg and returns false on a parse / range error.
+// The key itself is only known to setConfigKey, which formats the error.
+type keySetter func(cfg *config.Config, raw string) bool
+
+func setBool(set func(*config.Config, bool)) keySetter {
+	return func(cfg *config.Config, raw string) bool {
+		b, err := parseBool(raw)
+		if err != nil {
+			return false
+		}
+		set(cfg, b)
+		return true
+	}
+}
+
+func setInt(set func(*config.Config, int)) keySetter {
+	return func(cfg *config.Config, raw string) bool {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return false
+		}
+		set(cfg, n)
+		return true
+	}
+}
+
+func setNonEmptyString(set func(*config.Config, string)) keySetter {
+	return func(cfg *config.Config, raw string) bool {
+		if raw == "" {
+			return false
+		}
+		set(cfg, raw)
+		return true
+	}
+}
+
+func setString(set func(*config.Config, string)) keySetter {
+	return func(cfg *config.Config, raw string) bool {
+		set(cfg, raw)
+		return true
+	}
+}
+
+func setStringPtr(set func(*config.Config, *string)) keySetter {
+	return func(cfg *config.Config, raw string) bool {
+		v := raw
+		set(cfg, &v)
+		return true
+	}
+}
+
+func setEnum(set func(*config.Config, string), allowed ...string) keySetter {
+	return func(cfg *config.Config, raw string) bool {
+		for _, a := range allowed {
+			if raw == a {
+				set(cfg, raw)
+				return true
+			}
+		}
+		return false
+	}
+}
+
+var configKeySetters = map[string]keySetter{
+	"llm.provider": setEnum(func(c *config.Config, v string) { c.LLM.Provider = config.LLMProvider(v) },
+		"openai", "anthropic", "openai-compatible"),
+	"llm.model":     setNonEmptyString(func(c *config.Config, v string) { c.LLM.Model = v }),
+	"llm.apiKeyEnv": setStringPtr(func(c *config.Config, v *string) { c.LLM.APIKeyEnv = v }),
+	"llm.baseUrl":   setStringPtr(func(c *config.Config, v *string) { c.LLM.BaseURL = v }),
+	"llm.timeoutMs": setInt(func(c *config.Config, v int) { c.LLM.TimeoutMs = v }),
+
+	"safety.engine":                       setEnum(func(c *config.Config, v string) { c.Safety.Engine = v }, "tirith", "fallback"),
+	"safety.tirithPath":                   setString(func(c *config.Config, v string) { c.Safety.TirithPath = v }),
+	"safety.checkTimeoutMs":               setInt(func(c *config.Config, v int) { c.Safety.CheckTimeoutMs = v }),
+	"safety.fallbackEnabled":              setBool(func(c *config.Config, v bool) { c.Safety.FallbackEnabled = v }),
+	"safety.downloadIfMissing":            setBool(func(c *config.Config, v bool) { c.Safety.DownloadIfMissing = v }),
+	"safety.allowExecutionOnSafetyError":  setBool(func(c *config.Config, v bool) { c.Safety.AllowExecutionOnSafetyError = v }),
+
+	"execution.confirmBeforeExecute":           setBool(func(c *config.Config, v bool) { c.Execution.ConfirmBeforeExecute = v }),
+	"execution.allowShellMode":                 setBool(func(c *config.Config, v bool) { c.Execution.AllowShellMode = v }),
+	"execution.requireTypedConfirmationForWarn": setBool(func(c *config.Config, v bool) { c.Execution.RequireTypedConfirmationForWarn = v }),
+	"execution.blockOnSafetyBlock":             setBool(func(c *config.Config, v bool) { c.Execution.BlockOnSafetyBlock = v }),
+
+	"context.enabled":               setBool(func(c *config.Config, v bool) { c.Context.Enabled = v }),
+	"context.includeGit":            setBool(func(c *config.Config, v bool) { c.Context.IncludeGit = v }),
+	"context.includePackageScripts": setBool(func(c *config.Config, v bool) { c.Context.IncludePackageScripts = v }),
+
+	"stdin.enabled":             setBool(func(c *config.Config, v bool) { c.Stdin.Enabled = v }),
+	"stdin.maxBytes":            setInt(func(c *config.Config, v int) { c.Stdin.MaxBytes = v }),
+	"stdin.historyPreviewBytes": setInt(func(c *config.Config, v int) { c.Stdin.HistoryPreviewBytes = v }),
+
+	"history.enabled":                setBool(func(c *config.Config, v bool) { c.History.Enabled = v }),
+	"history.path":                   setNonEmptyString(func(c *config.Config, v string) { c.History.Path = v }),
+	"history.maxStdoutPreviewBytes":  setInt(func(c *config.Config, v int) { c.History.MaxStdoutPreviewBytes = v }),
+	"history.maxStderrPreviewBytes":  setInt(func(c *config.Config, v int) { c.History.MaxStderrPreviewBytes = v }),
+
+	"ui.mode":    setEnum(func(c *config.Config, v string) { c.UI.Mode = v }, "auto", "rich", "plain"),
+	"ui.color":   setEnum(func(c *config.Config, v string) { c.UI.Color = v }, "auto", "always", "never"),
+	"ui.compact": setBool(func(c *config.Config, v bool) { c.UI.Compact = v }),
 }
 
 func parseBool(s string) (bool, error) {
@@ -356,7 +300,7 @@ func parseBool(s string) (bool, error) {
 	}
 }
 
-// redactConfigForDisplay mirrors the TS helper of the same name.
+// redactConfigForDisplay replaces the API key with [REDACTED] for display.
 func redactConfigForDisplay(cfg config.Config) config.Config {
 	if cfg.LLM.APIKey != nil && *cfg.LLM.APIKey != "" {
 		v := "[REDACTED]"

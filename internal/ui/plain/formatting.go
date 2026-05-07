@@ -1,7 +1,7 @@
 // Package plain renders neoask UI elements as plain text (no ANSI styling).
 //
 // All user-facing strings come from internal/i18n. Plain mode is the
-// always-available baseline; the rich UI in S5 swaps in lipgloss styling.
+// always-available baseline; the rich UI swaps in lipgloss styling.
 package plain
 
 import (
@@ -22,7 +22,6 @@ func Indent(text string, spaces int) string {
 	return strings.Join(lines, "\n")
 }
 
-// FormatBytes mirrors src/ui/formatting.ts formatBytes.
 func FormatBytes(bytes int) string {
 	if bytes < 1024 {
 		return strconv.Itoa(bytes) + " B"

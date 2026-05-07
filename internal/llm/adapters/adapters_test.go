@@ -98,10 +98,10 @@ func TestAdapterAD1_AnthropicToolCallToCommandProposal(t *testing.T) {
 	})
 
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderAnthropic,
-		Model:     "claude-opus-4-7",
-		APIKeyEnv: sptr("ANTHROPIC_API_KEY"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderAnthropic,
+		Model:        "claude-opus-4-7",
+		APIKeyEnv:    sptr("ANTHROPIC_API_KEY"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{ToolUse: true, Streaming: true},
 	}
 	adapter, err := adapters.NewAnthropicAdapter(cfg, adapters.AnthropicOptions{
@@ -140,10 +140,10 @@ func TestAdapterAD2_AnthropicMultipleContentBlocks(t *testing.T) {
 	})
 
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderAnthropic,
-		Model:     "claude-opus-4-7",
-		APIKeyEnv: sptr("ANTHROPIC_API_KEY"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderAnthropic,
+		Model:        "claude-opus-4-7",
+		APIKeyEnv:    sptr("ANTHROPIC_API_KEY"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{ToolUse: true, Streaming: true},
 	}
 	adapter, err := adapters.NewAnthropicAdapter(cfg, adapters.AnthropicOptions{
@@ -170,10 +170,10 @@ func TestAdapterAD3_AnthropicRateLimit(t *testing.T) {
 	})
 
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderAnthropic,
-		Model:     "claude-opus-4-7",
-		APIKeyEnv: sptr("ANTHROPIC_API_KEY"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderAnthropic,
+		Model:        "claude-opus-4-7",
+		APIKeyEnv:    sptr("ANTHROPIC_API_KEY"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{ToolUse: true, Streaming: true},
 	}
 	adapter, err := adapters.NewAnthropicAdapter(cfg, adapters.AnthropicOptions{
@@ -214,11 +214,11 @@ func TestAdapterAD4_OpenAICompatibleLargeSSEChunk(t *testing.T) {
 	})
 
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderOpenAICompatible,
-		Model:     "openrouter/auto",
-		APIKeyEnv: sptr("OPENROUTER_API_KEY"),
-		BaseURL:   sptr("https://openrouter.ai/api/v1"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderOpenAICompatible,
+		Model:        "openrouter/auto",
+		APIKeyEnv:    sptr("OPENROUTER_API_KEY"),
+		BaseURL:      sptr("https://openrouter.ai/api/v1"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{Streaming: true},
 	}
 	adapter, err := adapters.NewOpenAICompatibleAdapter(cfg, adapters.OpenAICompatibleOptions{
@@ -230,10 +230,10 @@ func TestAdapterAD4_OpenAICompatibleLargeSSEChunk(t *testing.T) {
 	// Run continueConversation: it accumulates `delta.content` text. The body
 	// won't validate against LLMResponse, but the assembly path must complete.
 	_, err = adapter.ContinueConversation(context.Background(), llm.ConversationInput{
-		SessionID:    "s",
-		UserMessage:  "x",
-		Cwd:          "/tmp",
-		Context:      llm.RuntimeContext{},
+		SessionID:   "s",
+		UserMessage: "x",
+		Cwd:         "/tmp",
+		Context:     llm.RuntimeContext{},
 	})
 	// We expect the validate step to fail (200 KB of "x" is not valid JSON);
 	// the meaningful assertion is that the read didn't error mid-stream.
@@ -245,6 +245,40 @@ func TestAdapterAD4_OpenAICompatibleLargeSSEChunk(t *testing.T) {
 	if errors.As(err, &typed) {
 		assert.Equal(t, apperrors.KindSchemaValidation, typed.Kind())
 	}
+}
+
+func TestOpenAICompatibleUsesProviderDefaultBaseURL(t *testing.T) {
+	var gotURL string
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		gotURL = req.URL.String()
+		return newJSONResponse(http.StatusOK, map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"content": validCommandProposalJSON()}},
+			},
+		}), nil
+	})
+
+	cfg := config.ModelConfig{
+		Provider:  config.ProviderOpenAICompatible,
+		Model:     "openrouter/auto",
+		APIKeyEnv: sptr("OPENROUTER_API_KEY"),
+		TimeoutMs: 30000,
+		Capabilities: config.ProviderCapabilities{
+			JSONMode: true,
+		},
+	}
+	adapter, err := adapters.NewOpenAICompatibleAdapter(cfg, adapters.OpenAICompatibleOptions{
+		Env:    llm.MapEnv{"OPENROUTER_API_KEY": "or-test12345678901234"},
+		Client: newFakeClient(rt),
+	})
+	require.NoError(t, err)
+
+	_, err = adapter.GenerateCommandProposal(context.Background(), llm.CommandGenerationInput{
+		UserPrompt:   "list",
+		ResponseMode: llm.ModeCommand,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "https://openrouter.ai/api/v1/chat/completions", gotURL)
 }
 
 // AD5 — OAI-compatible adapter: SSE [DONE] terminator ends the stream cleanly.
@@ -467,11 +501,11 @@ func TestAdapterAD12_OpenAISchemaRepair(t *testing.T) {
 func mustNewOpenAICompatible(t *testing.T, rt roundTripFunc, toolUse bool) *adapters.OpenAICompatibleAdapter {
 	t.Helper()
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderOpenAICompatible,
-		Model:     "openrouter/auto",
-		APIKeyEnv: sptr("OPENROUTER_API_KEY"),
-		BaseURL:   sptr("https://openrouter.ai/api/v1"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderOpenAICompatible,
+		Model:        "openrouter/auto",
+		APIKeyEnv:    sptr("OPENROUTER_API_KEY"),
+		BaseURL:      sptr("https://openrouter.ai/api/v1"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{ToolUse: toolUse, Streaming: true},
 	}
 	adapter, err := adapters.NewOpenAICompatibleAdapter(cfg, adapters.OpenAICompatibleOptions{

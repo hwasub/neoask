@@ -52,7 +52,7 @@ func TestPlaceholderForm_AllFieldsFilledRespectsAllInputs(t *testing.T) {
 	m.inputs[1].SetValue("b")
 	require.True(t, m.allFieldsFilled(), "all fields filled should report true")
 
-	// Whitespace-only counts as empty (mirrors stringTrim in Update's check).
+	// Whitespace-only counts as empty (matches Update's strings.TrimSpace check).
 	m.inputs[0].SetValue("   ")
 	require.False(t, m.allFieldsFilled(), "whitespace-only must be treated as empty")
 }

@@ -9,8 +9,6 @@ import (
 )
 
 // TextInputModel hosts a single bubbles/textinput field with a header.
-//
-// Mirrors src/ui/rich/promptPrimitives.tsx TextInputPrompt.
 type TextInputModel struct {
 	header      string
 	title       string
@@ -25,9 +23,8 @@ type TextInputModel struct {
 
 // NewTextInputModel builds a TextInputModel.
 //
-// `allowEmpty=false` means Enter on an empty value re-prompts (matches TS
-// `if (submitted.trim().length === 0) return;`). `initial` pre-populates the
-// field. `submitLabel` is rendered below the input.
+// `allowEmpty=false` means Enter on an empty value re-prompts. `initial`
+// pre-populates the field. `submitLabel` is rendered below the input.
 func NewTextInputModel(header, title, description, initial, submitLabel string, allowEmpty bool) TextInputModel {
 	ti := textinput.New()
 	ti.Focus()

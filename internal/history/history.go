@@ -34,8 +34,8 @@ type StdinPreview struct {
 	ContentPreview string `json:"contentPreview"`
 }
 
-// Entry mirrors the TypeScript HistoryEntry. Proposal / Answer / Safety /
-// Execution carry typed payloads as of S4; redaction runs in Append.
+// Entry is one persisted history row. Proposal / Answer / Safety / Execution
+// carry typed payloads; redaction runs in Append.
 type Entry struct {
 	ID           string                    `json:"id"`
 	Timestamp    string                    `json:"timestamp"`

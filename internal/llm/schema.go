@@ -10,11 +10,9 @@ import (
 	jsv "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// CommandPlaceholder mirrors src/llm/schema.ts CommandPlaceholderSchema.
-//
-// `Description` and `DefaultValue` are nullable in the TS schema with a
-// default of `null`. Decoding accepts JSON null; pointers are nil when null
-// or absent.
+// CommandPlaceholder is one entry of CommandProposal.Placeholders.
+// `Description` and `DefaultValue` may be JSON null or absent; in both
+// cases the pointers decode as nil.
 type CommandPlaceholder struct {
 	Name         string  `json:"name"`
 	Prompt       string  `json:"prompt"`
@@ -22,26 +20,25 @@ type CommandPlaceholder struct {
 	DefaultValue *string `json:"defaultValue,omitempty"`
 }
 
-// ClarificationOption mirrors src/llm/schema.ts ClarificationOptionSchema.
 type ClarificationOption struct {
 	Label       string  `json:"label"`
 	Value       string  `json:"value"`
 	Description *string `json:"description,omitempty"`
 }
 
-// CommandArgv mirrors `argv` of CommandProposalSchema (object | null).
+// CommandArgv is the optional argv form of a CommandProposal command.
 type CommandArgv struct {
 	Program string   `json:"program"`
 	Args    []string `json:"args"`
 }
 
-// CommandAlternative mirrors entries of `alternatives` in CommandProposalSchema.
+// CommandAlternative is one entry of CommandProposal.Alternatives.
 type CommandAlternative struct {
 	Label   string `json:"label"`
 	Command string `json:"command"`
 }
 
-// CommandProposal mirrors src/llm/schema.ts CommandProposalSchema.
+// CommandProposal is the model's proposed command.
 //
 // IMPORTANT: this struct (and its schema) MUST NOT contain risk, allow, warn,
 // or block fields. That exclusion is part of the safety contract — see
@@ -61,7 +58,6 @@ type CommandProposal struct {
 	ClarificationOptions  []ClarificationOption `json:"clarificationOptions"`
 }
 
-// AnswerResponse mirrors src/llm/schema.ts AnswerResponseSchema.
 type AnswerResponse struct {
 	Intent                string                `json:"intent"`
 	Answer                string                `json:"answer"`
@@ -82,10 +78,7 @@ const (
 )
 
 // LLMResponse is the discriminated union returned by ContinueConversation.
-//
-// The TS shape is a discriminatedUnion("kind", [...]) over the command
-// proposal and answer response. We model it as a tagged struct: the caller
-// inspects Kind and reads the corresponding inner pointer.
+// Callers inspect Kind and read the matching inner pointer.
 type LLMResponse struct {
 	Kind    ResponseKind     `json:"kind"`
 	Command *CommandProposal `json:"-"`
@@ -93,7 +86,7 @@ type LLMResponse struct {
 }
 
 // MarshalJSON serializes LLMResponse as a flat object with the `kind`
-// discriminator + the inner shape's fields, matching the TS wire format.
+// discriminator + the inner shape's fields.
 func (r LLMResponse) MarshalJSON() ([]byte, error) {
 	switch r.Kind {
 	case KindCommand:
@@ -127,7 +120,7 @@ func marshalWithKind(value any, kind ResponseKind) ([]byte, error) {
 	return append(out, inner[1:]...), nil
 }
 
-// ----- JSON Schema construction (manual, mirrors zod source) -----
+// ----- JSON Schema construction -----
 
 func nullable(typeStr string) any {
 	return map[string]any{"type": []any{typeStr, "null"}}
@@ -155,8 +148,7 @@ func placeholderSchema() map[string]any {
 			"description":  nullable("string"),
 			"defaultValue": nullable("string"),
 		},
-		// `description` and `defaultValue` have `.default(null)` in zod →
-		// optional in input. `name` and `prompt` are required.
+		// `description` and `defaultValue` are nullable and optional.
 		"required": []string{"name", "prompt"},
 	}
 }
@@ -228,9 +220,9 @@ func commandProposalSchemaMap() map[string]any {
 				"maxItems": 4,
 			},
 		},
-		// `placeholders`, `alternatives`, `clarificationOptions` have `.default([])`
-		// → optional in input. The other non-defaulted, non-optional fields stay
-		// required, including the nullable `argv` and `clarificationQuestion`.
+		// `placeholders`, `alternatives`, `clarificationOptions` are optional;
+		// the rest (including the nullable `argv` and `clarificationQuestion`)
+		// are required.
 		"required": []string{
 			"intent",
 			"command",
@@ -446,11 +438,11 @@ func ValidateCommandProposal(value any) (CommandProposal, error) {
 	if err := commandValidator.Validate(v); err != nil {
 		return CommandProposal{}, err
 	}
-	withDefaults := applyCommandProposalDefaults(v)
 	var out CommandProposal
-	if err := decodeStrict(withDefaults, &out); err != nil {
+	if err := decodeStrict(v, &out); err != nil {
 		return CommandProposal{}, err
 	}
+	normalizeCommandProposal(&out)
 	return out, nil
 }
 
@@ -467,91 +459,39 @@ func ValidateAnswerResponse(value any) (AnswerResponse, error) {
 	if err := answerValidator.Validate(v); err != nil {
 		return AnswerResponse{}, err
 	}
-	withDefaults := applyAnswerResponseDefaults(v)
 	var out AnswerResponse
-	if err := decodeStrict(withDefaults, &out); err != nil {
+	if err := decodeStrict(v, &out); err != nil {
 		return AnswerResponse{}, err
 	}
+	normalizeAnswerResponse(&out)
 	return out, nil
 }
 
-// applyCommandProposalDefaults fills in zod defaults that the schema treats
-// as optional in input but produces in output: empty arrays for placeholders,
-// alternatives, clarificationOptions; nulls for description/defaultValue.
-func applyCommandProposalDefaults(value any) any {
-	m, ok := value.(map[string]any)
-	if !ok {
-		return value
+// normalizeCommandProposal replaces nil slices with empty slices so callers
+// can treat the slice fields as always-non-nil regardless of whether the
+// model emitted them.
+func normalizeCommandProposal(p *CommandProposal) {
+	if p.Placeholders == nil {
+		p.Placeholders = []CommandPlaceholder{}
 	}
-	out := cloneMap(m)
-	if _, ok := out["placeholders"]; !ok {
-		out["placeholders"] = []any{}
+	if p.Alternatives == nil {
+		p.Alternatives = []CommandAlternative{}
 	}
-	if _, ok := out["alternatives"]; !ok {
-		out["alternatives"] = []any{}
+	if p.ClarificationOptions == nil {
+		p.ClarificationOptions = []ClarificationOption{}
 	}
-	if _, ok := out["clarificationOptions"]; !ok {
-		out["clarificationOptions"] = []any{}
-	}
-	if phs, ok := out["placeholders"].([]any); ok {
-		for i, ph := range phs {
-			if pm, ok := ph.(map[string]any); ok {
-				phs[i] = applyPlaceholderDefaults(pm)
-			}
-		}
-	}
-	if cos, ok := out["clarificationOptions"].([]any); ok {
-		for i, co := range cos {
-			if cm, ok := co.(map[string]any); ok {
-				cos[i] = applyClarificationOptionDefaults(cm)
-			}
-		}
-	}
-	return out
 }
 
-func applyAnswerResponseDefaults(value any) any {
-	m, ok := value.(map[string]any)
-	if !ok {
-		return value
+func normalizeAnswerResponse(a *AnswerResponse) {
+	if a.Citations == nil {
+		a.Citations = []string{}
 	}
-	out := cloneMap(m)
-	if _, ok := out["citations"]; !ok {
-		out["citations"] = []any{}
+	if a.Warnings == nil {
+		a.Warnings = []string{}
 	}
-	if _, ok := out["warnings"]; !ok {
-		out["warnings"] = []any{}
+	if a.ClarificationOptions == nil {
+		a.ClarificationOptions = []ClarificationOption{}
 	}
-	if _, ok := out["clarificationOptions"]; !ok {
-		out["clarificationOptions"] = []any{}
-	}
-	if cos, ok := out["clarificationOptions"].([]any); ok {
-		for i, co := range cos {
-			if cm, ok := co.(map[string]any); ok {
-				cos[i] = applyClarificationOptionDefaults(cm)
-			}
-		}
-	}
-	return out
-}
-
-func applyPlaceholderDefaults(m map[string]any) map[string]any {
-	out := cloneMap(m)
-	if _, ok := out["description"]; !ok {
-		out["description"] = nil
-	}
-	if _, ok := out["defaultValue"]; !ok {
-		out["defaultValue"] = nil
-	}
-	return out
-}
-
-func applyClarificationOptionDefaults(m map[string]any) map[string]any {
-	out := cloneMap(m)
-	if _, ok := out["description"]; !ok {
-		out["description"] = nil
-	}
-	return out
 }
 
 // normalizeValidationInput converts either []byte/string/json.RawMessage or
@@ -584,9 +524,8 @@ func decodeStrict(value any, target any) error {
 	return dec.Decode(target)
 }
 
-// ParseLLMResponsePayload mirrors src/llm/schema.ts parseLLMResponsePayload.
-//
-// Tries CommandProposal, then AnswerResponse, then the strict union.
+// ParseLLMResponsePayload tries CommandProposal, then AnswerResponse, then
+// the strict union, and returns the first match.
 func ParseLLMResponsePayload(payload []byte) (LLMResponse, error) {
 	if err := ensureSchemas(); err != nil {
 		return LLMResponse{}, err

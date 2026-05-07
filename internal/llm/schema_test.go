@@ -200,7 +200,7 @@ func TestSchemaSC13_EmptyCommand(t *testing.T) {
 
 // ParseLLMResponsePayload routing: if the payload satisfies CommandProposal
 // alone, it must be tagged kind=command without requiring an explicit kind
-// discriminator. Mirror of the TS attempt order.
+// discriminator.
 func TestParseLLMResponsePayload_RoutesByShape(t *testing.T) {
 	cmd, _ := json.Marshal(minimalCommandProposal())
 	parsed, err := llm.ParseLLMResponsePayload(cmd)

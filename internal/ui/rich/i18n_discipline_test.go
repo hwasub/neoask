@@ -20,7 +20,7 @@ import (
 func TestRichUIHasNoInlineUserFacingLiterals(t *testing.T) {
 	t.Parallel()
 	roots := []string{".", "screens"}
-	// Words that surface in the rich UI in TS — must not appear inline in
+	// User-facing words that surface in the rich UI must not appear inline in
 	// Go source files. ANY occurrence is a violation.
 	forbidden := []string{
 		"Run this command?",

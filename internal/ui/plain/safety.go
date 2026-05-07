@@ -7,9 +7,8 @@ import (
 	"github.com/hwasub/neoask/internal/safety"
 )
 
-// RenderSafety mirrors src/ui/safety.ts renderSafety.
-//
-// Plain mode produces no ANSI; verdict badges are bracketed plain-text labels.
+// RenderSafety renders a safety result without ANSI styling. Verdict badges
+// are bracketed plain-text labels.
 func RenderSafety(result safety.SafetyCheckResult) string {
 	lines := []string{
 		i18n.T("ui.plain.section.safety"),
@@ -39,7 +38,6 @@ func RenderSafety(result safety.SafetyCheckResult) string {
 	return strings.Join(lines, "\n")
 }
 
-// SummarizeSafety mirrors src/ui/safety.ts summarizeSafety.
 func SummarizeSafety(result safety.SafetyCheckResult) string {
 	if result.Verdict == safety.VerdictAllow {
 		return i18n.T("ui.plain.safety.summary.allow")

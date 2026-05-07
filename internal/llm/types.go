@@ -23,8 +23,8 @@ const (
 	ModeAnswer  ResponseMode = "answer"
 )
 
-// Provider mirrors config.LLMProvider but lives in this package so adapters
-// can reference it without a config import cycle. Values are string-equal.
+// Provider lives in this package so adapters can reference it without a
+// config import cycle. Values are string-equal to config.LLMProvider.
 type Provider string
 
 const (
@@ -33,20 +33,17 @@ const (
 	ProviderOpenAICompatible Provider = "openai-compatible"
 )
 
-// ProviderCapabilities mirrors config.ProviderCapabilities. Adapters branch
-// on these flags; the registry copies them out of ModelConfig.
+// ProviderCapabilities is re-exported from config. Adapters branch on these
+// flags; the registry copies them out of ModelConfig.
 type ProviderCapabilities = config.ProviderCapabilities
 
-// StdinConfig mirrors src/llm/types.ts StdinConfig.
 type StdinConfig struct {
 	Enabled             bool `json:"enabled"`
 	MaxBytes            int  `json:"maxBytes"`
 	HistoryPreviewBytes int  `json:"historyPreviewBytes"`
 }
 
-// StdinContext mirrors src/llm/types.ts StdinContext.
-//
-// Pointer fields use omitempty so absent values match TS `undefined`.
+// StdinContext describes captured stdin content fed to the LLM.
 type StdinContext struct {
 	Present        bool    `json:"present"`
 	Bytes          int     `json:"bytes"`
@@ -56,13 +53,11 @@ type StdinContext struct {
 	Notice         *string `json:"notice,omitempty"`
 }
 
-// ProjectContext mirrors src/llm/types.ts ProjectContext.
 type ProjectContext struct {
 	Markers         []string          `json:"markers"`
 	PackageScripts  map[string]string `json:"packageScripts,omitempty"`
 }
 
-// GitContext mirrors src/llm/types.ts GitContext.
 type GitContext struct {
 	IsRepository  bool     `json:"isRepository"`
 	Branch        string   `json:"branch,omitempty"`
@@ -71,7 +66,6 @@ type GitContext struct {
 	BranchVerbose string   `json:"branchVerbose,omitempty"`
 }
 
-// RuntimeContext mirrors src/llm/types.ts RuntimeContext.
 type RuntimeContext struct {
 	Cwd          string         `json:"cwd"`
 	OS           platform.OS    `json:"os"`
@@ -84,18 +78,16 @@ type RuntimeContext struct {
 	Project      ProjectContext `json:"project"`
 }
 
-// ConversationTurn mirrors src/llm/types.ts ConversationTurn. Roles are
-// constrained to "user" or "assistant" by the prompt builder.
+// ConversationTurn carries a single role/content pair. Roles are constrained
+// to "user" or "assistant" by the prompt builder.
 type ConversationTurn struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
 
 // ExecutionResult is a minimal mirror of internal/executor.ExecutionResult.
-//
-// We re-declare it here (instead of importing the executor) so the LLM
-// package keeps its no-side-effect surface — internal/executor will land in
-// S4 and import this type via a thin adapter at the call site.
+// We re-declare it here so the LLM package keeps a no-side-effect surface
+// without importing internal/executor.
 type ExecutionResult struct {
 	ExitCode       int    `json:"exitCode"`
 	Signal         string `json:"signal,omitempty"`
@@ -106,7 +98,6 @@ type ExecutionResult struct {
 	StderrTruncated bool  `json:"stderrTruncated,omitempty"`
 }
 
-// CommandGenerationInput mirrors src/llm/types.ts CommandGenerationInput.
 type CommandGenerationInput struct {
 	UserPrompt   string             `json:"userPrompt"`
 	ResponseMode ResponseMode       `json:"responseMode"`
@@ -119,10 +110,9 @@ type CommandGenerationInput struct {
 	Conversation []ConversationTurn `json:"conversation,omitempty"`
 }
 
-// ConversationInput mirrors src/llm/types.ts ConversationInput.
-//
-// `ResponseMode` may be "command", "answer", or "auto" (sentinel "auto" is
-// represented as the empty string when absent).
+// ConversationInput is the continuation request. `ResponseMode` may be
+// "command", "answer", or "auto" (the "auto" sentinel is represented as the
+// empty string when absent).
 type ConversationInput struct {
 	SessionID           string                    `json:"sessionId"`
 	UserMessage         string                    `json:"userMessage"`
@@ -137,13 +127,11 @@ type ConversationInput struct {
 	LastExecutionResult *ExecutionResult          `json:"lastExecutionResult,omitempty"`
 }
 
-// ModelValidationResult mirrors src/llm/types.ts ModelValidationResult.
 type ModelValidationResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
 }
 
-// ModelInfo mirrors src/llm/types.ts ModelInfo.
 type ModelInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`

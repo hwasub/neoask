@@ -10,10 +10,7 @@ import (
 
 // FallbackRule is the declarative shape of a single regex-based rule. It is
 // turned into a compiled rule (`compiledFallbackRule`) at engine construction.
-//
-// Pattern uses RE2 syntax (Go's `regexp`). The TS originals only used
-// constructs that map 1:1 to RE2 (\b, character classes, alternation,
-// non-capturing groups), so this is a direct port of `src/safety/fallback.ts`.
+// Pattern uses RE2 syntax (Go's `regexp`).
 type FallbackRule struct {
 	RuleID         string
 	Severity       SafetySeverity
@@ -21,14 +18,13 @@ type FallbackRule struct {
 	CaseInsensitive bool
 
 	// TitleKey / MessageKey identify the i18n strings that name and describe
-	// this rule when surfaced to the user. The TS originals stored English
-	// strings inline; here we keep stable bundle keys instead.
+	// this rule when surfaced to the user.
 	TitleKey   string
 	MessageKey string
 }
 
 // BLOCK_RULES — verdict=block on any match. Order is significant: the first
-// matching rule wins, mirroring the TS implementation.
+// matching rule wins.
 var BLOCK_RULES = []FallbackRule{
 	{
 		RuleID:     "rm_rf_root",

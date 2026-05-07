@@ -21,12 +21,10 @@ const (
 	openAIContinueSchemaTag = "continue_response"
 )
 
-// OpenAIAdapter mirrors src/llm/adapters/openai.ts with the same three-tier
-// fallback strategy: Responses API structured output → Chat Completions
-// JSON Schema → Chat Completions json_object + repair prompt.
-//
-// In practice we attempt them in order based on capabilities + the schema
-// being requested.
+// OpenAIAdapter speaks the OpenAI API with a three-tier fallback strategy:
+// Responses API structured output → Chat Completions JSON Schema → Chat
+// Completions json_object + repair prompt. We attempt them in order based on
+// capabilities + the schema being requested.
 type OpenAIAdapter struct {
 	cfg     config.ModelConfig
 	apiKey  string
@@ -204,14 +202,11 @@ func requestAndValidateOpenAI[T any](
 }
 
 // requestText implements the three-tier fallback. We attempt the Responses
-// API first when the provider exposes structured output; on certain
-// fallback signals (501/422 with structured-output errors) we drop down to
+// API first when the provider exposes structured output; on certain fallback
+// signals (501/422 with structured-output errors) we drop down to
 // chat/completions JSON Schema; finally we fall through to json_object.
-//
-// The TS version dispatched on whether `client.responses?.parse` was present;
-// we approximate that by always attempting Responses first when the model is
-// configured for structured output. Since we hand-roll HTTP, the downgrade is
-// driven by status codes / error bodies returned by the server.
+// The downgrade is driven by status codes / error bodies returned by the
+// server.
 func (a *OpenAIAdapter) requestText(ctx context.Context, messages []llm.PromptMessage, schemaName string) (string, error) {
 	useStructured := a.cfg.Capabilities.StructuredOutput && schemaName != openAIContinueSchemaTag
 
@@ -399,9 +394,7 @@ func (a *OpenAIAdapter) validationProbe(ctx context.Context, cfg config.ModelCon
 
 // isStructuredOutputDowngrade returns true when an error indicates the server
 // rejected our structured-output payload (404 not found, 422 unprocessable,
-// 400 with body containing "json_schema"). The TS adapter handled this by
-// dispatching on which client method was available; here we inspect the
-// returned error.
+// 400 with body containing "json_schema").
 func isStructuredOutputDowngrade(err error) bool {
 	if err == nil {
 		return false

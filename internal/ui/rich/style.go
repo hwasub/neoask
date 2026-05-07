@@ -6,8 +6,6 @@ package rich
 
 import "github.com/charmbracelet/lipgloss"
 
-// Palette mirrors the TS chalk colors used in src/ui/rich/*.tsx as closely
-// as the 256-color palette permits.
 var (
 	colorMuted   = lipgloss.Color("245") // gray
 	colorAccent  = lipgloss.Color("51")  // cyan

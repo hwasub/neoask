@@ -1,6 +1,5 @@
 package ask
 
-// DecisionType mirrors src/ui/prompts.ts DecisionType.
 type DecisionType string
 
 const (
@@ -13,10 +12,8 @@ const (
 	DecisionCancel           DecisionType = "cancel"
 )
 
-// Decision mirrors src/ui/prompts.ts Decision.
-//
-// Index is meaningful only when Type == DecisionRunAlternative; it indexes
-// into proposal.Alternatives.
+// Decision is the user's reply to a prompt. Index is meaningful only when
+// Type == DecisionRunAlternative; it indexes into proposal.Alternatives.
 type Decision struct {
 	Type  DecisionType
 	Index int

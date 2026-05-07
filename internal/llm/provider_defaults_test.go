@@ -18,7 +18,7 @@ func TestProviderDefaultsPD1_ModelEnvOverride(t *testing.T) {
 	d2 := llm.GetProviderDefaults(llm.ProviderOpenAICompatible, llm.MapEnv{})
 	assert.Equal(t, "openrouter/auto", d2.Model)
 
-	// Empty env value is not applied (mirrors TS behavior of `?? metadata.model`).
+	// Empty env value is not applied; the static default survives.
 	envEmpty := llm.MapEnv{"OPENROUTER_API_MODEL": ""}
 	d3 := llm.GetProviderDefaults(llm.ProviderOpenAICompatible, envEmpty)
 	assert.Equal(t, "openrouter/auto", d3.Model)

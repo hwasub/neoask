@@ -13,8 +13,6 @@ var (
 
 // NormalizeCommandForFallback strips comment-only lines, collapses
 // `\<newline>` continuations and whitespace runs, and trims the result.
-//
-// 1:1 port of `src/safety/normalize.ts`.
 func NormalizeCommandForFallback(command string) string {
 	lines := strings.Split(command, "\n")
 	kept := lines[:0]

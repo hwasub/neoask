@@ -7,11 +7,9 @@ import (
 	"github.com/hwasub/neoask/internal/shell"
 )
 
-// PlaceholdersForCommand mirrors src/utils/shell.ts placeholdersForCommand.
-//
-// It returns one CommandPlaceholder per unresolved <UPPER_TOKEN> in the
-// proposal's command, looking up known descriptors first and synthesizing a
-// default ("Value for X") when the model didn't ship one.
+// PlaceholdersForCommand returns one CommandPlaceholder per unresolved
+// <UPPER_TOKEN> in the proposal's command, looking up known descriptors first
+// and synthesizing a default ("Value for X") when the model didn't ship one.
 func PlaceholdersForCommand(proposal *llm.CommandProposal) []llm.CommandPlaceholder {
 	if proposal == nil {
 		return nil
@@ -35,7 +33,6 @@ func PlaceholdersForCommand(proposal *llm.CommandProposal) []llm.CommandPlacehol
 	return out
 }
 
-// ProposalFromPlaceholderValues mirrors src/utils/shell.ts proposalFromPlaceholderValues.
 func ProposalFromPlaceholderValues(previous llm.CommandProposal, values map[string]string) llm.CommandProposal {
 	command := shell.SubstitutePlaceholders(previous.Command, values)
 	alternatives := make([]llm.CommandAlternative, len(previous.Alternatives))
@@ -62,7 +59,6 @@ func ProposalFromPlaceholderValues(previous llm.CommandProposal, values map[stri
 	return out
 }
 
-// ProposalFromEditedCommand mirrors src/utils/shell.ts proposalFromEditedCommand.
 func ProposalFromEditedCommand(previous llm.CommandProposal, command string, sh platform.Shell) llm.CommandProposal {
 	shellLabel := string(sh)
 	if sh == platform.ShellUnknown {
@@ -72,7 +68,6 @@ func ProposalFromEditedCommand(previous llm.CommandProposal, command string, sh 
 	return proposalFromCommand(previous, command, explanation)
 }
 
-// ProposalFromSuggestedCommand mirrors src/utils/shell.ts proposalFromSuggestedCommand.
 func ProposalFromSuggestedCommand(previous llm.CommandProposal, command string) llm.CommandProposal {
 	return proposalFromCommand(previous, command, i18n.T("shell.proposal.alternative_explanation"))
 }

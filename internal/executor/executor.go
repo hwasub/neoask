@@ -23,10 +23,9 @@ import (
 	"strings"
 )
 
-// ExecutionResult mirrors src/core/executor.ts ExecutionResult.
-//
-// ExitCode is a *int so the absent value (process killed by signal before
-// exit) can be distinguished from exit code 0.
+// ExecutionResult is the persisted outcome of running a CommandProposal.
+// ExitCode is *int so the absent value (process killed by signal before exit)
+// is distinguishable from exit code 0.
 type ExecutionResult struct {
 	Command       string `json:"command"`
 	ExecutionMode string `json:"executionMode"`
@@ -39,8 +38,7 @@ type ExecutionResult struct {
 	StderrPreview string `json:"stderrPreview,omitempty"`
 }
 
-// Options configures a single ExecuteCommand call. Zero values fall back to
-// the same defaults as the TS executor.
+// Options configures a single ExecuteCommand call.
 type Options struct {
 	Cwd                   string
 	Shell                 string

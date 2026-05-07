@@ -9,11 +9,10 @@ import (
 	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
-// BuildOptions is the surface required to construct a rich UI runtime.
-//
-// `StdinIsTTY/StdoutIsTTY/StderrIsTTY` mirror what the CLI already detects.
-// When any of them is false, BuildRichPromptIO falls back to plain.New so the
-// caller can treat rich/plain selection as a single decision point.
+// BuildOptions is the surface required to construct a rich UI runtime. When
+// any of `StdinIsTTY/StdoutIsTTY/StderrIsTTY` is false, BuildRichPromptIO
+// falls back to plain.New so the caller can treat rich/plain selection as a
+// single decision point.
 type BuildOptions struct {
 	Stdin       io.Reader
 	Stdout      io.Writer
@@ -83,11 +82,7 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 func buildPlainFallback(opts BuildOptions) Built {
 	plainIO := plain.New(opts.Stdin, opts.Stderr)
 	bannerRenderer := func(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, notes []FollowUpNote) string {
-		converted := make([]plain.FollowUpNote, len(notes))
-		for i, n := range notes {
-			converted[i] = plain.FollowUpNote{Question: n.Question, Answer: n.Answer}
-		}
-		return plain.RenderProposal(proposal, result, opts.StdinCtx, converted)
+		return plain.RenderProposal(proposal, result, opts.StdinCtx, notes)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		return plain.RenderAnswer(answer, nil)

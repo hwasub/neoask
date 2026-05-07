@@ -373,8 +373,7 @@ func concat(parts ...[]choiceEntry) []choiceEntry {
 	return out
 }
 
-// decisionHotkey mirrors src/ui/rich/choiceHelpers.ts decisionHotkey. The
-// switch is exhaustive over ask.DecisionType: a future variant added
+// decisionHotkey is exhaustive over ask.DecisionType: a future variant added
 // without a hotkey here would silently collide with cancel ("q"). The
 // companion test TestDecisionHotkeyExhaustive asserts every DecisionType
 // maps to a unique hotkey so that regression is caught at CI time.

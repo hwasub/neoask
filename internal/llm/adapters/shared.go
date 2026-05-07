@@ -25,16 +25,16 @@ const (
 	schemaPreviewTailBytes    = 200
 )
 
-// AdapterValidationResult mirrors the TS shared module's discriminated
-// success/error tuple. Generic version drops in cleanly via Go 1.18+.
+// AdapterValidationResult is the discriminated success/error tuple returned
+// by per-adapter validation helpers.
 type AdapterValidationResult[T any] struct {
 	OK    bool
 	Value T
 	Err   error
 }
 
-// DebugEmitter is the per-adapter debug callback. It mirrors the TS
-// AdapterDebugEmitter; phase + message + optional structured data.
+// DebugEmitter is the per-adapter debug callback: phase + message + optional
+// structured data.
 type DebugEmitter func(phase, message string, data any)
 
 // SchemaRepairOptions bundles every knob requestAndValidateWithRepair needs.
@@ -57,8 +57,9 @@ type SchemaRepairOptions[TInput any, TOutput any, TValue any] struct {
 	SummarizeOutput      func(out TOutput) any
 }
 
-// RequestAndValidateWithRepair mirrors src/llm/adapters/shared.ts
-// requestAndValidateWithRepair.
+// RequestAndValidateWithRepair runs Request once; on validation failure it
+// runs Request again with RepairInput (typically with a schema-repair user
+// message appended) and validates the second response.
 func RequestAndValidateWithRepair[TInput any, TOutput any, TValue any](
 	ctx context.Context,
 	opts SchemaRepairOptions[TInput, TOutput, TValue],
@@ -149,12 +150,10 @@ func errorMessage(err error) string {
 	return err.Error()
 }
 
-// WithTransientRetry mirrors src/llm/adapters/shared.ts withTransientRetry.
-//
-// Auth errors (401/403) are not retried; other errors that look transient
-// (network, timeout, 5xx, 408/409/429) get one retry. mapError is invoked on
-// the failing error before it surfaces to the caller, allowing adapters to
-// turn raw transport errors into typed LLMErrors with provider/model labels.
+// WithTransientRetry runs op once; on a transient error (network, timeout,
+// 5xx, 408/409/429) it runs op a second time. Auth errors (401/403) are not
+// retried. mapError is invoked on the failing error before it surfaces, so
+// adapters can turn raw transport errors into typed LLMErrors.
 func WithTransientRetry[T any](
 	ctx context.Context,
 	op func(ctx context.Context) (T, error),
@@ -199,7 +198,7 @@ func (e *httpStatusError) Error() string     { return e.cause.Error() }
 func (e *httpStatusError) Unwrap() error     { return e.cause }
 func (e *httpStatusError) HTTPStatus() int   { return e.status }
 
-// IsAuthError reports whether err carries a 401 or 403 status (mirrors TS).
+// IsAuthError reports whether err carries a 401 or 403 status.
 func IsAuthError(err error) bool {
 	if err == nil {
 		return false
@@ -210,7 +209,8 @@ func IsAuthError(err error) bool {
 	return false
 }
 
-// IsTransientError mirrors src/llm/adapters/shared.ts isTransientError.
+// IsTransientError reports whether err is a network/timeout/5xx-class error
+// that should be retried once.
 func IsTransientError(err error) bool {
 	if err == nil {
 		return false
@@ -222,9 +222,7 @@ func IsTransientError(err error) bool {
 	if matchTransient.MatchString(msg) {
 		return true
 	}
-	// In the TS code, `error instanceof TypeError` (network-layer issues from
-	// fetch) was treated as transient. Go's net.OpError fills that role; we
-	// detect it by the error message above.
+	// Go net.OpError values are detected via the error-message regex above.
 	return false
 }
 
@@ -244,7 +242,8 @@ func errorStatus(err error) (int, bool) {
 	return 0, false
 }
 
-// ValidationReason mirrors src/llm/adapters/shared.ts validationReason.
+// ValidationReason summarizes a provider validation error as a short string
+// suitable for surfacing through ModelValidationResult.Message.
 func ValidationReason(err error) string {
 	if err == nil {
 		return "unknown provider error"
@@ -269,10 +268,8 @@ func ValidationReason(err error) string {
 
 var matchTimeout = regexp.MustCompile(`(?i)timeout`)
 
-// NormalizeLLMError mirrors src/llm/adapters/shared.ts normalizeLLMError.
-//
-// If err is already a typed *LLMError, return it unchanged; otherwise build
-// a typed error keyed by `llm.error.request_failed` with a redacted message.
+// NormalizeLLMError returns err unchanged if it is already a typed *LLMError;
+// otherwise it wraps it as `llm.error.request_failed` with a redacted message.
 func NormalizeLLMError(err error, provider, model string) error {
 	if err == nil {
 		return nil
@@ -288,7 +285,8 @@ func NormalizeLLMError(err error, provider, model string) error {
 	).WithCause(err)
 }
 
-// ValidationLLMError mirrors src/llm/adapters/shared.ts validationLLMError.
+// ValidationLLMError wraps an error from a validation probe as a typed
+// `llm.error.validation_failed` LLMError, preserving an existing typed error.
 func ValidationLLMError(err error, provider, model string) error {
 	if err == nil {
 		return nil
@@ -307,11 +305,9 @@ func ValidationLLMError(err error, provider, model string) error {
 	).WithCause(err)
 }
 
-// ResolveAPIKey mirrors src/llm/adapters/shared.ts resolveApiKey.
-//
-// Pulls the key from cfg.APIKey (literal) or cfg.APIKeyEnv (env name) via the
-// hermetic Env. Returns a typed ConfigError if neither yields a non-empty
-// value.
+// ResolveAPIKey pulls the key from cfg.APIKey (literal) or cfg.APIKeyEnv (env
+// name) via the hermetic Env. Returns a typed ConfigError if neither yields a
+// non-empty value.
 func ResolveAPIKey(cfg config.ModelConfig, env llm.Env) (string, error) {
 	if cfg.APIKey != nil && *cfg.APIKey != "" {
 		return *cfg.APIKey, nil
@@ -333,9 +329,8 @@ func ResolveAPIKey(cfg config.ModelConfig, env llm.Env) (string, error) {
 	)
 }
 
-// StripJSONFence mirrors src/llm/adapters/shared.ts stripJsonFence (private).
-//
-// Removes a single optional ```json ... ``` fence, then trims whitespace.
+// StripJSONFence removes a single optional ```json ... ``` fence and trims
+// whitespace.
 func StripJSONFence(text string) string {
 	trimmed := strings.TrimSpace(text)
 	if m := jsonFencePattern.FindStringSubmatch(trimmed); m != nil {
@@ -347,12 +342,8 @@ func StripJSONFence(text string) string {
 // (?is) flags = case-insensitive, dot-matches-newlines.
 var jsonFencePattern = regexp.MustCompile("(?is)^```(?:json)?\\s*([\\s\\S]*?)\\s*```$")
 
-// ValidateProviderJSON mirrors src/llm/adapters/shared.ts validateProviderJson
-// for a CommandProposal- or AnswerResponse-typed result.
-//
-// It strips an optional JSON fence, parses strictly, and runs the schema
-// validator. Returns a tagged result that the caller hands to the
-// schema-repair retry helper.
+// ValidateFunc is invoked by ValidateProviderText after the JSON fence has
+// been stripped and the body parsed; it runs the typed schema validator.
 type ValidateFunc[T any] func(value any) (T, error)
 
 // ValidateProviderText runs `validate` on the parsed JSON body of the text.

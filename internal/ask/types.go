@@ -5,11 +5,10 @@
 // subprocess invocation, AppendHistory for history persistence.
 package ask
 
-// AskCliOptions mirrors src/commands/askTypes.ts AskCliOptions.
-//
-// Fields are plain bools (zero == not set). Where the TS side has tristate
-// semantics (--no-stdin overriding --stdin etc.), the CLI layer in
-// internal/cli normalizes those flags before constructing this struct.
+// AskCliOptions are the parsed flag values for the ask command. Fields are
+// plain bools (zero == not set); tristate semantics like --no-stdin
+// overriding --stdin are normalized in internal/cli before this struct is
+// built.
 type AskCliOptions struct {
 	Command bool
 	Answer  bool

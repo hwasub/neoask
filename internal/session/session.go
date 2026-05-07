@@ -18,7 +18,6 @@ import (
 const turnContentTruncationBytes = 12000
 const previewTruncationBytes = 8192
 
-// Session mirrors src/core/session.ts Session.
 type Session struct {
 	ID                  string
 	Turns               []llm.ConversationTurn
@@ -65,7 +64,7 @@ func RecordExecution(s Session, result executor.ExecutionResult) Session {
 	return s
 }
 
-// SummarizeAssistantTurnInput mirrors the values param of summarizeAssistantTurn.
+// SummarizeAssistantTurnInput is the values bundle for SummarizeAssistantTurn.
 type SummarizeAssistantTurnInput struct {
 	Proposal  *llm.CommandProposal
 	Safety    *safety.SafetyCheckResult
@@ -73,10 +72,8 @@ type SummarizeAssistantTurnInput struct {
 	Answer    *llm.AnswerResponse
 }
 
-// SummarizeAssistantTurn mirrors src/core/session.ts summarizeAssistantTurn.
-//
-// The values are JSON-encoded into the assistant turn content, then redacted
-// and truncated to 12 000 bytes (UTF-8 boundary safe).
+// SummarizeAssistantTurn JSON-encodes the values into an assistant turn,
+// redacted and truncated to 12 000 bytes (UTF-8 boundary safe).
 func SummarizeAssistantTurn(values SummarizeAssistantTurnInput) llm.ConversationTurn {
 	payload := map[string]any{}
 	if values.Proposal != nil {

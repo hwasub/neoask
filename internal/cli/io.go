@@ -2,9 +2,10 @@ package cli
 
 import (
 	"os"
-	"strings"
 
 	"github.com/charmbracelet/x/term"
+
+	"github.com/hwasub/neoask/internal/platform"
 )
 
 // termSize returns the current terminal size of stdout. Wrap so we can
@@ -13,17 +14,7 @@ func termSize() (int, int, error) {
 	return term.GetSize(os.Stdout.Fd())
 }
 
-func envMap() map[string]string {
-	out := make(map[string]string, 32)
-	for _, kv := range os.Environ() {
-		eq := strings.IndexByte(kv, '=')
-		if eq <= 0 {
-			continue
-		}
-		out[kv[:eq]] = kv[eq+1:]
-	}
-	return out
-}
+func envMap() platform.MapEnv { return platform.OSEnv() }
 
 // isStdinTTY / isStdoutTTY / isStderrTTY rely on charmbracelet/x/term's
 // syscall-based check, which correctly distinguishes interactive terminals

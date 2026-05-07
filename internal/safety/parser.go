@@ -10,8 +10,8 @@ import (
 )
 
 // TirithProcessResult captures the wire output of a tirith subprocess
-// invocation. ExitCode is `*int` because a process killed by a signal or
-// aborted before exit has no exit code (TS: `null`); we preserve that.
+// invocation. ExitCode is `*int` so a process killed by a signal or aborted
+// before exit (no exit code) is distinguishable from exit code 0.
 type TirithProcessResult struct {
 	Stdout   string
 	Stderr   string
@@ -27,8 +27,7 @@ var (
 )
 
 // ParseTirithResult turns a (`stdout`, `stderr`, `exitCode`, `timedOut`) tuple
-// into a `SafetyCheckResult` with `Source="tirith"`. Behavior matches the TS
-// `parseTirithResult` byte-for-byte (synonyms, ordering of heuristics).
+// into a `SafetyCheckResult` with `Source="tirith"`.
 func ParseTirithResult(result TirithProcessResult) SafetyCheckResult {
 	if result.TimedOut {
 		return SafetyCheckResult{

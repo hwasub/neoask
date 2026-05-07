@@ -6,11 +6,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// LoadingModel renders a spinner with a status label.
-//
-// Mirrors src/ui/rich/screens.tsx LoadingScreen. Used by adapters that wrap
-// long-running work (model calls, safety checks) but is not itself a
-// PromptIO method — it is rendered transiently while a goroutine runs.
+// LoadingModel renders a spinner with a status label. It is rendered
+// transiently while a goroutine runs and is not itself a PromptIO method.
 type LoadingModel struct {
 	Header  string
 	Label   string

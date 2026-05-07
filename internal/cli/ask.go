@@ -65,8 +65,10 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	}
 
 	cwd, _ := os.Getwd()
+	env := envMap()
 	rctx, err := runctx.CollectRuntimeContext(ctx, cfg.Context, runctx.CollectOptions{
 		Cwd:        cwd,
+		Env:        env,
 		UserPrompt: request,
 	})
 	if err != nil {
@@ -86,7 +88,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		StdinIsTTY:  isStdinTTY(),
 		StdoutIsTTY: isStdoutTTY(),
 		StderrIsTTY: isStderrTTY(),
-		Env:         envMap(),
+		Env:         env,
 		Verbose:     options.Verbose,
 		Plain:       options.Plain,
 		Rich:        options.Rich,

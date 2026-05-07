@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 )
 
-// SafetyVerdict mirrors the TS enum exactly: allow|warn|block|error.
+// SafetyVerdict is one of allow|warn|block|error.
 type SafetyVerdict string
 
 const (
@@ -21,7 +21,7 @@ const (
 	VerdictError SafetyVerdict = "error"
 )
 
-// SafetySeverity mirrors the TS enum: info|low|medium|high|critical.
+// SafetySeverity is one of info|low|medium|high|critical.
 type SafetySeverity string
 
 const (

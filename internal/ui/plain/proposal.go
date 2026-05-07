@@ -10,15 +10,9 @@ import (
 	"github.com/hwasub/neoask/internal/shell"
 )
 
-// RenderProposal mirrors src/ui/proposal.ts renderProposal.
-//
-// Plain mode strips ANSI styling. The structure of sections (Input, Command,
-// Why, Values required, Follow-up answers, Alternatives, Safety) matches the
-// TS output byte-for-byte modulo color codes.
+// RenderProposal renders a proposal in plain (non-styled) form. Sections are
+// Input, Command, Why, Values required, Follow-up answers, Alternatives, Safety.
 func RenderProposal(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, stdin *llm.StdinContext, followUpNotes []FollowUpNote) string {
-	if proposal == nil {
-		return ""
-	}
 	lines := []string{}
 
 	if stdin != nil && stdin.Present {

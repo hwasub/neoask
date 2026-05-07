@@ -9,21 +9,17 @@ import (
 	"github.com/hwasub/neoask/internal/safety"
 )
 
-// PromptMessage mirrors src/llm/prompt.ts PromptMessage. Roles are constrained
-// to "system" | "user" | "assistant".
+// PromptMessage carries one role/content pair sent to the model. Roles are
+// constrained to "system" | "user" | "assistant".
 type PromptMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
 
-// turnContentTruncationBytes mirrors the 12 000-byte UTF-8 truncation cap
-// the TS prompt builder applies to every conversation turn.
 const turnContentTruncationBytes = 12000
 
-// BuildSystemInstruction mirrors src/llm/prompt.ts buildSystemInstruction.
-//
-// All strings are looked up via i18n keys so future locales can localize the
-// model contract; the assembly order is fixed.
+// BuildSystemInstruction returns the system message for the given mode.
+// All strings are looked up via i18n keys; the assembly order is fixed.
 func BuildSystemInstruction(mode ResponseMode) string {
 	preamble := i18n.T("llm.prompt.system.preamble")
 	if mode == ModeAnswer {
@@ -32,19 +28,15 @@ func BuildSystemInstruction(mode ResponseMode) string {
 	return preamble + "\n" + i18n.T("llm.prompt.system.command_mode")
 }
 
-// BuildContinuationSystemInstruction mirrors
-// src/llm/prompt.ts buildContinuationSystemInstruction.
 func BuildContinuationSystemInstruction() string {
 	return i18n.T("llm.prompt.system.preamble") + "\n" + i18n.T("llm.prompt.system.continuation_mode")
 }
 
-// BuildPromptMessages mirrors src/llm/prompt.ts buildPromptMessages.
-//
+// BuildPromptMessages assembles the prompt messages for a generation request.
 // Every turn's content is redacted, and the user-controlled portions are
-// UTF-8-truncated to 12 000 bytes. UserPrompt and conversation-turn content
-// are user-controlled and bounded here; the embedded stdin payload has its
-// own (larger) cap in buildStdinPayload, and the runtime-context JSON is
-// bounded by its struct shape.
+// UTF-8-truncated to 12 000 bytes. The embedded stdin payload has its own
+// (larger) cap in buildStdinPayload; runtime-context JSON is bounded by its
+// struct shape.
 func BuildPromptMessages(input CommandGenerationInput) []PromptMessage {
 	stdinPayload := buildStdinPayload(input.Stdin)
 
@@ -61,8 +53,6 @@ func BuildPromptMessages(input CommandGenerationInput) []PromptMessage {
 
 	contextJSON, err := json.MarshalIndent(contextPayload, "", "  ")
 	if err != nil {
-		// JSON marshalling of basic types/maps shouldn't fail; if it does,
-		// fall back to an empty payload rather than panicking.
 		contextJSON = []byte("{}")
 	}
 
@@ -92,7 +82,6 @@ func BuildPromptMessages(input CommandGenerationInput) []PromptMessage {
 	return messages
 }
 
-// BuildConversationMessages mirrors src/llm/prompt.ts buildConversationMessages.
 func BuildConversationMessages(input ConversationInput) []PromptMessage {
 	var system string
 	switch input.ResponseMode {
@@ -137,16 +126,12 @@ func BuildConversationMessages(input ConversationInput) []PromptMessage {
 	return messages
 }
 
-// SaferAlternativeUserMessage mirrors src/llm/prompt.ts saferAlternativeUserMessage.
 func SaferAlternativeUserMessage() string {
 	return i18n.T("llm.prompt.safer_alternative_user")
 }
 
-// BuildSaferAlternativeConversationInput mirrors
-// src/llm/prompt.ts buildSaferAlternativeConversationInput.
-//
-// The base input is copied and userMessage / lastProposal / lastSafetyResult /
-// responseMode are overridden.
+// BuildSaferAlternativeConversationInput copies base and overrides
+// userMessage / lastProposal / lastSafetyResult / responseMode.
 func BuildSaferAlternativeConversationInput(
 	base ConversationInput,
 	lastProposal CommandProposal,
@@ -160,10 +145,8 @@ func BuildSaferAlternativeConversationInput(
 	return base
 }
 
-// SummarizeSafetyForPrompt mirrors src/llm/prompt.ts summarizeSafetyForPrompt.
-//
-// Findings are reduced to the four-field core; messages are truncated at 300
-// UTF-8 bytes; verdict, source, and fallbackUsed (when present) survive.
+// SummarizeSafetyForPrompt reduces findings to the four-field core, truncates
+// messages at 300 UTF-8 bytes, and preserves verdict / source / fallbackUsed.
 func SummarizeSafetyForPrompt(result safety.SafetyCheckResult) safety.SafetyCheckResult {
 	out := safety.SafetyCheckResult{
 		Verdict: result.Verdict,
@@ -184,7 +167,6 @@ func SummarizeSafetyForPrompt(result safety.SafetyCheckResult) safety.SafetyChec
 	return out
 }
 
-// SchemaRepairInstruction mirrors src/llm/prompt.ts schemaRepairInstruction.
 func SchemaRepairInstruction() PromptMessage {
 	return PromptMessage{
 		Role:    "user",
@@ -192,10 +174,9 @@ func SchemaRepairInstruction() PromptMessage {
 	}
 }
 
-// buildStdinPayload mirrors the inline `stdin` object the TS prompt builder
-// constructs. When stdin is absent or `present == false`, it returns
-// `{ "present": false }`. Otherwise it includes the byte count, truncation
-// flag, and a UTF-8-bounded content slice (preview length + 65 536 cap).
+// buildStdinPayload returns `{ "present": false }` when stdin is absent.
+// Otherwise it includes the byte count, truncation flag, and a UTF-8-bounded
+// content slice (preview length + 65 536 cap).
 func buildStdinPayload(stdin *StdinContext) any {
 	if stdin == nil || !stdin.Present {
 		return map[string]any{"present": false}

@@ -36,9 +36,8 @@ func Register(provider Provider, builder BackendBuilder) {
 	builders[provider] = builder
 }
 
-// CreateLLMBackend mirrors src/llm/registry.ts createLLMBackend.
-//
-// Returns a typed ConfigError when the provider is unknown.
+// CreateLLMBackend resolves cfg.Provider to a registered adapter and returns
+// the constructed backend. Unknown providers yield a typed ConfigError.
 func CreateLLMBackend(cfg config.ModelConfig, opts RegistryOptions) (LLMBackend, error) {
 	provider := ProviderFromConfig(cfg.Provider)
 	builder, ok := builders[provider]

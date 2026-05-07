@@ -22,7 +22,7 @@ const (
 	anthropicMaxTokens       = 2048
 )
 
-// AnthropicAdapter mirrors src/llm/adapters/anthropic.ts.
+// AnthropicAdapter speaks the Anthropic Messages API.
 //
 // Tool-use API enforces structured output: we declare a tool whose
 // `input_schema` is the CommandProposal (or AnswerResponse) JSON Schema and
@@ -364,8 +364,7 @@ func (a *AnthropicAdapter) validationProbe(ctx context.Context, cfg config.Model
 	return nil
 }
 
-// splitSystemAndBody mirrors src/llm/adapters/anthropic.ts toAnthropicPrompt.
-//
+// splitSystemAndBody pulls the system content out of the message list.
 // The Messages API takes `system` as a top-level string and the rest as a
 // message list. We concatenate consecutive system prompts with `\n\n`.
 func splitSystemAndBody(messages []llm.PromptMessage) (string, []map[string]any) {

@@ -1,8 +1,7 @@
 // Package screens defines the bubbletea sub-models that back individual
 // rich-UI prompts. Each screen is short-lived: a fresh tea.Program is
 // started for each call to PromptIO.<method>, runs to user response, and
-// terminates. This mirrors the per-prompt render/unmount pattern in
-// src/ui/rich/promptPrimitives.tsx.
+// terminates.
 //
 // All visible labels resolve via internal/i18n.
 package screens

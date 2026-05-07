@@ -146,8 +146,8 @@ func RunHistoryClear(opts HistoryOptions, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// FormatRelativeTime mirrors the TS formatRelativeTime, with day/yesterday
-// support added per the S6 spec ("yesterday", "2 minutes ago", etc.).
+// FormatRelativeTime returns a humanized "2 minutes ago" / "yesterday" /
+// "3 days ago" string for the given RFC3339Nano timestamp.
 func FormatRelativeTime(timestamp string, now time.Time) string {
 	then, err := time.Parse(time.RFC3339Nano, timestamp)
 	if err != nil {

@@ -4,14 +4,11 @@ import (
 	"github.com/hwasub/neoask/internal/config"
 )
 
-// DefaultLLMProvider mirrors src/llm/providerDefaults.ts DEFAULT_LLM_PROVIDER.
 const DefaultLLMProvider = ProviderOpenAICompatible
 
-// ProviderDefaultMetadata mirrors src/llm/providerDefaults.ts
-// ProviderDefaultMetadata.
-//
-// `ModelEnv` is a pointer because TS encodes "no env override" as `null`.
-// `BaseURL` is a pointer for the same reason.
+// ProviderDefaultMetadata is the static defaults entry for a provider.
+// `ModelEnv` and `BaseURL` are pointers so "unset" is distinguishable from
+// "set to empty".
 type ProviderDefaultMetadata struct {
 	Model        string
 	ModelEnv     *string
@@ -34,11 +31,9 @@ type ProviderDefaults struct {
 	ModelChoices []string
 }
 
-// ProviderDefaultsTable mirrors src/llm/providerDefaults.ts PROVIDER_DEFAULTS.
-//
-// The table is exported so callers can introspect it (e.g., model-setup
-// wizards in S6); however, callers that need a copy must use
-// GetProviderDefaults / GetProviderCapabilities to get a deep copy.
+// ProviderDefaultsTable is the canonical source of static provider defaults.
+// Callers that need a mutation-safe copy must go through GetProviderDefaults
+// or GetProviderCapabilities.
 var ProviderDefaultsTable = map[Provider]ProviderDefaultMetadata{
 	ProviderOpenAI: {
 		Model:        "gpt-5.2",
@@ -86,19 +81,16 @@ var ProviderDefaultsTable = map[Provider]ProviderDefaultMetadata{
 
 func stringPtr(s string) *string { v := s; return &v }
 
-// GetProviderDefaults mirrors src/llm/providerDefaults.ts getProviderDefaults.
+// GetProviderDefaults returns the defaults for a provider. If the provider's
+// metadata has a non-nil ModelEnv and that env var is set to a non-empty
+// value, that value overrides the static model default. All slice and map
+// fields are deep-copied; mutating the result must not affect future calls.
 //
-// If the provider's metadata has a non-nil ModelEnv and that env var is set
-// to a non-empty value, that value overrides the static model default.
-//
-// All slice and map fields are deep-copied; mutating the result must not
-// affect future calls.
+// Unknown providers return a zero-value defaults struct; callers must
+// validate the provider via the registry before consulting defaults.
 func GetProviderDefaults(provider Provider, env Env) ProviderDefaults {
 	meta, ok := ProviderDefaultsTable[provider]
 	if !ok {
-		// The TS implementation indexes the record without checking; we mirror
-		// that by returning a zero-value defaults struct. Callers must validate
-		// the provider via the registry before consulting defaults.
 		return ProviderDefaults{Provider: provider}
 	}
 	model := meta.Model

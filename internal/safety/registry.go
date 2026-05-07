@@ -48,9 +48,9 @@ func CreateSafetyEngine(cfg config.SafetyConfig, opts SafetyRegistryOptions) Saf
 	}
 }
 
-// ApplySafetyDecision merges `primary` and `fallback` per the table in
-// GO_REWRITE_PLAN.md §S2 (rows R1..R9). The behavior matches the TS
-// `applySafetyDecision` function exactly.
+// ApplySafetyDecision merges primary and fallback per the safety contract in
+// AGENTS.md §5: tirith block wins; tirith allow may be escalated to warn or
+// block; tirith error falls through to the fallback verdict.
 func ApplySafetyDecision(primary SafetyCheckResult, fallback *SafetyCheckResult) SafetyCheckResult {
 	if primary.Verdict == VerdictBlock {
 		return primary
@@ -148,7 +148,7 @@ func (e *PolicySafetyEngine) IsAvailable(ctx context.Context) (bool, error) {
 
 // CheckCommand runs primary first, then fallback (when enabled), then merges.
 // A panic from the fallback is converted into an error result with a
-// `fallback_error` finding, matching the TS try/catch semantics.
+// `fallback_error` finding.
 func (e *PolicySafetyEngine) CheckCommand(ctx context.Context, command string) (SafetyCheckResult, error) {
 	primaryResult, err := e.primary.CheckCommand(ctx, command)
 	if err != nil {

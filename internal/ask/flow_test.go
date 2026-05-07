@@ -13,6 +13,7 @@ import (
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
 	"github.com/hwasub/neoask/internal/safety"
 )
 
@@ -49,7 +50,7 @@ type stubSafety struct {
 	lastInput string
 }
 
-func (s *stubSafety) Name() string { return "stub" }
+func (s *stubSafety) Name() string                                  { return "stub" }
 func (s *stubSafety) IsAvailable(ctx context.Context) (bool, error) { return true, nil }
 func (s *stubSafety) CheckCommand(ctx context.Context, command string) (safety.SafetyCheckResult, error) {
 	s.calls++
@@ -70,20 +71,20 @@ type scriptedDecision struct {
 }
 
 type stubPromptIO struct {
-	decisions             []scriptedDecision
-	placeholderDecisions  []scriptedDecision
-	edits                 []string
-	clarifications        []string
-	placeholderValueMaps  []map[string]string
-	followUps             []string
-	lastDecisionResult    *safety.SafetyCheckResult
-	lastDecisionProposal  *llm.CommandProposal
-	decisionCalls         int
+	decisions                []scriptedDecision
+	placeholderDecisions     []scriptedDecision
+	edits                    []string
+	clarifications           []string
+	placeholderValueMaps     []map[string]string
+	followUps                []string
+	lastDecisionResult       *safety.SafetyCheckResult
+	lastDecisionProposal     *llm.CommandProposal
+	decisionCalls            int
 	placeholderDecisionCalls int
-	editCalls             int
-	clarificationCalls    int
-	placeholderValueCalls int
-	followUpCalls         int
+	editCalls                int
+	clarificationCalls       int
+	placeholderValueCalls    int
+	followUpCalls            int
 }
 
 func (s *stubPromptIO) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (Decision, error) {
@@ -171,6 +172,7 @@ func newHarness() *harness {
 		Config:       config.Default(),
 		ResponseMode: llm.ModeCommand,
 		Cwd:          "/tmp/test",
+		Context:      llm.RuntimeContext{OS: platform.OSLinux, Shell: platform.ShellZsh},
 		LLM:          h.llm,
 		Safety:       h.safety,
 		Output:       &h.output,
@@ -215,6 +217,8 @@ func TestFL1AllowRun(t *testing.T) {
 	assert.Equal(t, "ls", h.executions[0].Command)
 	require.Len(t, h.history, 1)
 	assert.Equal(t, history.DecisionRan, h.history[0].Decision)
+	assert.Equal(t, "linux", h.history[0].OS)
+	assert.Equal(t, "zsh", h.history[0].Shell)
 }
 
 // FL2: warn → run → executes, history records ran.

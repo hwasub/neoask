@@ -12,7 +12,7 @@ import (
 	"github.com/hwasub/neoask/internal/session"
 )
 
-// commandFlowState mirrors the TS flow's per-iteration state.
+// commandFlowState is the per-iteration state of the command-mode loop.
 type commandFlowState struct {
 	proposal            llm.CommandProposal
 	session             session.Session
@@ -99,7 +99,7 @@ func RunAnswerMode(ctx context.Context, runtime *Runtime, answer llm.AnswerRespo
 	if runtime.AnswerRenderer != nil {
 		fmt.Fprintln(runtime.Output, runtime.AnswerRenderer(&answer))
 	}
-	return runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, llm.ModeAnswer, runtime.Cwd, runtime.Stdin, historyValues{
+	return runtime.AppendHistory(baseHistoryEntry(runtime, llm.ModeAnswer, historyValues{
 		Answer:   &answer,
 		Decision: history.DecisionAnswered,
 	}))
@@ -144,7 +144,7 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 		fmt.Fprintln(runtime.Output, runtime.Renderer(&state.proposal, nil, append(append([]FollowUpNote{}, state.followUpNotes...), handled.note)))
 		return stepResult{done: true}, nil
 	}
-	return stepResult{state: resetForNewProposal(state, handled.proposal, handled.session)}, nil
+	return stepResult{state: resetForNewProposal(handled.proposal, handled.session)}, nil
 }
 
 func handlePlaceholderDecision(ctx context.Context, runtime *Runtime, state commandFlowState, unresolved []llm.CommandPlaceholder) (stepResult, error) {
@@ -154,7 +154,7 @@ func handlePlaceholderDecision(ctx context.Context, runtime *Runtime, state comm
 	if runtime.Options.DryRun {
 		// Dry-run with unresolved placeholders also records cancelled history.
 		fmt.Fprintln(runtime.Output, dryRunMessage())
-		err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+		err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal: &state.proposal,
 			Decision: history.DecisionCancelled,
 		}))
@@ -183,7 +183,7 @@ func handlePlaceholderDecision(ctx context.Context, runtime *Runtime, state comm
 	case DecisionFollowUp:
 		return handleFollowUpDecision(ctx, runtime, state, nil)
 	default:
-		err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+		err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal: &state.proposal,
 			Decision: history.DecisionCancelled,
 		}))
@@ -213,7 +213,7 @@ func handleSafetyDecision(ctx context.Context, runtime *Runtime, state commandFl
 
 	if runtime.Options.DryRun {
 		fmt.Fprintln(runtime.Output, dryRunMessage())
-		err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+		err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal: &state.proposal,
 			Safety:   safetyResult,
 			Decision: history.DecisionCancelled,
@@ -237,7 +237,7 @@ func handleSafetyDecision(ctx context.Context, runtime *Runtime, state commandFl
 			return stepResult{}, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
 		}
 		fmt.Fprintln(runtime.Output, executedMessage(state.proposal.Command))
-		hErr := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+		hErr := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal:  &state.proposal,
 			Safety:    safetyResult,
 			Decision:  history.DecisionRan,
@@ -257,7 +257,7 @@ func handleSafetyDecision(ctx context.Context, runtime *Runtime, state commandFl
 		if safetyResult != nil && safetyResult.Verdict == safety.VerdictBlock {
 			dec = history.DecisionBlocked
 		}
-		hErr := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+		hErr := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal: &state.proposal,
 			Safety:   safetyResult,
 			Decision: dec,
@@ -278,7 +278,7 @@ func handleEditDecision(ctx context.Context, runtime *Runtime, state commandFlow
 		return stepResult{state: state}, nil
 	}
 	proposal := ProposalFromEditedCommand(state.proposal, edited, runtime.Context.Shell)
-	if err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+	if err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 		Proposal: &proposal,
 		Safety:   safetyResult,
 		Decision: history.DecisionEdited,
@@ -301,7 +301,7 @@ func handleAlternativeDecision(ctx context.Context, runtime *Runtime, state comm
 	}
 	selected := state.proposal.Alternatives[decision.Index]
 	proposal := ProposalFromSuggestedCommand(state.proposal, selected.Command)
-	if err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+	if err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 		Proposal: &proposal,
 		Safety:   safetyResult,
 		Decision: history.DecisionEdited,
@@ -316,7 +316,7 @@ func handleAlternativeDecision(ctx context.Context, runtime *Runtime, state comm
 }
 
 func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state commandFlowState, safetyResult safety.SafetyCheckResult) (stepResult, error) {
-	if err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+	if err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 		Proposal: &state.proposal,
 		Safety:   &safetyResult,
 		Decision: history.DecisionFollowedUp,
@@ -344,7 +344,7 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 }
 
 func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state commandFlowState, safetyResult *safety.SafetyCheckResult) (stepResult, error) {
-	if err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
+	if err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 		Proposal: &state.proposal,
 		Safety:   safetyResult,
 		Decision: history.DecisionFollowedUp,
@@ -386,7 +386,7 @@ func handleContinuationResponse(runtime *Runtime, response llm.LLMResponse, sess
 			return continuationResult{}, apperrors.Schema("error.ask.unknown_response_kind")
 		}
 		answer := *response.Answer
-		if err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, llm.ModeAnswer, runtime.Cwd, runtime.Stdin, historyValues{
+		if err := runtime.AppendHistory(baseHistoryEntry(runtime, llm.ModeAnswer, historyValues{
 			Answer:   &answer,
 			Decision: history.DecisionAnswered,
 		})); err != nil {
@@ -422,17 +422,11 @@ func applyContinuation(state commandFlowState, handled continuationResult) comma
 			followUpNotes:       append(append([]FollowUpNote{}, state.followUpNotes...), handled.note),
 		}
 	}
-	return resetForNewProposal(state, handled.proposal, handled.session)
+	return resetForNewProposal(handled.proposal, handled.session)
 }
 
-func resetForNewProposal(state commandFlowState, proposal llm.CommandProposal, sess session.Session) commandFlowState {
-	return commandFlowState{
-		proposal:            proposal,
-		session:             sess,
-		activeSafety:        nil,
-		activeSafetyCommand: "",
-		followUpNotes:       nil,
-	}
+func resetForNewProposal(proposal llm.CommandProposal, sess session.Session) commandFlowState {
+	return commandFlowState{proposal: proposal, session: sess}
 }
 
 func joinPlaceholderNames(values map[string]string) string {

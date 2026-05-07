@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
@@ -17,18 +18,12 @@ import (
 // hasUnresolvedPlaceholders returns true when the proposal's command still
 // contains <UPPER_TOKEN> tokens.
 func hasUnresolvedPlaceholders(proposal *llm.CommandProposal) bool {
-	if proposal == nil {
-		return false
-	}
 	return len(shell.PlaceholderNamesInCommand(proposal.Command)) > 0
 }
 
 // unresolvedPlaceholders enumerates the still-unresolved placeholders in
 // `proposal.Command`, joining model-supplied descriptors when present.
 func unresolvedPlaceholders(proposal *llm.CommandProposal) []llm.CommandPlaceholder {
-	if proposal == nil {
-		return nil
-	}
 	known := make(map[string]llm.CommandPlaceholder, len(proposal.Placeholders))
 	for _, p := range proposal.Placeholders {
 		known[p.Name] = p
@@ -48,18 +43,14 @@ func unresolvedPlaceholders(proposal *llm.CommandProposal) []llm.CommandPlacehol
 	return out
 }
 
-// FollowUpNote mirrors plain.FollowUpNote / ask.FollowUpNote without an
-// import cycle.
-type FollowUpNote struct {
-	Question string
-	Answer   string
-}
+// FollowUpNote is an alias of ask.FollowUpNote.
+type FollowUpNote = ask.FollowUpNote
 
 // WidthThreshold is the cutoff above which the proposal/safety panes lay
-// out side-by-side. Matches src/ui/rich/screens.tsx (`wide = width >= 96`).
+// out side-by-side.
 const WidthThreshold = 96
 
-// frameWidth mirrors src/ui/rich/layout.tsx Frame: clamp [60, 120] then -2.
+// frameWidth clamps the usable frame width to [60, 120] and reserves 2 cols.
 func frameWidth(termWidth int) int {
 	w := termWidth - 2
 	if w < 60 {
@@ -85,9 +76,7 @@ func RenderRequest(request string) string {
 var placeholderTokenRE = regexp.MustCompile(`<([A-Z][A-Z0-9_]*)>`)
 
 // RenderCommand renders a command string with placeholder tokens highlighted.
-//
-// Mirrors CommandText in src/ui/rich/layout.tsx: tokens use accent color/bold,
-// the rest is the primary command color.
+// Tokens use accent color/bold; the rest uses the primary command color.
 func RenderCommand(command string) string {
 	var b strings.Builder
 	last := 0
@@ -104,11 +93,28 @@ func RenderCommand(command string) string {
 	return b.String()
 }
 
+// proposalLayout captures the geometry decisions for one render.
+type proposalLayout struct {
+	frameWidth int
+	leftWidth  int
+	horizontal bool
+}
+
+// computeProposalLayout selects pane widths and orientation. The right pane
+// is fixed at 34 cols when present; the left fills the rest minus padding.
+func computeProposalLayout(termWidth int) proposalLayout {
+	fw := frameWidth(termWidth)
+	wide := termWidth >= WidthThreshold
+	const rightPaneWidth = 34
+	leftWidth := fw - 4
+	if wide {
+		leftWidth = fw - rightPaneWidth - 6
+	}
+	return proposalLayout{frameWidth: fw, leftWidth: leftWidth, horizontal: wide}
+}
+
 // RenderProposal builds the proposal+safety screen. Width is the terminal
-// width (fallback to 100 when unknown).
-//
-// This is the rich analogue of plain.RenderProposal. All visible labels go
-// through i18n.T.
+// width (fallback to 100 when unknown). All visible labels go through i18n.T.
 func RenderProposal(
 	width int,
 	request string,
@@ -117,49 +123,31 @@ func RenderProposal(
 	stdin *llm.StdinContext,
 	notes []FollowUpNote,
 ) string {
-	if proposal == nil {
-		return ""
-	}
-	fw := frameWidth(width)
-	wide := width >= WidthThreshold
-
-	header := RenderHeader()
-	requestLine := RenderRequest(request)
-
-	var stdinLine string
-	if stdin != nil && stdin.Present {
-		stdinLine = defaultStyles.Muted.Render(
-			i18n.T("ui.rich.label.stdin_received", formatBytes(stdin.Bytes)),
-		)
-	}
-
-	leftWidth := fw - 4
-	rightWidth := 34
-	if wide {
-		leftWidth = fw - rightWidth - 6
-	}
-	leftPane := buildProposalPane(proposal, notes, leftWidth)
+	layout := computeProposalLayout(width)
+	leftPane := buildProposalPane(proposal, notes, layout.leftWidth)
 	rightPane := buildSafetyPane(result, hasUnresolvedPlaceholders(proposal))
+	body := joinPanes(leftPane, rightPane, layout.horizontal)
 
-	var body string
-	if wide && rightPane != "" {
-		body = lipgloss.JoinHorizontal(lipgloss.Top, leftPane, "  ", rightPane)
-	} else {
-		if rightPane != "" {
-			body = lipgloss.JoinVertical(lipgloss.Left, leftPane, rightPane)
-		} else {
-			body = leftPane
-		}
-	}
-
-	parts := []string{header, requestLine}
-	if stdinLine != "" {
-		parts = append(parts, stdinLine)
+	parts := []string{RenderHeader(), RenderRequest(request)}
+	if stdin != nil && stdin.Present {
+		parts = append(parts, defaultStyles.Muted.Render(
+			i18n.T("ui.rich.label.stdin_received", formatBytes(stdin.Bytes)),
+		))
 	}
 	parts = append(parts, "", body)
 
-	frame := defaultStyles.Frame.Width(fw)
-	return frame.Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+	return defaultStyles.Frame.Width(layout.frameWidth).
+		Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+}
+
+func joinPanes(left, right string, horizontal bool) string {
+	if right == "" {
+		return left
+	}
+	if horizontal {
+		return lipgloss.JoinHorizontal(lipgloss.Top, left, "  ", right)
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, left, right)
 }
 
 func buildProposalPane(proposal *llm.CommandProposal, notes []FollowUpNote, width int) string {
@@ -254,12 +242,9 @@ func buildSafetyPane(result *safety.SafetyCheckResult, placeholdersPending bool)
 	return defaultStyles.SafetyPane.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
 
-// RenderAnswer is the rich analogue of plain.RenderAnswer. We delegate to a
-// lipgloss-styled wrap; flow.go invokes this through runtime.AnswerRenderer.
+// RenderAnswer is the rich analogue of plain.RenderAnswer. flow.go invokes
+// this through runtime.AnswerRenderer.
 func RenderAnswer(width int, answer *llm.AnswerResponse) string {
-	if answer == nil {
-		return ""
-	}
 	fw := frameWidth(width)
 	parts := []string{
 		RenderHeader(),

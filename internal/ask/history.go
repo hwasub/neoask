@@ -3,7 +3,6 @@ package ask
 import (
 	"time"
 
-	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
@@ -21,15 +20,15 @@ type historyValues struct {
 	Decision  history.Decision
 }
 
-// baseHistoryEntry mirrors src/commands/askHistory.ts baseHistoryEntry.
-func baseHistoryEntry(cfg config.Config, userPrompt string, mode llm.ResponseMode, cwd string, stdin llm.StdinContext, values historyValues) history.Entry {
+func baseHistoryEntry(runtime *Runtime, mode llm.ResponseMode, values historyValues) history.Entry {
+	cfg := runtime.Config
 	entry := history.Entry{
 		ID:           history.NewID(time.Now()),
 		Timestamp:    time.Now().UTC().Format(time.RFC3339Nano),
-		CWD:          cwd,
-		OS:           string(platform.DetectOS()),
-		Shell:        string(platform.DetectShell(platform.MapEnv(envFromOS()), platform.DetectOS())),
-		UserPrompt:   redact.Text(userPrompt),
+		CWD:          runtime.Cwd,
+		OS:           string(historyOS(runtime.Context.OS)),
+		Shell:        string(historyShell(runtime.Context.Shell)),
+		UserPrompt:   redact.Text(runtime.Request),
 		ResponseMode: string(mode),
 		Provider:     string(cfg.LLM.Provider),
 		Model:        cfg.LLM.Model,
@@ -39,16 +38,26 @@ func baseHistoryEntry(cfg config.Config, userPrompt string, mode llm.ResponseMod
 		Safety:       values.Safety,
 		Execution:    values.Execution,
 	}
-	if stdin.Present {
+	if runtime.Stdin.Present {
 		entry.StdinPreview = &history.StdinPreview{
-			Bytes:          stdin.Bytes,
-			Truncated:      stdin.Truncated,
-			ContentPreview: redact.TruncateUTF8(stdin.ContentPreview, cfg.Stdin.HistoryPreviewBytes),
+			Bytes:          runtime.Stdin.Bytes,
+			Truncated:      runtime.Stdin.Truncated,
+			ContentPreview: redact.TruncateUTF8(runtime.Stdin.ContentPreview, cfg.Stdin.HistoryPreviewBytes),
 		}
 	}
 	return entry
 }
 
-func envFromOS() map[string]string {
-	return nil
+func historyOS(os platform.OS) platform.OS {
+	if os != "" {
+		return os
+	}
+	return platform.DetectOS()
+}
+
+func historyShell(shell platform.Shell) platform.Shell {
+	if shell != "" {
+		return shell
+	}
+	return platform.ShellUnknown
 }

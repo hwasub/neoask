@@ -27,7 +27,7 @@ import (
 	"github.com/hwasub/neoask/internal/redact"
 )
 
-// projectMarkers mirrors src/core/context.ts PROJECT_MARKERS.
+// projectMarkers names the files we look for to identify a project root.
 var projectMarkers = []string{
 	"package.json",
 	"bun.lock",
@@ -65,7 +65,6 @@ type ReadStdinOptions struct {
 	IsTTY  bool
 }
 
-// CollectRuntimeContext mirrors src/core/context.ts collectRuntimeContext.
 func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts CollectOptions) (llm.RuntimeContext, error) {
 	cwd := opts.Cwd
 	if cwd == "" {
@@ -105,7 +104,7 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 
 	env := opts.Env
 	if env == nil {
-		env = platform.MapEnv(envMap())
+		env = platform.OSEnv()
 	}
 
 	return llm.RuntimeContext{
@@ -124,8 +123,8 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 	}, nil
 }
 
-// ReadStdin mirrors src/core/context.ts readStdin. Returns an empty (Present
-// false) StdinContext when the stream is a TTY or stdin is disabled.
+// ReadStdin returns an empty (Present false) StdinContext when the stream
+// is a TTY or stdin is disabled.
 func ReadStdin(cfg config.StdinConfig, opts ReadStdinOptions) (llm.StdinContext, error) {
 	if !cfg.Enabled || opts.IsTTY {
 		return llm.StdinContext{Present: false}, nil
@@ -352,18 +351,6 @@ func realExec(ctx context.Context, cwd, name string, args ...string) ([]byte, in
 		code = cmd.ProcessState.ExitCode()
 	}
 	return out, code, nil
-}
-
-func envMap() map[string]string {
-	out := make(map[string]string, 32)
-	for _, kv := range os.Environ() {
-		eq := strings.IndexByte(kv, '=')
-		if eq <= 0 {
-			continue
-		}
-		out[kv[:eq]] = kv[eq+1:]
-	}
-	return out
 }
 
 func dirExists(path string) bool {

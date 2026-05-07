@@ -16,7 +16,7 @@ type PlaceholderField struct {
 }
 
 // PlaceholderFormModel is the multi-input form for collecting placeholder
-// values. Mirrors src/ui/rich/placeholderForm.tsx.
+// values.
 type PlaceholderFormModel struct {
 	header      string
 	fields      []PlaceholderField

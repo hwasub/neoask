@@ -50,9 +50,9 @@ const (
 
 // SelectPromptIO returns the appropriate ask.PromptIO and renderers.
 //
-// In S5, when shouldUseRichUI returns true AND every stream is a TTY, the
-// rich bubbletea-backed PromptIO is constructed. Otherwise the plain
-// implementation is used unchanged.
+// When useRichUI returns true AND every stream is a TTY, the rich
+// bubbletea-backed PromptIO is constructed. Otherwise the plain
+// implementation is used.
 func SelectPromptIO(opts SelectOptions) (
 	ask.PromptIO,
 	func(*llm.CommandProposal, *safety.SafetyCheckResult, []ask.FollowUpNote) string,
@@ -71,17 +71,10 @@ func SelectPromptIO(opts SelectOptions) (
 			Request:     opts.Request,
 			StdinCtx:    opts.StdinCtx,
 		})
-		renderer := func(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, notes []ask.FollowUpNote) string {
-			converted := make([]rich.FollowUpNote, len(notes))
-			for i, n := range notes {
-				converted[i] = rich.FollowUpNote{Question: n.Question, Answer: n.Answer}
-			}
-			return built.Renderer(proposal, result, converted)
-		}
 		if built.Mode == "rich" {
-			return built.Rich, renderer, built.AnswerRenderer, ModeRich
+			return built.Rich, built.Renderer, built.AnswerRenderer, ModeRich
 		}
-		return built.Plain, renderer, built.AnswerRenderer, ModePlain
+		return built.Plain, built.Renderer, built.AnswerRenderer, ModePlain
 	}
 	return buildPlain(opts)
 }
@@ -94,11 +87,7 @@ func buildPlain(opts SelectOptions) (
 ) {
 	plainIO := plain.New(opts.Stdin, opts.Stderr)
 	renderer := func(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, notes []ask.FollowUpNote) string {
-		converted := make([]plain.FollowUpNote, len(notes))
-		for i, n := range notes {
-			converted[i] = plain.FollowUpNote{Question: n.Question, Answer: n.Answer}
-		}
-		return plain.RenderProposal(proposal, result, opts.StdinCtx, converted)
+		return plain.RenderProposal(proposal, result, opts.StdinCtx, notes)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		return plain.RenderAnswer(answer, nil)
@@ -106,16 +95,8 @@ func buildPlain(opts SelectOptions) (
 	return plainIO, renderer, answerRenderer, ModePlain
 }
 
-// useRichUI mirrors src/ui/runtime.ts shouldUseRichUI.
-//
-// Decision priority (matches TUI9..TUI13):
-//   verbose -> plain
-//   --plain -> plain
-//   ui.mode=plain -> plain
-//   CI env -> plain
-//   TERM=dumb -> plain
-//   --rich OR ui.mode=rich -> rich (subject to TTY)
-//   ui.mode=auto -> rich when TTY else plain
+// useRichUI returns true when rich UI should be used. See the package doc for
+// the full decision priority.
 func useRichUI(opts SelectOptions) bool {
 	if opts.Verbose {
 		return false

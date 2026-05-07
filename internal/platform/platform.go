@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -41,6 +42,21 @@ type Env interface {
 type MapEnv map[string]string
 
 func (m MapEnv) Lookup(key string) (string, bool) { v, ok := m[key]; return v, ok }
+
+// OSEnv returns a MapEnv populated from os.Environ(). Wiring code should
+// prefer to pass one snapshot through a request instead of re-reading it.
+func OSEnv() MapEnv {
+	envs := os.Environ()
+	out := make(MapEnv, len(envs))
+	for _, kv := range envs {
+		eq := strings.IndexByte(kv, '=')
+		if eq <= 0 {
+			continue
+		}
+		out[kv[:eq]] = kv[eq+1:]
+	}
+	return out
+}
 
 func DetectOS() OS { return DetectOSFor(runtime.GOOS) }
 

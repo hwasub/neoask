@@ -7,7 +7,6 @@ import (
 	"github.com/hwasub/neoask/internal/redact"
 )
 
-// DebugEvent mirrors src/llm/debug.ts LLMDebugEvent.
 type DebugEvent struct {
 	Provider string
 	Model    string
@@ -21,10 +20,8 @@ type DebugEvent struct {
 // goroutine-safe; the writer typically dumps to stderr behind --verbose.
 type DebugLogger func(event DebugEvent)
 
-// FormatDebugEvent mirrors src/llm/debug.ts formatLLMDebugEvent.
-//
-// Output is single-string lines. The data payload is redacted and truncated
-// to 12 000 bytes UTF-8 to bound terminal width.
+// FormatDebugEvent renders an event as a single string. The data payload is
+// redacted and truncated to 12 000 UTF-8 bytes to bound terminal width.
 func FormatDebugEvent(event DebugEvent) string {
 	header := fmt.Sprintf("[neoask:llm] %s/%s %s: %s",
 		event.Provider, event.Model, event.Phase, event.Message)
@@ -36,10 +33,9 @@ func FormatDebugEvent(event DebugEvent) string {
 	return header + "\n" + body
 }
 
-// stringifyDebugData mirrors the TS JSON stringifier with circular-reference
-// guarding and bigint-as-string fallbacks. We rely on json.Marshal here;
-// circular refs in Go would be a programming error, not data, so we surface
-// the marshalling error rather than silently substituting "[Circular]".
+// stringifyDebugData renders any value as JSON. A marshalling error is
+// surfaced to the caller rather than silently substituting "[Circular]" —
+// circular refs in Go would be a programming error, not data.
 func stringifyDebugData(data any) string {
 	b, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {

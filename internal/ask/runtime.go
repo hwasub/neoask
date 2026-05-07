@@ -11,9 +11,8 @@ import (
 	"github.com/hwasub/neoask/internal/safety"
 )
 
-// FollowUpNote mirrors src/ui/followUp.ts FollowUpNote.
-//
-// Held here so the state machine doesn't have to import internal/ui.
+// FollowUpNote is held in the ask package so the state machine doesn't have
+// to import internal/ui.
 type FollowUpNote struct {
 	Question string
 	Answer   string

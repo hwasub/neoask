@@ -7,11 +7,7 @@ import (
 	"github.com/hwasub/neoask/internal/llm"
 )
 
-// RenderAnswer mirrors src/ui/answer.ts renderAnswer.
 func RenderAnswer(answer *llm.AnswerResponse, stdin *llm.StdinContext) string {
-	if answer == nil {
-		return ""
-	}
 	lines := []string{}
 	var inputSummary string
 	if answer.InputSummary != nil {

@@ -6,6 +6,14 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestOSEnvReadsLiveEnvironment(t *testing.T) {
+	t.Setenv("NEOASK_PLATFORM_TEST_VAR", "ok")
+	env := OSEnv()
+	v, ok := env.Lookup("NEOASK_PLATFORM_TEST_VAR")
+	assert.True(t, ok)
+	assert.Equal(t, "ok", v)
+}
+
 func TestDetectOSFor(t *testing.T) {
 	assert.Equal(t, OSDarwin, DetectOSFor("darwin"))
 	assert.Equal(t, OSLinux, DetectOSFor("linux"))

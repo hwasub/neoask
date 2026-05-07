@@ -16,8 +16,7 @@ import (
 	"github.com/hwasub/neoask/internal/llm"
 )
 
-// Tool names used in the request body. They mirror the TS constants 1:1 so
-// debug output and provider-side log entries stay comparable.
+// Tool names used in the request body.
 const (
 	proposeCommandTool   = "propose_command"
 	answerResponseTool   = "answer_response"
@@ -38,7 +37,7 @@ type providerOutput struct {
 	Dropped int
 }
 
-// OpenAICompatibleAdapter mirrors src/llm/adapters/openai-compatible.ts.
+// OpenAICompatibleAdapter speaks the OpenAI-compatible HTTP API.
 //
 // We deliberately avoid the official openai-go SDK here: many OpenAI-style
 // providers (OpenRouter, vLLM, llama.cpp) don't honor SDK assumptions about
@@ -182,14 +181,24 @@ func (a *OpenAICompatibleAdapter) debugEmitter() DebugEmitter {
 	}
 }
 
-// requestOutput is the workhorse: builds the request body, dispatches it to
-// the configured base URL, and decodes either an SSE stream or a JSON body.
+// requestOutput builds, dispatches, and decodes one chat-completions request.
 func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []llm.PromptMessage, toolName string) (providerOutput, error) {
-	baseURL := "https://openrouter.ai/api/v1"
-	if a.cfg.BaseURL != nil && *a.cfg.BaseURL != "" {
-		baseURL = *a.cfg.BaseURL
+	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.TimeoutMs)*time.Millisecond)
+	defer cancel()
+	req, err := a.buildHTTPRequest(reqCtx, messages, toolName)
+	if err != nil {
+		return providerOutput{}, err
 	}
-	url := strings.TrimRight(baseURL, "/") + "/chat/completions"
+	resp, err := a.dispatch(req)
+	if err != nil {
+		return providerOutput{}, err
+	}
+	defer resp.Body.Close()
+	return a.decodeResponse(resp, toolName)
+}
+
+func (a *OpenAICompatibleAdapter) buildHTTPRequest(ctx context.Context, messages []llm.PromptMessage, toolName string) (*http.Request, error) {
+	url := strings.TrimRight(resolveOpenAICompatibleBaseURL(a.cfg), "/") + "/chat/completions"
 
 	requestMessages := messages
 	useNativeStructured := (a.cfg.Capabilities.ToolUse || a.cfg.Capabilities.StructuredOutput) && toolName != continueResponseTool
@@ -198,9 +207,9 @@ func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []
 	}
 
 	body := buildRequestBody(a.cfg.Model, requestMessages, toolName, a.cfg.Capabilities)
-	bodyBytes, err := json.Marshal(body)
+	reqBody, err := json.Marshal(body)
 	if err != nil {
-		return providerOutput{}, fmt.Errorf("marshal request body: %w", err)
+		return nil, fmt.Errorf("marshal request body: %w", err)
 	}
 
 	if emit := a.debugEmitter(); emit != nil {
@@ -212,43 +221,44 @@ func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []
 		})
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.TimeoutMs)*time.Millisecond)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBody))
 	if err != nil {
-		return providerOutput{}, fmt.Errorf("build HTTP request: %w", err)
+		return nil, fmt.Errorf("build HTTP request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+a.apiKey)
+	return req, nil
+}
 
+func (a *OpenAICompatibleAdapter) dispatch(req *http.Request) (*http.Response, error) {
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return providerOutput{}, llm.WithProviderModel(
+		return nil, llm.WithProviderModel(
 			llm.NewLLMError("llm.error.request_failed", err.Error()),
 			string(a.Provider()), a.Model(),
 		).WithCause(err)
 	}
-	defer resp.Body.Close()
-
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		_ = resp.Body.Close()
 		if emit := a.debugEmitter(); emit != nil {
 			emit("response", "Provider returned non-OK HTTP response.", map[string]any{
 				"status": resp.StatusCode,
-				"body":   string(respBody),
+				"body":   string(body),
 			})
 		}
-		return providerOutput{}, httpLLMError(string(a.Provider()), a.Model(), resp.StatusCode, string(respBody))
+		return nil, httpLLMError(string(a.Provider()), a.Model(), resp.StatusCode, string(body))
 	}
-
 	if emit := a.debugEmitter(); emit != nil {
 		emit("response", "Provider returned HTTP response.", map[string]any{
 			"status":      resp.StatusCode,
 			"contentType": resp.Header.Get("Content-Type"),
 		})
 	}
+	return resp, nil
+}
 
+func (a *OpenAICompatibleAdapter) decodeResponse(resp *http.Response, toolName string) (providerOutput, error) {
 	if a.cfg.Capabilities.Streaming && isEventStream(resp) {
 		out, err := readStreamingOutput(resp.Body, a.cfg.Capabilities.ToolUse && toolName != continueResponseTool)
 		if err != nil {
@@ -260,12 +270,12 @@ func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []
 		return out, nil
 	}
 
-	bodyBytes, err = io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return providerOutput{}, fmt.Errorf("read response body: %w", err)
 	}
 	var responseJSON any
-	if err := json.Unmarshal(bodyBytes, &responseJSON); err != nil {
+	if err := json.Unmarshal(respBody, &responseJSON); err != nil {
 		return providerOutput{}, fmt.Errorf("parse provider JSON envelope: %w", err)
 	}
 	if emit := a.debugEmitter(); emit != nil {
@@ -297,11 +307,7 @@ func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []
 // validationProbe issues a 1-token completion to confirm the model accepts
 // requests. Used by ValidateConfig.
 func (a *OpenAICompatibleAdapter) validationProbe(ctx context.Context, cfg config.ModelConfig, apiKey string) error {
-	baseURL := "https://openrouter.ai/api/v1"
-	if cfg.BaseURL != nil && *cfg.BaseURL != "" {
-		baseURL = *cfg.BaseURL
-	}
-	url := strings.TrimRight(baseURL, "/") + "/chat/completions"
+	url := strings.TrimRight(resolveOpenAICompatibleBaseURL(cfg), "/") + "/chat/completions"
 	payload := map[string]any{
 		"model":                 cfg.Model,
 		"messages":              []map[string]any{{"role": "user", "content": "Reply with ok."}},
@@ -374,7 +380,6 @@ func requestAndValidateOpenAICompatible[T any](
 	return RequestAndValidateWithRepair(ctx, opts)
 }
 
-// buildRequestBody mirrors src/llm/adapters/openai-compatible.ts buildRequestBody.
 func buildRequestBody(model string, messages []llm.PromptMessage, toolName string, caps config.ProviderCapabilities) map[string]any {
 	body := map[string]any{
 		"model":       model,
@@ -415,9 +420,8 @@ func buildRequestBody(model string, messages []llm.PromptMessage, toolName strin
 	return body
 }
 
-// withJSONSchemaInstruction mirrors src/llm/adapters/openai-compatible.ts
-// withJsonSchemaInstruction. Adds a final user message that includes the
-// JSON Schema for providers that don't support tool-use natively.
+// withJSONSchemaInstruction adds a final user message that includes the JSON
+// Schema for providers that don't support tool-use natively.
 func withJSONSchemaInstruction(messages []llm.PromptMessage, toolName string) []llm.PromptMessage {
 	out := make([]llm.PromptMessage, len(messages)+1)
 	copy(out, messages)
@@ -644,6 +648,19 @@ func boundaryLen(buf []byte, idx int) int {
 	return 2
 }
 
+// resolveOpenAICompatibleBaseURL returns cfg.BaseURL when set, falling back
+// to the provider default from llm.ProviderDefaultsTable. The fallback covers
+// configs (and ValidateConfig probes) that omit BaseURL.
+func resolveOpenAICompatibleBaseURL(cfg config.ModelConfig) string {
+	if cfg.BaseURL != nil && *cfg.BaseURL != "" {
+		return *cfg.BaseURL
+	}
+	defaults := llm.GetProviderDefaults(llm.ProviderFromConfig(cfg.Provider), nil)
+	if defaults.BaseURL != nil && *defaults.BaseURL != "" {
+		return *defaults.BaseURL
+	}
+	return ""
+}
 
 func httpLLMError(provider, model string, status int, body string) error {
 	var reason string
