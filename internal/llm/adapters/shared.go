@@ -15,8 +15,14 @@ import (
 
 	"github.com/hwasub/neoask/internal/config"
 	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
+)
+
+const (
+	schemaCauseTailBytes      = 400
+	schemaPreviewTailBytes    = 200
 )
 
 // AdapterValidationResult mirrors the TS shared module's discriminated
@@ -79,10 +85,42 @@ func RequestAndValidateWithRepair[TInput any, TOutput any, TValue any](
 	}
 	emitValidationDebug(opts.Debug, opts.RepairFailureMessage, secondResult.Err, second, opts.SummarizeOutput)
 
+	finalMsg := composeSchemaFailureMessage(opts.FinalFailureMessage, secondResult.Err, opts.SummarizeOutput, second)
 	return zero, llm.WithProviderModel(
-		llm.NewSchemaError("llm.error.schema_validation_failed", opts.FinalFailureMessage),
+		llm.NewSchemaError("llm.error.schema_validation_failed", finalMsg),
 		opts.Provider, opts.Model,
 	).WithCause(secondResult.Err)
+}
+
+// composeSchemaFailureMessage builds the user-facing message for a final
+// schema-validation failure. The base message is augmented with the (redacted,
+// bounded) schema-validator error and a (redacted, bounded) tail of the
+// provider output so users have something actionable beyond "invalid output".
+func composeSchemaFailureMessage[TOutput any](base string, cause error, summarize func(TOutput) any, output TOutput) string {
+	parts := []string{base}
+	if cause != nil {
+		detail := redact.Text(redact.TruncateUTF8(cause.Error(), schemaCauseTailBytes))
+		if detail != "" {
+			parts = append(parts, "", i18n.T("llm.error.schema_validation.detail_label", detail))
+		}
+	}
+	if summarize != nil {
+		if preview := outputPreview(summarize(output)); preview != "" {
+			parts = append(parts, i18n.T("llm.error.schema_validation.preview_label", preview))
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func outputPreview(summary any) string {
+	if summary == nil {
+		return ""
+	}
+	blob, err := json.Marshal(summary)
+	if err != nil {
+		return ""
+	}
+	return redact.Text(redact.TruncateUTF8(string(blob), schemaPreviewTailBytes))
 }
 
 func emitValidationDebug[TOutput any](
