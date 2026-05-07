@@ -23,3 +23,10 @@ _nogit_reference/
 
 # Bun
 bun.lockb
+
+# Go
+/vendor/
+*.test
+*.out
+go.work
+go.work.sum

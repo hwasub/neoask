@@ -15,25 +15,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
-          bun-version: 1.3.13
+          go-version-file: go.mod
+          cache: true
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Typecheck
-        run: bun x tsc --noEmit
+      - name: Vet
+        run: go vet ./...
 
       - name: Test
-        run: bun test
+        run: go test ./... -race
 
-      - name: Prepare release artifacts
-        run: bun run scripts/release.ts
+      - name: Build cross-platform binaries + checksums
+        run: make release
 
       - name: Smoke test linux artifact
-        run: HOME=/tmp/neoask-smoke bun run scripts/smoke.ts dist/neoask-linux-x64
+        run: |
+          install -m 0755 dist/neoask-linux-x64 dist/neoask
+          HOME=/tmp/neoask-smoke ./scripts/smoke.sh dist/neoask
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
