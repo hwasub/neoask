@@ -1,142 +1,239 @@
 # AGENTS.md
 
-Operating manual for any coding agent (Claude, GPT-driven copilots, human-driven scripts) working on **neoask**.
+Coding guide for any agent (human or AI) working on **neoask**. This file is self-contained — it is the single source of truth for how to write code in this repository. Read it end-to-end before touching code.
 
-`CLAUDE.md` (also at the project root) defers to this file. Read this end-to-end before touching code.
-
-## 0. File layout for coordination docs
-
-This file (`AGENTS.md`) and `CLAUDE.md` live at the **project root**. The detailed coordination docs live under `_nogit_docs/` (the `_nogit*` prefix means they are git-ignored — they are working notes for agents, not part of the shipped product). All relative links below resolve against `_nogit_docs/`.
-
-Authoritative documents (read in this order):
-
-1. [`_nogit_docs/neoask_functional_specification.md`](./_nogit_docs/neoask_functional_specification.md) — spec; the source of truth.
-2. [`_nogit_docs/00.GOAL.md`](./_nogit_docs/00.GOAL.md) — what "done" means and how to verify it.
-3. [`_nogit_docs/01.PLAN.md`](./_nogit_docs/01.PLAN.md) — staged implementation plan, task IDs, file ownership.
-4. [`_nogit_docs/AGENT_LOGS.md`](./_nogit_docs/AGENT_LOGS.md) — what has actually been done; latest entry on top.
-
-If the spec and another doc disagree, the spec wins — and you should fix the other doc in the same session.
+`CLAUDE.md` at the project root defers to this document.
 
 ---
 
 ## 1. What this project is
 
-neoask is a Go terminal assistant that turns natural-language requests into shell commands, runs them through an external safety checker (`tirith`) plus a fallback, and executes them only after explicit user confirmation. Distribution is OS-specific single-file binaries built with `go build` (CGO disabled).
+neoask is a Go terminal assistant that turns a natural-language request into one shell command, runs that command through an external safety checker (`tirith`) plus a built-in fallback, and executes it only after the user explicitly confirms.
 
-The product loop is fixed: **propose → safety check → confirm → execute → record**. If your change does not serve that loop, justify it in your handoff.
+The product loop is fixed:
+
+```
+propose → fill missing values if needed → safety check → confirm → execute → record
+```
+
+If a change doesn't serve that loop, it is out of scope.
+
+### Product principles (do not violate)
+
+1. **Command first.** The primary output is one executable command, not a tutorial.
+2. **No silent execution.** Every model-generated command needs an explicit user confirmation.
+3. **The LLM is not trusted for safety.** The model proposes; the safety layer judges. The proposal schema does not contain risk fields, and the system prompt forbids the model from emitting them.
+4. **Safety blocks execution.** A `block` verdict removes `Run` from the UI. There is no `--force` flag.
+5. **Ambiguity is resolved with one question.** If the user's intent is under-specified, ask one clarifying question (with likely choices when possible). If only a concrete value is missing, use a `<PLACEHOLDER>` token instead of a clarification.
+6. **One-shot stays fast.** `ask "..."` may use a rich TTY UI but must not open a persistent agent workspace. Non-TTY / CI / `TERM=dumb` always falls back to plain output.
+7. **Minimal dependencies.** Go stdlib first. New third-party modules need a real reason.
+8. **External safety is a binary dependency.** tirith is discovered on `PATH` or downloaded as an external executable; it is never linked in or bundled.
 
 ---
 
-## 2. Tech stack reminders
+## 2. Tech stack
 
 | Area | Decision |
 |---|---|
-| Language | Go 1.26 (`CGO_ENABLED=0`) |
-| Build / test | `go build`, `go test ./... -race` |
-| Vet / type check | `go vet ./...` |
+| Language | Go 1.26+, `CGO_ENABLED=0` |
+| Build | `go build -trimpath -ldflags '-s -w -X .../version.Version=…'` |
+| Test | `go test ./... -race` (race detector is mandatory) |
+| Vet | `go vet ./...` |
 | CLI parsing | `github.com/spf13/cobra` |
-| Prompts | `bufio.Scanner` for plain fallback/model setup; `charmbracelet/bubbletea` + `bubbles` + `huh` for rich TTY flows |
-| Schema validation | `github.com/santhosh-tekuri/jsonschema/v6` (parsing) and `github.com/invopop/jsonschema` (struct→schema) |
+| Plain prompts | `bufio.Scanner` (model setup, plain UI fallback) |
+| Rich TTY UI | `charmbracelet/bubbletea` + `bubbles` + `lipgloss` |
+| JSON Schema validation | `github.com/santhosh-tekuri/jsonschema/v6` |
 | Subprocess | `os/exec` behind an `Exec` interface (mocked in tests) |
-| LLM SDKs | `openai/openai-go`, `anthropics/anthropic-sdk-go` |
-| Distribution | `make build-all`, six targets cross-compiled (matches §6.1 of the spec) |
+| LLM HTTP | hand-rolled `net/http` (no `openai-go`, no `anthropic-sdk-go`) |
+| IDs | `github.com/google/uuid` |
+| Test helpers | `github.com/stretchr/testify` (the only mocking helper) |
+| Distribution | `make build-all` cross-compiles six static binaries |
 
-**Do not introduce new dependencies casually.** Spec §5.3 sets a conservative dependency policy. Go stdlib first. If you genuinely need a new dep, justify it in the agent log.
+**Do not introduce new dependencies casually.** Go stdlib first; if you genuinely need a new module, justify it in the PR description and run `go mod tidy`.
 
-**Rich terminal UI exception:** the Charm libraries (bubbletea, bubbles, lipgloss, huh) are approved for TTY-only rich UI work. Keep a plain fallback for non-TTY/CI/dumb terminals, and do not introduce other broad frameworks excluded by spec §5.4 without maintainer approval.
+The Charm libraries (`bubbletea`, `bubbles`, `lipgloss`) are the only approved exception for TTY-only rich UI. Keep a plain fallback for non-TTY/CI/dumb terminals. Do not add `huh` or other higher-level form libraries — the form behavior we need is small and lives in `internal/ui/rich/screens/`.
 
-### 2.1 Resolved decisions agents must follow
-
-These are locked in `_nogit_docs/00.GOAL.md` §6.1. Do not relitigate without maintainer approval.
-
-- **Dev default LLM:** OpenRouter via `OpenAICompatibleAdapter`. Read `OPENROUTER_API_KEY` and `OPENROUTER_API_MODEL` from `.env`. `baseUrl = https://openrouter.ai/api/v1`. (R-1)
-- **tirith release source:** `https://github.com/sheeki03/tirith/releases/latest`. Refuse to install without a verified SHA256. (R-2)
-- **License:** Apache-2.0 for neoask. tirith's AGPL stays attributed in `THIRD_PARTY_NOTICES.md`. (R-3)
-
-Provisional defaults agents should implement (overridable by maintainer): see `_nogit_docs/00.GOAL.md` §6.2 — `doctor --offline` semantics, Windows shell selection, and Go module / dependency policy.
+LLM HTTP is hand-rolled because OpenAI-compatible servers (OpenRouter, vLLM, llama.cpp) routinely diverge from official-SDK assumptions about streaming and structured output. Never reach for an SDK as a shortcut.
 
 ---
 
-## 3. Workflow for an agent session
+## 3. Resolved decisions
 
-Follow this loop. It is short on purpose.
+These are locked. Do not relitigate without maintainer approval.
 
-1. **Orient.**
-   - Read the latest entry in `_nogit_docs/AGENT_LOGS.md`.
-   - Skim `_nogit_docs/01.PLAN.md` for the lowest-numbered stage with open tasks.
-   - Check `git status` and `git log --oneline -n 10` for the current state.
-2. **Pick exactly one task.**
-   - One row from a stage table in `_nogit_docs/01.PLAN.md`.
-   - If unsure which to pick, prefer the lowest-numbered unblocked task.
-   - **Exception — in-task documentation fixes.** If, while doing a task, you discover an inconsistency between the spec and `_nogit_docs/00.GOAL.md` / `_nogit_docs/01.PLAN.md` / `AGENTS.md`, you may fix the docs in the same slice. This is not a scope violation — it prevents the inconsistency from compounding. Note the doc fix in your handoff. Do NOT use this exception to bundle unrelated doc rewrites or new features.
-3. **Read the spec section the task cites.** Do not implement from memory.
-4. **Implement incrementally.**
-   - One slice = one bounded set of files with a verification method.
-   - No "while I'm here" cleanups in feature work. File a follow-up instead.
-   - Schemas before adapters; types before UI; tests before declaring done.
-5. **Verify.**
-   - Run the verification listed for the task plus the stage's verification commands.
-   - At minimum: `go vet ./...` and `go test` for the touched package(s).
-   - Inspect `git status` and `git diff` yourself before reporting completion.
-6. **Update [`_nogit_docs/AGENT_LOGS.md`](./_nogit_docs/AGENT_LOGS.md).** Use the entry template defined there. New entry on top.
-7. **Hand off** using the format in §7 below.
-
-If you are blocked, do not invent behavior. Record the blocker under "Open Questions" in `_nogit_docs/00.GOAL.md` §6, log it in `_nogit_docs/AGENT_LOGS.md`, and pick a different task or stop.
+- **Default LLM provider:** `openai-compatible` pointed at OpenRouter. Read `OPENROUTER_API_KEY` and (optionally) `OPENROUTER_API_MODEL` from the environment / `.env`. `BaseURL = https://openrouter.ai/api/v1`.
+- **tirith release source:** `https://github.com/sheeki03/tirith/releases/latest`. Refuse to install without a verified SHA-256.
+- **License:** Apache-2.0 for neoask. tirith's AGPL stays attributed in `THIRD_PARTY_NOTICES.md`.
+- **Distribution names:** the six release binaries (`neoask-darwin-arm64`, `neoask-darwin-x64`, `neoask-linux-x64`, `neoask-linux-arm64`, `neoask-linux-x64-musl`, `neoask-windows-x64.exe`) are pinned because `install.sh` / `install.ps1` resolve them by exact filename.
 
 ---
 
-## 4. Implementation discipline
+## 4. Architecture
 
-These rules are non-negotiable; they exist because violating them breaks the safety contract or the architecture.
+### 4.1 Package layout
 
-### 4.1 Safety contract
-- **Every** model-generated command goes through `SafetyEngine.CheckCommand` before execution. There is no allowlist or shortcut.
-- Edited, alternative, and follow-up commands are **re-checked**; previous safety results are not reused.
-- A `block` verdict removes the `Run` option from the UI. There is no `--force` flag.
-- The LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON schema) does not contain risk fields, and the system prompt forbids the model from emitting them.
-- Redact through `internal/redact` before anything reaches `history.jsonl` or stderr logs.
+```
+cmd/neoask/                        # process entry; wires cli.Execute()
+internal/
+  cli/        commands/            # cobra wiring + command implementations (side-effectful)
+  ask/                             # the propose → safety → confirm → execute flow
+  llm/        llm/adapters/        # provider-agnostic contract + per-provider HTTP adapters
+  safety/                          # tirith + fallback engines
+  executor/                        # subprocess execution
+  config/     paths/               # config load/save/validate, OS-specific paths
+  history/                         # JSONL history
+  runctx/     platform/  shell/    # runtime context collection
+  redact/     errors/   i18n/      # secrets redaction, typed errors, locale bundles
+  session/    version/             # in-memory session state, build-time version
+  ui/                              # selection, plain renderer, rich (bubbletea) renderer
+    plain/    rich/   rich/screens/
+```
 
-### 4.2 Architectural separation
-- `internal/{ask,llm,safety,executor,config,history,...}` are pure: no `os.Exit`, no `fmt.Println` to stdout, no interactive prompts. Side effects live in `cmd/neoask/main.go`, `internal/cli/*`, `internal/commands/*`, `internal/ui/*`.
-- LLM provider details stay behind the `LLMBackend` interface. Core flow code does not import OpenAI/Anthropic SDKs.
+### 4.2 Layering rules (non-negotiable)
+
+- `internal/{ask, llm, safety, executor, config, history, runctx, paths, redact, session, errors, i18n, platform, shell, version}` are **pure**: no `os.Exit`, no `fmt.Println` to stdout, no interactive prompts. Side effects live in `cmd/neoask/main.go`, `internal/cli/*`, `internal/commands/*`, `internal/ui/*`.
+- `internal/llm` must not import `internal/cli`, `internal/ask`, or `internal/ui`.
+- `internal/safety` must not import an LLM adapter; the safety contract is independent of the provider.
+- LLM provider details stay behind the `LLMBackend` interface. Core flow code never imports an `adapters/*` package directly; it goes through `internal/llm.NewBackend` / the registry.
 - Safety provider details stay behind the `SafetyEngine` interface. Core flow code does not call `tirith` directly.
-- File ownership is in `_nogit_docs/01.PLAN.md` "File / module ownership map". Don't put code in the wrong file because it's convenient.
-
-### 4.3 Schema first
-- Define / update the Go struct + JSON-schema for an LLM response before writing the adapter or UI that consumes it.
-- All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when the SDK already enforces a schema* (provider-side schemas can drift, and OpenAI-compatible servers may not honor them).
-
-### 4.4 Errors
-- Use the typed error helpers in `internal/errors`; never return bare `errors.New` for user-facing errors.
-- User-facing error messages name the provider/model/cause and an actionable next step (spec §19.2).
-- Retry policy is in spec §19.3 — follow it exactly. No silent retries.
-
-### 4.5 Subprocess execution
-- Use `os/exec` behind the `Exec` interface in `internal/safety` and `internal/executor`. Tests inject a fake.
-- argv mode is the default; shell mode is reserved for proposals that contain shell operators (spec §14.1).
-- Stream stdio for executions; only persist bounded previews to history (spec §14.2, §16).
-
-### 4.6 Configuration & paths
-- Config and data paths come from `internal/paths`. Do not hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
+- All OS-specific path resolution lives in `internal/paths`. Don't hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
 - All config reads go through `internal/config.Load`, which validates JSON and applies defaults.
 
-### 4.7 Tests
-- Pure logic, schemas, and parsers must have unit tests.
-- LLM and tirith integrations are tested with hand-written mocks/fixtures (`stretchr/testify` is the only mocking helper).
-- Spec §24 enumerates required tests; treat that list as a floor, not a ceiling.
+### 4.3 Side-effect boundaries
 
-### 4.8 Cross-cutting "don'ts"
-- Don't add comments that restate the code; comment only non-obvious *why*.
-- Don't introduce backward-compat shims for code that hasn't shipped yet.
-- Don't commit `dist/`, `*.log`, or anything under `_nogit_*`.
-- Don't bypass `--no-verify`, `--no-gpg-sign`, or pre-commit hooks.
-- Don't auto-merge dependency updates (spec §5.3).
+- **Env vars.** Adapters take an `llm.Env` interface in their constructor. Never call `os.Getenv`/`os.LookupEnv` inside an adapter — pass `llm.OSEnv()` from `cmd/neoask`.
+- **Time.** Use `time.Now().UTC()` formatted as `time.RFC3339Nano` for any persisted timestamp.
+- **Filesystem writes.** Persisted files (config, history, tirith binary metadata) are written `0o600` and then `os.Chmod`'d to `0o600` again to handle umask-stripping.
+- **Subprocess.** `os/exec` is wrapped behind the `Exec` interface in `internal/safety` and `internal/executor`. Tests inject a fake.
 
 ---
 
-## 5. Verification commands
+## 5. The safety contract
 
-Run what the task needs, not the entire suite, but never less than `go vet`.
+This is the most important section. Every change must satisfy all of it.
+
+- **Every** model-generated command goes through `safety.SafetyEngine.CheckCommand` before execution. There is no allowlist or shortcut.
+- **Edited, alternative, follow-up, and placeholder-resolved commands are re-checked.** Previous safety results are not reused.
+- A `block` verdict removes the `Run` option from the UI. There is no override flag.
+- A `warn` verdict keeps `Run` available but it is **not** the default selection.
+- The LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON Schema) does not contain risk fields, and the system prompt forbids the model from emitting them.
+- `safety.allowExecutionOnSafetyError` only affects the **double-error** case (both tirith and fallback fail). Default `false` → `Run` is not offered.
+- Decision policy when tirith and the fallback engine both run:
+  - tirith `block` → final `block` (fallback cannot relax).
+  - tirith `warn` → final `warn`; fallback may escalate to `block`, never to `allow`.
+  - tirith `allow` → final `allow`; fallback may escalate to `warn` or `block`, never relax.
+  - tirith `error` → run fallback. `block`/`warn` propagate as-is. fallback `allow` becomes a `warn` with a synthetic `primary_checker_unavailable` finding. Both error → final `error`, no `Run`.
+- All values that flow into history or stderr logs go through `internal/redact` first.
+
+---
+
+## 6. Schema-first discipline
+
+The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LLM. Touching them is a deliberate, paired change.
+
+- Define / update the Go struct **and** the JSON Schema **and** the validator before writing the adapter or UI that consumes the new field.
+- All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when the SDK already enforces a schema* — provider-side schemas drift, and OpenAI-compatible servers may not honor them.
+- Validators are compiled once at startup (`sync.Once`) and reused; treat them as immutable.
+- Placeholder rules: `<PLACEHOLDER>` tokens never get safety-checked or executed until they're filled. Don't quote tokens in the proposed command — neoask quotes the entered values.
+- Conversion rules at the union boundary: `GenerateCommandProposal` returns a bare `CommandProposal` (no `Kind`); the orchestrator wraps it as `LLMResponse{Kind: KindCommand, Command: &p}` only when storing it in a session slot. The model never has to emit `"kind": "command"`.
+
+---
+
+## 7. Errors and i18n
+
+- Use the typed helpers in `internal/errors` (`apperrors.Config`, `apperrors.LLM`, `apperrors.Schema`, `apperrors.Safety`, `apperrors.Execution`, `apperrors.UserCancelled`). Never return a bare `errors.New` for user-facing failures.
+- Attach causes with `.WithCause(err)`.
+- User-facing copy lives in `internal/i18n/bundles/<locale>/*.json`. Reference strings by key (`apperrors.LLM("error.llm.timeout", provider, model)`); don't hardcode English strings inside flow code.
+- `cmd/neoask/main.go` formats errors via `apperrors.FormatUserFacing(err)` and chooses the exit code; flow code returns errors and never calls `os.Exit`.
+- Retry policy:
+  - LLM: retry once on transient network error; retry once on invalid structured output with a schema-repair instruction; never retry on auth errors.
+  - Safety: retry once on a transient tirith failure; do not retry on `block` / `warn`.
+  - Execution: never auto-retry.
+
+---
+
+## 8. Subprocess execution
+
+- argv mode is the default. shell mode is reserved for proposals that contain shell operators (`|`, `>`, `>>`, `<`, `&&`, `||`, `;`, `$()`).
+- Stream stdio for executions (`cmd.Stdout = os.Stdout`, etc.); only persist bounded previews to history (default 8 KB each, configurable in `history`).
+- If the rich TTY UI is active, `tea.Quit` must release the alternate screen before the child process starts. No bubbletea frame may remain live while the child owns stdin/stdout/stderr.
+- Use `exec.CommandContext` so timeouts cancel cleanly.
+- After execution returns, print `Executed command : <command>` so the completed command stays visible.
+- Forward `Ctrl+C` to the child during execution; record the interruption as `decision: "ran"` with `execution.signal: "SIGINT"` and a typically-`nil` exit code. Never invent an `"interrupted"` decision — that conflates user intent with process state.
+
+---
+
+## 9. Configuration and paths
+
+- Defaults are produced by `config.Default()`; `config.Load(path)` returns `Default()` when the file is missing.
+- Decode user JSON with `json.Decoder.DisallowUnknownFields()` so typos surface as errors. Validate ranges (timeouts, sizes) and return typed errors from `internal/errors` on failure.
+- `StdinConfig` is a **top-level** key in the config file (sibling to `context`, not nested). The two have different size limits and different privacy rules.
+- All path resolution lives in `internal/paths`:
+  - macOS/Linux: `~/.config/neoask/config.json`, `~/.local/share/neoask/history.jsonl`, `~/.local/share/neoask/bin/tirith`.
+  - Windows: `%APPDATA%\neoask\config.json`, `%LOCALAPPDATA%\neoask\history.jsonl`, `%LOCALAPPDATA%\neoask\bin\tirith.exe`.
+
+---
+
+## 10. UI (plain vs rich)
+
+The selector lives in `internal/ui/runtime.go`. Plain mode is forced by **any** of:
+
+- `--plain` flag.
+- `--verbose` (debug output is line-oriented).
+- `ui.mode = "plain"` in config.
+- `CI=true` or `GITHUB_ACTIONS=true`.
+- `TERM=dumb`.
+- stdin / stdout / stderr is not a TTY.
+
+Otherwise rich mode runs (bubbletea). The rich UI must:
+
+- Show visible progress immediately after `ask` starts, before any LLM response is available.
+- Render request, command, explanation, unresolved placeholders, alternatives, safety verdict, and findings in stable panels that adapt to terminal width.
+- Visually distinguish `<PLACEHOLDER>` tokens from ordinary command text.
+- Keep `Run` as the default only for `allow`; non-default for `warn`; absent for `block`.
+- Render answer mode without execution prompts.
+- Fall back to plain output if rich UI initialization fails.
+
+Plain renderers live in `internal/ui/plain/`; rich renderers in `internal/ui/rich/` and `internal/ui/rich/screens/`. The rich code never duplicates business logic from `internal/ask` — it consumes the same flow.
+
+---
+
+## 11. Tests
+
+- Pure logic, schemas, parsers, and adapters must have unit tests. Tests live alongside the source (`foo.go` / `foo_test.go`).
+- Race detector is mandatory: `go test ./... -race`.
+- LLM and tirith integrations are tested with hand-written mocks/fixtures. `stretchr/testify` is the only mocking helper; do not introduce another.
+- Fixtures live under `internal/<pkg>/testdata/`.
+- Every fallback safety rule must have at least one positive fixture and one near-miss negative fixture under `internal/safety/testdata/fallback/`. The fallback test suite must verify that the normalization pipeline preserves quoted strings, leaves `#` characters intact, and joins `\\\n` line continuations.
+- Hermetic tests: any test that reads env vars uses `llm.MapEnv{...}`; any test that writes files uses `t.TempDir()`. Don't mutate `$HOME` or the real config.
+- Use `teatest` (from `charmbracelet/x/exp/teatest`) for bubbletea screen tests where snapshotting is useful, but the snapshot is not the contract — the assertion is.
+
+---
+
+## 12. Code style and discipline
+
+- Default to **no comments**. Only add a comment when the *why* is non-obvious (a hidden constraint, a workaround for a known bug, a subtle invariant). Don't restate the code.
+- Don't write multi-paragraph docstrings on top of every exported symbol; a one-line `// Foo does X.` is enough when it's needed at all.
+- Don't reference current tasks, fixes, or callers in comments ("used by X", "added for the Y flow"). Those rot.
+- Don't introduce backward-compat shims for code that hasn't shipped yet.
+- Don't add error handling, fallbacks, or validation for scenarios that can't happen. Trust internal invariants. Validate at system boundaries (user input, external APIs, subprocess output) only.
+- Don't add `// removed` or `// TODO` placeholders for deleted code. Just delete it.
+- One slice = one bounded set of files with a verification. No "while I'm here" cleanups in feature work — file a follow-up instead.
+- Schemas before adapters; types before UI; tests before declaring done.
+
+### Cross-cutting "don'ts"
+
+- Don't bypass pre-commit hooks (no `--no-verify`, no `--no-gpg-sign`).
+- Don't commit `dist/`, `*.log`, or anything under `_nogit_*`.
+- Don't auto-merge dependency PRs.
+- Don't introduce backwards-compat aliases for renamed identifiers — rename in the same change.
+- Don't `git add -A` blindly; stage by name so secrets and stray binaries don't slip in.
+
+---
+
+## 13. Verification
+
+Run what the change needs, but never less than `go vet ./...`.
 
 ```bash
 # Always
@@ -145,7 +242,7 @@ go vet ./...
 # When you touched any package under internal/ or cmd/
 go test ./... -race
 
-# When you touched a specific package
+# When you touched a single package
 go test ./internal/<area>/... -race
 
 # When you touched the CLI surface or built artifacts
@@ -158,72 +255,18 @@ git status --short --branch
 git diff --stat
 ```
 
-If a verification fails, fix the cause. Do not skip hooks. Do not declare a slice complete on an unfixed failure.
+If a verification fails, fix the cause. Don't skip hooks. Don't declare a slice complete on an unfixed failure.
 
 ---
 
-## 6. Coordination
+## 14. Completion standard
 
-- Work on the intended branch. Never push to `main` directly without explicit instruction.
-- Keep slices small enough that a reviewer (human or another agent) can read the full diff in under 30 minutes.
-- If two agents are queued for overlapping files, the second one waits or coordinates explicitly. The agent log is the coordination point.
-- Trust nothing about prior work that isn't in the log, the diff, or the tests. "An earlier agent said it's done" is not evidence.
+A change is complete when **all** of:
 
----
+1. The behavior required by this guide and the relevant spec section exists.
+2. The diff has been read by you and is understandable in isolation.
+3. `go vet ./...` and the relevant `go test` pass with `-race`.
+4. No new lint issues, no skipped hooks, no stray files.
+5. Known important issues are either fixed in this change or filed as follow-ups.
 
-## 7. Required handoff format
-
-After every session — completed task, partial task, or research dive — produce a handoff.
-
-**Canonical record vs. handoff message.** `_nogit_docs/AGENT_LOGS.md` is the canonical record. Use the full template in `_nogit_docs/AGENT_LOGS.md` (with reasoning, tests-run table, follow-ups). The handoff below is a *strict subset* meant for the chat / PR description: it omits the "Reasoning for non-obvious decisions" and "Results / evidence" sections and keeps the tests-run table compact. If the two ever disagree, `_nogit_docs/AGENT_LOGS.md` wins.
-
-```markdown
-## Handoff — <YYYY-MM-DD HH:MM TZ>
-
-**Agent / model:** <name + version>
-**Task:** <plan ID + one-line description>
-**Status:** complete | partial | blocked | research-only
-
-### Summary of completed work
-- <bullet — what now exists or behaves differently>
-- <bullet>
-
-### Files modified
-- `path/to/file.go` — <one line>
-- `path/to/other.go` — <one line>
-
-### Tests / checks run
-| Command | Result |
-|---|---|
-| `go vet ./...` | clean |
-| `go test ./internal/safety/... -race` | 12 passed |
-| <other> | <result> |
-
-### Remaining work
-- [ ] <next plan item or known gap>
-- [ ] <follow-up cleanup>
-
-### Known risks or assumptions
-- <assumption that must remain true; or risk to watch>
-- <spec ambiguity, with link to `_nogit_docs/00.GOAL.md` Open Questions if relevant>
-
-### Recommended next task
-<Plan ID + one-sentence rationale. If blocked, name the blocker and suggest the smallest unblock.>
-```
-
-A handoff that omits any section is incomplete. Reviewers should reject it.
-
----
-
-## 8. Completion standard
-
-A task is complete only when **all** of:
-
-1. The behavior required by the linked spec section exists.
-2. The diff has been read by the agent and is understandable.
-3. Relevant tests / typecheck pass.
-4. `_nogit_docs/AGENT_LOGS.md` has a new entry.
-5. Handoff (§7) has been produced.
-6. Known important issues are either fixed or filed as follow-ups in `_nogit_docs/01.PLAN.md` / `_nogit_docs/00.GOAL.md` Open Questions.
-
-If any of these is missing, report `partial` — never `complete`.
+If any of these is missing, the change is partial — say so in the PR description.
