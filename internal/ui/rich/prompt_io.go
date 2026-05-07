@@ -373,22 +373,31 @@ func concat(parts ...[]choiceEntry) []choiceEntry {
 	return out
 }
 
-// decisionHotkey mirrors src/ui/rich/choiceHelpers.ts decisionHotkey.
+// decisionHotkey mirrors src/ui/rich/choiceHelpers.ts decisionHotkey. The
+// switch is exhaustive over ask.DecisionType: a future variant added
+// without a hotkey here would silently collide with cancel ("q"). The
+// companion test TestDecisionHotkeyExhaustive asserts every DecisionType
+// maps to a unique hotkey so that regression is caught at CI time.
 func decisionHotkey(value string) string {
-	switch value {
-	case "run":
+	switch ask.DecisionType(value) {
+	case ask.DecisionRun:
 		return "r"
-	case "run_alternative":
+	case ask.DecisionRunAlternative:
 		return "a"
-	case "edit":
+	case ask.DecisionEdit:
 		return "e"
-	case "follow_up":
+	case ask.DecisionFollowUp:
 		return "f"
-	case "safer_alternative":
+	case ask.DecisionSaferAlternative:
 		return "s"
-	case "retry_safety":
+	case ask.DecisionRetrySafety:
 		return "t"
+	case ask.DecisionCancel:
+		return "q"
 	default:
+		// Reached only if an unknown DecisionType slips in. Companion test
+		// asserts no real type lands here; a runtime fall-through still
+		// maps to cancel so the user can always quit.
 		return "q"
 	}
 }

@@ -1,6 +1,7 @@
 package plain
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/hwasub/neoask/internal/i18n"
@@ -64,7 +65,7 @@ func RenderProposal(proposal *llm.CommandProposal, result *safety.SafetyCheckRes
 	if len(proposal.Alternatives) > 0 {
 		lines = append(lines, i18n.T("ui.plain.section.alternatives"))
 		for i, a := range proposal.Alternatives {
-			label := "[" + indexLabel(i+1) + "] " + a.Label
+			label := "[" + strconv.Itoa(i+1) + "] " + a.Label
 			lines = append(lines, Indent(label+" $ "+a.Command, 2))
 		}
 		lines = append(lines, "")
@@ -113,14 +114,3 @@ func stdinSummary(stdin *llm.StdinContext) string {
 	return i18n.T("ui.plain.proposal.stdin_summary", FormatBytes(stdin.Bytes)) + suffix
 }
 
-func indexLabel(n int) string {
-	if n <= 0 {
-		return "0"
-	}
-	digits := []byte{}
-	for n > 0 {
-		digits = append([]byte{byte('0' + n%10)}, digits...)
-		n /= 10
-	}
-	return string(digits)
-}

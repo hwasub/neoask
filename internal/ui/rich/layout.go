@@ -233,8 +233,10 @@ func buildSafetyPane(result *safety.SafetyCheckResult, placeholdersPending bool)
 	}
 	if len(result.Findings) == 0 {
 		lines = append(lines, i18n.T("ui.rich.label.no_issues"))
+	} else if len(result.Findings) == 1 {
+		lines = append(lines, i18n.T("ui.rich.label.findings_one", len(result.Findings)))
 	} else {
-		lines = append(lines, i18n.T("ui.rich.label.findings", len(result.Findings)))
+		lines = append(lines, i18n.T("ui.rich.label.findings_many", len(result.Findings)))
 	}
 	for _, f := range result.Findings {
 		ruleStyle := lipgloss.NewStyle().Foreground(severityColor(string(f.Severity)))

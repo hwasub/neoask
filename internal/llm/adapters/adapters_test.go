@@ -312,6 +312,10 @@ func TestAdapterAD7_OpenAICompatibleMalformedDeltaThenRepair(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Equal(t, 2, calls, "expected schema-repair retry to run once")
+	// The bad-JSON delta count rides on the final schema error preview so a
+	// stream-corruption case is distinguishable from a model that emitted
+	// invalid structured output.
+	assert.Contains(t, err.Error(), "sse_drops")
 }
 
 // AD8 — OAI-compatible adapter: partial SSE event split across reads.
