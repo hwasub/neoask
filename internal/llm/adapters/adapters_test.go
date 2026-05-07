@@ -451,6 +451,11 @@ func TestAdapterAD12_OpenAISchemaRepair(t *testing.T) {
 	require.ErrorAs(t, err, &typed)
 	assert.Equal(t, apperrors.KindSchemaValidation, typed.Kind())
 	assert.Equal(t, 2, attempts, "expected exactly two attempts (initial + repair)")
+	// The user-facing error must surface a hint about which field/rule
+	// failed — not just "invalid output". The schema validator complains
+	// about a missing `command` field, so the message should mention it.
+	assert.Contains(t, typed.Error(), "Schema details:")
+	assert.Contains(t, typed.Error(), "command")
 }
 
 // --- helpers ---
