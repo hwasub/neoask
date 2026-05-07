@@ -37,6 +37,28 @@ func TestDecisionPromptEchoesWarnDefaultLabel(t *testing.T) {
 	assert.NotContains(t, rendered, "default = Run")
 }
 
+// The Edit prompt renders the current command on its own indented line so
+// long or multi-line commands don't wrap into the prompt cue.
+func TestEditPromptRendersCurrentOnSeparateLine(t *testing.T) {
+	long := strings.Repeat("a", 250)
+	in := strings.NewReader("\n") // accept unchanged.
+	var out bytes.Buffer
+	p := plain.New(in, &out)
+
+	got, err := p.Edit(context.Background(), long)
+	require.NoError(t, err)
+	assert.Equal(t, long, got)
+
+	rendered := out.String()
+	// The current command should appear indented on its own line, NOT inside
+	// a "[" + "]: " bracket pair next to the heading.
+	assert.NotContains(t, rendered, "Edit command [")
+	assert.Contains(t, rendered, "Current:")
+	assert.Contains(t, rendered, "  "+long+"\n",
+		"current command should be indented on its own line; got:\n%s", rendered)
+	assert.True(t, strings.HasSuffix(rendered, "> "), "input cue should be the trailing fragment")
+}
+
 // On an allow verdict the default IS "Run" — same prompt format, different
 // echoed label.
 func TestDecisionPromptEchoesAllowDefaultLabel(t *testing.T) {

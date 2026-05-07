@@ -45,6 +45,9 @@
   "ui.plain.placeholder.value_prompt": "%s",
   "ui.plain.placeholder.value_prompt_with_description": "%s - %s",
   "ui.plain.edit.prompt": "Edit command",
+  "ui.plain.edit.current_label": "Current:",
+  "ui.plain.edit.input_cue": "> ",
+  "ui.plain.edit.unchanged_hint": "(Enter to keep unchanged)",
   "ui.plain.clarification.option_other": "Other",
   "ui.plain.follow_up.prompt": "Follow-up",
 
