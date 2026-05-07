@@ -490,3 +490,60 @@ func TestFL16SafetyRerunsAfterEdit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, h.safety.calls)
 }
+
+// Edit prompt that returns the unchanged command must NOT write an "edited"
+// history entry — no decision was actually taken.
+func TestEditPromptUnchangedSkipsHistory(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictWarn, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionEdit}},
+		{decision: Decision{Type: DecisionCancel}},
+	}
+	h.prompt.edits = []string{"ls"} // identical to the input proposal — no real edit.
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.Len(t, h.history, 1)
+	// The single history row should be the cancel decision, not "edited".
+	assert.Equal(t, history.DecisionCancelled, h.history[0].Decision)
+}
+
+// A real edit records DecisionEdited carrying the NEW command, not the
+// pre-edit one.
+func TestEditPromptRecordsNewCommand(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictWarn, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionEdit}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	h.prompt.edits = []string{"ls -la"}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	require.Len(t, h.history, 2)
+	editEntry := h.history[0]
+	assert.Equal(t, history.DecisionEdited, editEntry.Decision)
+	require.NotNil(t, editEntry.Proposal)
+	assert.Equal(t, "ls -la", editEntry.Proposal.Command)
+}
+
+// An out-of-range alternative index returns a typed Execution error rather
+// than silently no-op'ing the loop.
+func TestAlternativeIndexOutOfRangeReturnsError(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictWarn, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionRunAlternative, Index: 7}},
+	}
+	prop := basicProposal("rm -rf foo")
+	prop.Alternatives = []llm.CommandAlternative{{Label: "x", Command: "rm -rf -- foo"}}
+
+	err := RunCommandMode(context.Background(), h.runtime, prop)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "out of range")
+}
