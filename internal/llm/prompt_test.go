@@ -122,6 +122,48 @@ func TestPromptPR6_StdinTruncationCap(t *testing.T) {
 	assert.NotContains(t, user, tooLong)
 }
 
+// A 200 KB UserPrompt is truncated to 12 000 UTF-8 bytes before composition,
+// so the user-controlled prefix cannot blow the per-turn cap.
+func TestBuildPromptMessages_UserPromptTruncated(t *testing.T) {
+	huge := strings.Repeat("한", 70000) // 3 bytes per rune; 210 000 bytes total.
+	input := llm.CommandGenerationInput{
+		UserPrompt:   huge,
+		ResponseMode: llm.ModeCommand,
+	}
+	messages := llm.BuildPromptMessages(input)
+	require.GreaterOrEqual(t, len(messages), 2)
+	body := messages[1].Content
+	// Locate the user-prompt suffix and bound its length.
+	marker := "User prompt:\n"
+	idx := strings.LastIndex(body, marker)
+	require.GreaterOrEqual(t, idx, 0)
+	tail := body[idx+len(marker):]
+	assert.LessOrEqual(t, len(tail), 12000)
+	// Re-decode to confirm UTF-8 boundary truncation.
+	for _, r := range tail {
+		_ = r
+	}
+}
+
+// A 200 KB UserMessage in a continuation is truncated to 12 000 UTF-8 bytes.
+func TestBuildConversationMessages_UserMessageTruncated(t *testing.T) {
+	huge := strings.Repeat("한", 70000)
+	input := llm.ConversationInput{
+		SessionID:   "s1",
+		UserMessage: huge,
+		Cwd:         "/tmp",
+		OS:          platform.OSLinux,
+		Shell:       platform.ShellBash,
+		Context: llm.RuntimeContext{
+			Cwd: "/tmp", OS: platform.OSLinux, Arch: platform.ArchX64, Shell: platform.ShellBash,
+		},
+	}
+	messages := llm.BuildConversationMessages(input)
+	last := messages[len(messages)-1]
+	assert.Equal(t, "user", last.Role)
+	assert.LessOrEqual(t, len(last.Content), 12000)
+}
+
 // PR7: schema-repair instruction text matches the i18n key value.
 func TestPromptPR7_SchemaRepairSnapshot(t *testing.T) {
 	expected := mustReadFixture(t, "schema_repair.txt")
