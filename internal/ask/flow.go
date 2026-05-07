@@ -267,18 +267,24 @@ func handleSafetyDecision(ctx context.Context, runtime *Runtime, state commandFl
 }
 
 func handleEditDecision(ctx context.Context, runtime *Runtime, state commandFlowState, safetyResult *safety.SafetyCheckResult) (stepResult, error) {
+	edited, err := runtime.PromptIO.Edit(ctx, state.proposal.Command)
+	if err != nil {
+		return stepResult{}, err
+	}
+	if edited == state.proposal.Command {
+		// User dismissed the edit without changing the command (empty input or
+		// identical text). No "edited" history row — the safety verdict still
+		// stands; loop back to the same Decision prompt.
+		return stepResult{state: state}, nil
+	}
+	proposal := ProposalFromEditedCommand(state.proposal, edited, runtime.Context.Shell)
 	if err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
-		Proposal: &state.proposal,
+		Proposal: &proposal,
 		Safety:   safetyResult,
 		Decision: history.DecisionEdited,
 	})); err != nil {
 		return stepResult{}, err
 	}
-	edited, err := runtime.PromptIO.Edit(ctx, state.proposal.Command)
-	if err != nil {
-		return stepResult{}, err
-	}
-	proposal := ProposalFromEditedCommand(state.proposal, edited, runtime.Context.Shell)
 	newSession := session.RecordProposal(
 		session.AddTurn(state.session, llm.ConversationTurn{Role: "user", Content: i18n.T("ui.plain.followup.edit_command_label") + " " + edited}),
 		proposal,
@@ -287,18 +293,21 @@ func handleEditDecision(ctx context.Context, runtime *Runtime, state commandFlow
 }
 
 func handleAlternativeDecision(ctx context.Context, runtime *Runtime, state commandFlowState, decision Decision, safetyResult *safety.SafetyCheckResult) (stepResult, error) {
+	if decision.Index < 0 || decision.Index >= len(state.proposal.Alternatives) {
+		return stepResult{}, apperrors.Execution(
+			"error.ask.alternative_index_out_of_range",
+			fmt.Sprintf("alternative index %d out of range [0,%d)", decision.Index, len(state.proposal.Alternatives)),
+		)
+	}
+	selected := state.proposal.Alternatives[decision.Index]
+	proposal := ProposalFromSuggestedCommand(state.proposal, selected.Command)
 	if err := runtime.AppendHistory(baseHistoryEntry(runtime.Config, runtime.Request, runtime.ResponseMode, runtime.Cwd, runtime.Stdin, historyValues{
-		Proposal: &state.proposal,
+		Proposal: &proposal,
 		Safety:   safetyResult,
 		Decision: history.DecisionEdited,
 	})); err != nil {
 		return stepResult{}, err
 	}
-	if decision.Index < 0 || decision.Index >= len(state.proposal.Alternatives) {
-		return stepResult{state: state}, nil
-	}
-	selected := state.proposal.Alternatives[decision.Index]
-	proposal := ProposalFromSuggestedCommand(state.proposal, selected.Command)
 	newSession := session.RecordProposal(
 		session.AddTurn(state.session, llm.ConversationTurn{Role: "user", Content: i18n.T("ui.plain.followup.select_label", string(decision.Type)) + " " + selected.Command}),
 		proposal,

@@ -16,5 +16,6 @@
   "error.ask.history_append_failed": "Failed to append history entry.\n\nReason: %s",
   "error.ask.execution_failed": "Command execution failed.\n\nReason: %s",
   "error.ask.unknown_response_kind": "LLM returned an unsupported response kind.",
-  "error.ask.cwd_missing": "Working directory does not exist: %s"
+  "error.ask.cwd_missing": "Working directory does not exist: %s",
+  "error.ask.alternative_index_out_of_range": "Selected alternative index is out of range: %s"
 }
