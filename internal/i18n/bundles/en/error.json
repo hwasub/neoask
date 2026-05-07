@@ -1,0 +1,20 @@
+{
+  "error.config.invalid_json": "Config file is not valid JSON: %s",
+  "error.config.read_failed": "Unable to read config file: %s",
+  "error.config.validation_failed": "Config file failed validation: %s",
+  "error.next_step.config": "Run `neoask model` to configure a provider.",
+  "error.next_step.schema": "Run `neoask --verbose` to inspect the provider response, or `neoask model` to reconfigure.",
+  "error.next_step.safety": "Run `neoask safety status` and `neoask safety install` to repair tirith.",
+  "error.next_step.execution": "Inspect the command output above and adjust the proposal with `Edit command`.",
+  "error.user_cancelled.default": "User cancelled the operation.",
+  "error.label.provider": "Provider: %s",
+  "error.label.model": "Model: %s",
+
+  "error.ask.proposal_failed": "Failed to generate command proposal.\n\nReason: %s",
+  "error.ask.context_collection_failed": "Failed to collect runtime context.\n\nReason: %s",
+  "error.ask.stdin_read_failed": "Failed to read stdin.\n\nReason: %s",
+  "error.ask.history_append_failed": "Failed to append history entry.\n\nReason: %s",
+  "error.ask.execution_failed": "Command execution failed.\n\nReason: %s",
+  "error.ask.unknown_response_kind": "LLM returned an unsupported response kind.",
+  "error.ask.cwd_missing": "Working directory does not exist: %s"
+}

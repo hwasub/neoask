@@ -4,10 +4,14 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
 	"sync"
 )
 
-//go:embed bundles/*.json
+//go:embed bundles/*/*.json
 var bundlesFS embed.FS
 
 const DefaultLocale = "en"
@@ -15,9 +19,9 @@ const DefaultLocale = "en"
 type bundle map[string]string
 
 type Translator struct {
-	mu      sync.RWMutex
-	locale  string
-	primary bundle
+	mu       sync.RWMutex
+	locale   string
+	primary  bundle
 	fallback bundle
 }
 
@@ -78,19 +82,62 @@ func (t *Translator) Has(key string) bool {
 	return ok
 }
 
-func Load(locale string) error          { return global.Load(locale) }
-func Locale() string                    { return global.Locale() }
-func T(key string, args ...any) string  { return global.T(key, args...) }
-func Has(key string) bool               { return global.Has(key) }
+func Load(locale string) error         { return global.Load(locale) }
+func Locale() string                   { return global.Locale() }
+func T(key string, args ...any) string { return global.T(key, args...) }
+func Has(key string) bool              { return global.Has(key) }
 
+// loadBundle reads every `bundles/<locale>/*.json` file and merges them into
+// one map. Duplicate keys across files trigger an error naming both files —
+// silent overrides would make translation drift hard to spot.
 func loadBundle(locale string) (bundle, error) {
-	data, err := bundlesFS.ReadFile("bundles/" + locale + ".json")
+	return loadBundleFromFS(bundlesFS, locale)
+}
+
+// loadBundleFromFS is the testable seam: the production path passes the
+// embed.FS, tests pass an fstest.MapFS to exercise duplicate-key detection
+// and other edge cases without writing real files.
+func loadBundleFromFS(srcFS fs.FS, locale string) (bundle, error) {
+	dir := "bundles/" + locale
+	entries, err := fs.ReadDir(srcFS, dir)
 	if err != nil {
-		return nil, fmt.Errorf("i18n: read bundle %s: %w", locale, err)
+		return nil, fmt.Errorf("i18n: read bundle dir %s: %w", locale, err)
 	}
-	var b bundle
-	if err := json.Unmarshal(data, &b); err != nil {
-		return nil, fmt.Errorf("i18n: parse bundle %s: %w", locale, err)
+
+	// Sort for deterministic load order; matters only for error messages
+	// when two files collide on the same key.
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		names = append(names, e.Name())
 	}
-	return b, nil
+	sort.Strings(names)
+
+	merged := bundle{}
+	keyOrigin := make(map[string]string, 256)
+	for _, name := range names {
+		full := path.Join(dir, name)
+		data, err := fs.ReadFile(srcFS, full)
+		if err != nil {
+			return nil, fmt.Errorf("i18n: read bundle file %s: %w", full, err)
+		}
+		var b bundle
+		if err := json.Unmarshal(data, &b); err != nil {
+			return nil, fmt.Errorf("i18n: parse bundle %s: %w", full, err)
+		}
+		for k, v := range b {
+			if prior, dup := keyOrigin[k]; dup {
+				return nil, fmt.Errorf("i18n: duplicate key %q in %s (also defined in %s)", k, full, prior)
+			}
+			merged[k] = v
+			keyOrigin[k] = full
+		}
+	}
+
+	if len(merged) == 0 {
+		return nil, fmt.Errorf("i18n: no keys loaded from bundles/%s", locale)
+	}
+	return merged, nil
 }

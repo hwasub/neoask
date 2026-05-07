@@ -1,0 +1,17 @@
+{
+  "history.empty": "No history entries yet.",
+  "history.error.no_entries_match": "No history entries match.",
+  "history.error.invalid_since": "Invalid --since timestamp: %s",
+  "history.relative.now": "just now",
+  "history.relative.seconds": "%d seconds ago",
+  "history.relative.minute": "1 minute ago",
+  "history.relative.minutes": "%d minutes ago",
+  "history.relative.hour": "1 hour ago",
+  "history.relative.hours": "%d hours ago",
+  "history.relative.yesterday": "yesterday",
+  "history.relative.days": "%d days ago",
+  "history.relative.weeks": "%d weeks ago",
+  "history.relative.months": "%d months ago",
+  "history.relative.years": "%d years ago",
+  "history.relative.unknown": "unknown"
+}

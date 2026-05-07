@@ -1,0 +1,22 @@
+{
+  "doctor.line.platform": "Platform: %s",
+  "doctor.line.config_path": "Config: %s",
+  "doctor.line.config_missing": "Config: defaults (no config file at %s)",
+  "doctor.line.config_invalid": "Config: invalid (%s)",
+  "doctor.line.history_path": "History: %s",
+  "doctor.line.history_writable": "History directory: writable",
+  "doctor.line.history_unwritable": "History directory: not writable (%s)",
+  "doctor.line.api_key_present": "API key env presence: present (%s)",
+  "doctor.line.api_key_missing": "API key env presence: missing (%s)",
+  "doctor.line.api_key_inline": "API key env presence: inline value in config",
+  "doctor.line.llm_skipped": "LLM network validation: skipped (offline)",
+  "doctor.line.llm_ok": "LLM network validation: ok - %s",
+  "doctor.line.llm_failed": "LLM network validation: failed - %s",
+  "doctor.line.tirith_missing": "tirith: missing",
+  "doctor.line.tirith_found": "tirith: %s (%s)",
+  "doctor.line.tirith_metadata": "tirith metadata: %s sha256=%s",
+  "doctor.line.tirith_metadata_unavailable": "tirith metadata: not available",
+  "doctor.line.fallback_smoke": "Fallback smoke: %s",
+  "doctor.line.safety_engine": "Safety engine: %s",
+  "doctor.line.version": "Version: %s"
+}
