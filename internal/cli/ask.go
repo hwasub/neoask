@@ -19,6 +19,7 @@ import (
 	"github.com/hwasub/neoask/internal/runctx"
 	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/ui"
+	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
 func buildAskCommand(stdout, stderr io.Writer) *cobra.Command {
@@ -93,7 +94,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		Request:     request,
 		StdinCtx:    &stdinCtx,
 	}
-	promptIO, renderer, answerRenderer, _ := ui.SelectPromptIO(uiOpts)
+	promptIO, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
 
 	rt := &ask.Runtime{
 		Request:        request,
@@ -127,18 +128,43 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		input.Stdin = &stdinCtx
 	}
 
+	// In plain mode, wrap the long-running LLM call so the user gets a
+	// progress signal on a TTY (and a single label line otherwise). In rich
+	// mode, the bubbletea program owns its own spinner.
+	withStatus := uiMode == ui.ModePlain
 	if mode == llm.ModeAnswer {
-		ans, err := backend.GenerateAnswer(ctx, input)
+		ans, err := withStatusIfPlain(ctx, withStatus, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.AnswerResponse, error) {
+			return backend.GenerateAnswer(ctx, input)
+		})
 		if err != nil {
 			return apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 		}
 		return ask.RunAnswerMode(ctx, rt, ans)
 	}
-	proposal, err := backend.GenerateCommandProposal(ctx, input)
+	proposal, err := withStatusIfPlain(ctx, withStatus, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.CommandProposal, error) {
+		return backend.GenerateCommandProposal(ctx, input)
+	})
 	if err != nil {
 		return apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 	}
 	return ask.RunCommandMode(ctx, rt, proposal)
+}
+
+// withStatusIfPlain forwards to plain.WithStatus when the active UI is plain,
+// otherwise runs the task directly. Keeping the logic in a single helper
+// keeps the answer/command branches symmetric.
+func withStatusIfPlain[T any](
+	ctx context.Context,
+	plainMode bool,
+	label string,
+	stream io.Writer,
+	isTTY bool,
+	runner func(context.Context) (T, error),
+) (T, error) {
+	if !plainMode {
+		return runner(ctx)
+	}
+	return plain.WithStatus(ctx, label, stream, isTTY, runner)
 }
 
 func readAskFlags(cmd *cobra.Command) ask.AskCliOptions {
