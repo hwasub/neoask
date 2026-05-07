@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/hwasub/neoask/internal/cli"
+	apperrors "github.com/hwasub/neoask/internal/errors"
 )
 
 func main() {
@@ -14,7 +15,7 @@ func main() {
 			// need a non-zero exit.
 			os.Exit(1)
 		}
-		fmt.Fprintln(os.Stderr, err.Error())
+		fmt.Fprintln(os.Stderr, apperrors.FormatUserFacing(err))
 		os.Exit(1)
 	}
 }

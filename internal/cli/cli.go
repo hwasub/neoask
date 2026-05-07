@@ -14,6 +14,7 @@ import (
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/commands"
 	"github.com/hwasub/neoask/internal/config"
+	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/i18n"
@@ -373,7 +374,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 
 	stdinCtx, err := runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: isStdinTTY()})
 	if err != nil {
-		return wrapErr(stderr, "error.ask.stdin_read_failed", err)
+		return apperrors.LLM("error.ask.stdin_read_failed", err.Error()).WithCause(err)
 	}
 
 	cwd, _ := os.Getwd()
@@ -382,7 +383,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		UserPrompt: request,
 	})
 	if err != nil {
-		return wrapErr(stderr, "error.ask.context_collection_failed", err)
+		return apperrors.LLM("error.ask.context_collection_failed", err.Error()).WithCause(err)
 	}
 
 	mode := llm.ModeCommand
@@ -443,13 +444,13 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	if mode == llm.ModeAnswer {
 		ans, err := backend.GenerateAnswer(ctx, input)
 		if err != nil {
-			return wrapErr(stderr, "error.ask.proposal_failed", err)
+			return apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 		}
 		return ask.RunAnswerMode(ctx, rt, ans)
 	}
 	proposal, err := backend.GenerateCommandProposal(ctx, input)
 	if err != nil {
-		return wrapErr(stderr, "error.ask.proposal_failed", err)
+		return apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 	}
 	return ask.RunCommandMode(ctx, rt, proposal)
 }
@@ -488,10 +489,6 @@ func executeFn(cfg config.Config) func(context.Context, *llm.CommandProposal) (*
 			InstallSigintHandler:  true,
 		})
 	}
-}
-
-func wrapErr(_ io.Writer, key string, cause error) error {
-	return errors.New(i18n.T(key, cause.Error()))
 }
 
 func envMap() map[string]string {
