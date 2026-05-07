@@ -74,7 +74,15 @@ func (p *prompter) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 }
 
 func (p *prompter) Edit(ctx context.Context, current string) (string, error) {
-	fmt.Fprintf(p.out, "%s [%s]: ", i18n.T("ui.plain.edit.prompt"), current)
+	// Render the current command on its own line(s) and accept input on a
+	// clean cue. The bracketed-default form ("Edit command [<long cmd>]: ")
+	// wrapped unpredictably for long commands and broke entirely on commands
+	// containing newlines.
+	fmt.Fprintln(p.out, i18n.T("ui.plain.edit.prompt"))
+	fmt.Fprintln(p.out, i18n.T("ui.plain.edit.current_label"))
+	fmt.Fprintln(p.out, Indent(current, 2))
+	fmt.Fprintln(p.out, i18n.T("ui.plain.edit.unchanged_hint"))
+	fmt.Fprint(p.out, i18n.T("ui.plain.edit.input_cue"))
 	line, err := p.readLine(ctx)
 	if err != nil {
 		return "", err
