@@ -28,9 +28,14 @@ const (
 // either a plain text body (we'll JSON-parse it) or a tool-call argument
 // object (already a decoded JSON value).
 type providerOutput struct {
-	Kind  string // "text" | "tool"
-	Text  string
-	Tool  any
+	Kind string // "text" | "tool"
+	Text string
+	Tool any
+	// Dropped is the number of SSE delta payloads that failed to parse as
+	// JSON during stream assembly. Non-zero values are surfaced via the
+	// schema-repair debug emitter so a stream-corruption case is
+	// distinguishable from a model that emitted bad structured output.
+	Dropped int
 }
 
 // OpenAICompatibleAdapter mirrors src/llm/adapters/openai-compatible.ts.
@@ -461,10 +466,18 @@ func toolSchemaJSON(name string) []byte {
 }
 
 func summarizeProviderOutput(out providerOutput) any {
+	summary := map[string]any{}
 	if out.Kind == "tool" {
-		return map[string]any{"kind": "tool", "input": out.Tool}
+		summary["kind"] = "tool"
+		summary["input"] = out.Tool
+	} else {
+		summary["kind"] = "text"
+		summary["text"] = out.Text
 	}
-	return map[string]any{"kind": "text", "text": out.Text}
+	if out.Dropped > 0 {
+		summary["sse_drops"] = out.Dropped
+	}
+	return summary
 }
 
 func requestPath(caps config.ProviderCapabilities, toolName string) string {
@@ -530,56 +543,9 @@ func parseToolArguments(value any) (any, error) {
 	return parsed, nil
 }
 
-func extractTextFromResponse(response any) string {
-	if s, ok := response.(string); ok {
-		return s
-	}
-	if response == nil {
-		return ""
-	}
-	if v := getPath(response, []any{"output_parsed"}); v != nil {
-		b, _ := json.Marshal(v)
-		return string(b)
-	}
-	if s, ok := getPath(response, []any{"output_text"}).(string); ok {
-		return s
-	}
-	if s, ok := getPath(response, []any{"choices", 0, "message", "content"}).(string); ok {
-		return s
-	}
-	if v := getPath(response, []any{"choices", 0, "message", "parsed"}); v != nil {
-		b, _ := json.Marshal(v)
-		return string(b)
-	}
-	if s, ok := getPath(response, []any{"output", 0, "content", 0, "text"}).(string); ok {
-		return s
-	}
-	b, _ := json.Marshal(response)
-	return string(b)
-}
-
-func getPath(value any, path []any) any {
-	current := value
-	for _, segment := range path {
-		switch idx := segment.(type) {
-		case int:
-			arr, ok := current.([]any)
-			if !ok || idx < 0 || idx >= len(arr) {
-				return nil
-			}
-			current = arr[idx]
-		case string:
-			m, ok := current.(map[string]any)
-			if !ok {
-				return nil
-			}
-			current = m[idx]
-		default:
-			return nil
-		}
-	}
-	return current
-}
+// getPath, extractTextFromResponse, stringDelta, and isEventStream are
+// provider-agnostic envelope walkers that openai.go also uses; they live in
+// shared.go.
 
 // readStreamingOutput consumes an SSE stream from `body`, accumulating
 // `delta.content` and (when toolUse) `delta.tool_calls[0].function.arguments`.
@@ -590,9 +556,10 @@ func getPath(value any, path []any) any {
 func readStreamingOutput(body io.Reader, toolUse bool) (providerOutput, error) {
 	reader := bufio.NewReader(body)
 	var (
-		eventBuf       bytes.Buffer
-		text           strings.Builder
-		toolArguments  strings.Builder
+		eventBuf      bytes.Buffer
+		text          strings.Builder
+		toolArguments strings.Builder
+		droppedDeltas int
 	)
 
 	processEvent := func(rawEvent string) {
@@ -609,7 +576,10 @@ func readStreamingOutput(body io.Reader, toolUse bool) (providerOutput, error) {
 			if err := json.Unmarshal([]byte(data), &parsed); err != nil {
 				// Malformed delta in the middle of the stream — keep prior
 				// accumulated content; the caller will surface a schema error
-				// after assembly. We don't abort here.
+				// after assembly. We don't abort here, but we do track the
+				// drop count so the schema-repair path can distinguish
+				// "model emitted invalid JSON" from "stream was corrupted".
+				droppedDeltas++
 				continue
 			}
 			text.WriteString(stringDelta(parsed, []any{"choices", 0, "delta", "content"}))
@@ -648,14 +618,14 @@ func readStreamingOutput(body io.Reader, toolUse bool) (providerOutput, error) {
 	}
 
 	if !toolUse {
-		return providerOutput{Kind: "text", Text: text.String()}, nil
+		return providerOutput{Kind: "text", Text: text.String(), Dropped: droppedDeltas}, nil
 	}
 	parsed, err := parseToolArguments(toolArguments.String())
 	if err != nil {
 		// Pass the raw string through; downstream validation will reject it.
-		return providerOutput{Kind: "tool", Tool: toolArguments.String()}, nil
+		return providerOutput{Kind: "tool", Tool: toolArguments.String(), Dropped: droppedDeltas}, nil
 	}
-	return providerOutput{Kind: "tool", Tool: parsed}, nil
+	return providerOutput{Kind: "tool", Tool: parsed, Dropped: droppedDeltas}, nil
 }
 
 // indexEventBoundary returns the index of the first event-boundary newline
@@ -674,18 +644,6 @@ func boundaryLen(buf []byte, idx int) int {
 	return 2
 }
 
-func stringDelta(value any, path []any) string {
-	v := getPath(value, path)
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return ""
-}
-
-func isEventStream(resp *http.Response) bool {
-	ct := resp.Header.Get("Content-Type")
-	return strings.Contains(strings.ToLower(ct), "text/event-stream")
-}
 
 func httpLLMError(provider, model string, status int, body string) error {
 	var reason string

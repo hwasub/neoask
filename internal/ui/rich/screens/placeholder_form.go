@@ -110,10 +110,27 @@ func (m PlaceholderFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.inputs[m.focused], cmd = m.inputs[m.focused].Update(msg)
-	if m.showError && len(stringTrim(m.inputs[m.focused].Value())) > 0 {
+	// Clear the error banner only once *all* fields are non-empty, not as
+	// soon as the focused field has any text. The previous behaviour cleared
+	// the banner the moment a single character was typed, hiding the fact
+	// that other required fields were still empty until the user hit Enter
+	// again on the last field.
+	if m.showError && m.allFieldsFilled() {
 		m.showError = false
 	}
 	return m, cmd
+}
+
+// allFieldsFilled reports whether every input has a non-empty trimmed value.
+// Used by Update to decide when an "All values are required" banner can be
+// safely retracted.
+func (m PlaceholderFormModel) allFieldsFilled() bool {
+	for i := range m.fields {
+		if len(stringTrim(m.inputs[i].Value())) == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (m PlaceholderFormModel) View() string {

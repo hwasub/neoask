@@ -401,3 +401,79 @@ func SchemaRepairMessages(messages []llm.PromptMessage) []llm.PromptMessage {
 	out[len(messages)] = llm.SchemaRepairInstruction()
 	return out
 }
+
+// getPath walks an already-decoded JSON value using a mixed string/int path
+// (string keys for maps, ints for arrays). It returns nil if any segment is
+// missing, out of range, or has the wrong shape.
+func getPath(value any, path []any) any {
+	current := value
+	for _, segment := range path {
+		switch idx := segment.(type) {
+		case int:
+			arr, ok := current.([]any)
+			if !ok || idx < 0 || idx >= len(arr) {
+				return nil
+			}
+			current = arr[idx]
+		case string:
+			m, ok := current.(map[string]any)
+			if !ok {
+				return nil
+			}
+			current = m[idx]
+		default:
+			return nil
+		}
+	}
+	return current
+}
+
+// extractTextFromResponse pulls the assistant's text out of an OpenAI- or
+// OpenAI-compatible response envelope. It checks the four shapes both
+// adapters need (Responses API parsed/text, Chat Completions content/parsed,
+// and the legacy `output[0].content[0].text` shape) before falling back to a
+// JSON dump of the entire envelope.
+func extractTextFromResponse(response any) string {
+	if s, ok := response.(string); ok {
+		return s
+	}
+	if response == nil {
+		return ""
+	}
+	if v := getPath(response, []any{"output_parsed"}); v != nil {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	if s, ok := getPath(response, []any{"output_text"}).(string); ok {
+		return s
+	}
+	if s, ok := getPath(response, []any{"choices", 0, "message", "content"}).(string); ok {
+		return s
+	}
+	if v := getPath(response, []any{"choices", 0, "message", "parsed"}); v != nil {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	if s, ok := getPath(response, []any{"output", 0, "content", 0, "text"}).(string); ok {
+		return s
+	}
+	b, _ := json.Marshal(response)
+	return string(b)
+}
+
+// stringDelta walks `path` on the given JSON value and returns the result
+// when it's a string, "" otherwise.
+func stringDelta(value any, path []any) string {
+	v := getPath(value, path)
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+// isEventStream reports whether the response Content-Type header denotes an
+// SSE stream.
+func isEventStream(resp *http.Response) bool {
+	ct := resp.Header.Get("Content-Type")
+	return strings.Contains(strings.ToLower(ct), "text/event-stream")
+}

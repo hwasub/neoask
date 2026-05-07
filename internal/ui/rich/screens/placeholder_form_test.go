@@ -37,6 +37,26 @@ func TestPlaceholderFormAdvancesAndCompletes(t *testing.T) {
 	require.Equal(t, "./out", values["TARGET"])
 }
 
+// allFieldsFilled is the predicate Update relies on to decide when the
+// "All values are required" banner can be retracted. Verify it doesn't
+// short-circuit on the focused field alone — the previous behaviour cleared
+// the banner the moment a single character was typed in the active field.
+func TestPlaceholderForm_AllFieldsFilledRespectsAllInputs(t *testing.T) {
+	fields := []PlaceholderField{{Name: "A"}, {Name: "B"}}
+	m := NewPlaceholderFormModel("", fields)
+	require.False(t, m.allFieldsFilled(), "empty form must not be considered filled")
+
+	m.inputs[0].SetValue("a")
+	require.False(t, m.allFieldsFilled(), "one filled field is not enough")
+
+	m.inputs[1].SetValue("b")
+	require.True(t, m.allFieldsFilled(), "all fields filled should report true")
+
+	// Whitespace-only counts as empty (mirrors stringTrim in Update's check).
+	m.inputs[0].SetValue("   ")
+	require.False(t, m.allFieldsFilled(), "whitespace-only must be treated as empty")
+}
+
 // Submitting on the last field while one earlier field is empty should
 // re-focus the missing field and surface the error message.
 func TestPlaceholderFormMissingValueShowsError(t *testing.T) {
