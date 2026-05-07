@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/sheeki03/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/config"
 )
 
 // makeOpts builds a SelectOptions with sane defaults for the selector tests.

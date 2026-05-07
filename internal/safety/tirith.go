@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/paths"
-	"github.com/sheeki03/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/paths"
+	"github.com/hwasub/neoask/internal/platform"
 )
 
 // Exec abstracts subprocess execution so tests can inject a fake. The tirith

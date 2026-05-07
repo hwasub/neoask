@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sheeki03/neoask/internal/executor"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/redact"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/executor"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 const turnContentTruncationBytes = 12000

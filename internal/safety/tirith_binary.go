@@ -18,10 +18,10 @@ import (
 	"strings"
 	"time"
 
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/paths"
-	"github.com/sheeki03/neoask/internal/platform"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/paths"
+	"github.com/hwasub/neoask/internal/platform"
 )
 
 // Public URLs and release source.

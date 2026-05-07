@@ -13,10 +13,10 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/config"
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/config"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 // AdapterValidationResult mirrors the TS shared module's discriminated

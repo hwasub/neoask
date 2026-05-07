@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 func TestRenderProposalContainsCommandAndExplanation(t *testing.T) {

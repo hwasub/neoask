@@ -7,11 +7,11 @@ import (
 	"io"
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/config"
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/config"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 // ModelOptions controls the wizard.

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/sheeki03/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 // DebugEvent mirrors src/llm/debug.ts LLMDebugEvent.

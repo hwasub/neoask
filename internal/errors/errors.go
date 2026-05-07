@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/i18n"
 )
 
 type Kind string

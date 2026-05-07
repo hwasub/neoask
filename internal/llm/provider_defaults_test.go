@@ -3,7 +3,7 @@ package llm_test
 import (
 	"testing"
 
-	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/llm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

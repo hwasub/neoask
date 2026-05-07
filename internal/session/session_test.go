@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sheeki03/neoask/internal/executor"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/executor"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 // SS1: addTurn redacts secrets.

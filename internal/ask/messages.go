@@ -1,6 +1,6 @@
 package ask
 
-import "github.com/sheeki03/neoask/internal/i18n"
+import "github.com/hwasub/neoask/internal/i18n"
 
 // dryRunMessage returns the localized "(dry-run, not executed)" notice.
 func dryRunMessage() string {

@@ -3,8 +3,8 @@ package safety
 import (
 	"context"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/i18n"
 )
 
 // SafetyRegistryOptions wires test fakes / overrides into `CreateSafetyEngine`.

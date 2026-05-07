@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/llm"
 )
 
 // Tool names used in the request body. They mirror the TS constants 1:1 so

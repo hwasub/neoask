@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/platform"
 )
 
 // fakeExec returns a per-name canned response. Unrecognized invocations

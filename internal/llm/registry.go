@@ -3,7 +3,7 @@ package llm
 import (
 	"net/http"
 
-	"github.com/sheeki03/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/config"
 )
 
 // RegistryOptions bundles per-provider construction knobs that the registry

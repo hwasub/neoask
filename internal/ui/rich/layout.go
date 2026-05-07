@@ -7,11 +7,11 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
-	"github.com/sheeki03/neoask/internal/shell"
-	"github.com/sheeki03/neoask/internal/version"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/shell"
+	"github.com/hwasub/neoask/internal/version"
 )
 
 // hasUnresolvedPlaceholders returns true when the proposal's command still

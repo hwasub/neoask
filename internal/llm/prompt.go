@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/redact"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 // PromptMessage mirrors src/llm/prompt.ts PromptMessage. Roles are constrained

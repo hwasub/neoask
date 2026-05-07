@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 // PromptIO matches internal/ask.PromptIO. Keeping a local copy avoids an

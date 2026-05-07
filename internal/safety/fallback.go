@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/i18n"
 )
 
 // FallbackRule is the declarative shape of a single regex-based rule. It is

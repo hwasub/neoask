@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 BIN_DIR := dist
 PKG_MAIN := ./cmd/neoask
-LDFLAGS := -s -w -X github.com/sheeki03/neoask/internal/version.Version=$(shell sed -n 's/^var Version = "\(.*\)"$$/\1/p' internal/version/version.go)
+LDFLAGS := -s -w -X github.com/hwasub/neoask/internal/version.Version=$(shell sed -n 's/^var Version = "\(.*\)"$$/\1/p' internal/version/version.go)
 
 # (os, arch, suffix, GOOS, GOARCH) — names match the existing Bun release artifacts
 # so install.sh / install.ps1 URLs continue to work without modification.

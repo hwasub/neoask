@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="${NEOASK_REPO:-sheeki03/neoask}"
+REPO="${NEOASK_REPO:-hwasub/neoask}"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 VERSION="${NEOASK_VERSION:-latest}"
 

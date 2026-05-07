@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sheeki03/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/platform"
 	"github.com/stretchr/testify/assert"
 )
 

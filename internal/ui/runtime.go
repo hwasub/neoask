@@ -15,12 +15,12 @@ import (
 	"context"
 	"io"
 
-	"github.com/sheeki03/neoask/internal/ask"
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
-	"github.com/sheeki03/neoask/internal/ui/plain"
-	"github.com/sheeki03/neoask/internal/ui/rich"
+	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/ui/plain"
+	"github.com/hwasub/neoask/internal/ui/rich"
 )
 
 // SelectOptions wires runtime data into the UI selector.

@@ -5,7 +5,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/i18n"
 )
 
 // TextInputModel hosts a single bubbles/textinput field with a header.

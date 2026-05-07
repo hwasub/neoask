@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$Repo = if ($env:NEOASK_REPO) { $env:NEOASK_REPO } else { "sheeki03/neoask" }
+$Repo = if ($env:NEOASK_REPO) { $env:NEOASK_REPO } else { "hwasub/neoask" }
 $Version = if ($env:NEOASK_VERSION) { $env:NEOASK_VERSION } else { "latest" }
 $InstallDir = if ($env:INSTALL_DIR) { $env:INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps" }
 

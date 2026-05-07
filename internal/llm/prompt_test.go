@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/platform"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/safety"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

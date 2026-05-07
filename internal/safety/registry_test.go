@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sheeki03/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/config"
 	"github.com/stretchr/testify/require"
 )
 

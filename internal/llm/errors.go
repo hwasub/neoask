@@ -1,7 +1,7 @@
 package llm
 
 import (
-	"github.com/sheeki03/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/errors"
 )
 
 // LLMError wraps an internal/errors.Error tagged with KindLLM.

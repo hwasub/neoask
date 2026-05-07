@@ -1,8 +1,8 @@
 package adapters
 
 import (
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/llm"
 )
 
 // Register installs all built-in adapters into the llm package's registry.

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/i18n"
 )
 
 // WithStatus mirrors a tiny subset of src/ui/status.ts withStatus. In plain

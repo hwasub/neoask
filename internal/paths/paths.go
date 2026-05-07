@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/sheeki03/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/platform"
 )
 
 type Paths struct {

@@ -17,8 +17,8 @@ import (
 	// tests via an injected *http.Client.
 	_ "github.com/anthropics/anthropic-sdk-go"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/llm"
 )
 
 const (

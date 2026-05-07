@@ -3,13 +3,13 @@ package ask
 import (
 	"time"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/executor"
-	"github.com/sheeki03/neoask/internal/history"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/platform"
-	"github.com/sheeki03/neoask/internal/redact"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/executor"
+	"github.com/hwasub/neoask/internal/history"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 // historyValues is the variant payload shape per call to baseHistoryEntry.

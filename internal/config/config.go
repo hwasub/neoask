@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/paths"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/paths"
 )
 
 type LLMProvider string

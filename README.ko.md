@@ -62,11 +62,11 @@ neoask는 별도 런타임 없이 단일 정적 바이너리로 배포됩니다.
 `checksums.txt`로 SHA-256을 검증한 뒤 PATH에 설치합니다.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sheeki03/neoask/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/hwasub/neoask/main/install.sh | sh
 ```
 
 ```powershell
-iwr -useb https://raw.githubusercontent.com/sheeki03/neoask/main/install.ps1 | iex
+iwr -useb https://raw.githubusercontent.com/hwasub/neoask/main/install.ps1 | iex
 ```
 
 ## 소스로부터 빌드

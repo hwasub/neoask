@@ -1,7 +1,7 @@
 package llm
 
 import (
-	"github.com/sheeki03/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/config"
 )
 
 // DefaultLLMProvider mirrors src/llm/providerDefaults.ts DEFAULT_LLM_PROVIDER.

@@ -17,9 +17,9 @@ import (
 	"syscall"
 	"time"
 
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/redact"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 	"strings"
 )
 

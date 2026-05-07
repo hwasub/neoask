@@ -63,11 +63,11 @@ for Linux, macOS, and Windows are published on each GitHub release. The
 `checksums.txt` before placing the binary in your PATH.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sheeki03/neoask/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/hwasub/neoask/main/install.sh | sh
 ```
 
 ```powershell
-iwr -useb https://raw.githubusercontent.com/sheeki03/neoask/main/install.ps1 | iex
+iwr -useb https://raw.githubusercontent.com/hwasub/neoask/main/install.ps1 | iex
 ```
 
 ## Build from source

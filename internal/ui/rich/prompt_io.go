@@ -5,11 +5,11 @@ import (
 	"io"
 	"strconv"
 
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
-	"github.com/sheeki03/neoask/internal/ui/rich/screens"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/ui/rich/screens"
 )
 
 // PromptIO is the rich (bubbletea) implementation of ask.PromptIO.

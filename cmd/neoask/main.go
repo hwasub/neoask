@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/sheeki03/neoask/internal/cli"
+	"github.com/hwasub/neoask/internal/cli"
 )
 
 func main() {

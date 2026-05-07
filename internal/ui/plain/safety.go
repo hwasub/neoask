@@ -3,8 +3,8 @@ package plain
 import (
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 // RenderSafety mirrors src/ui/safety.ts renderSafety.

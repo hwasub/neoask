@@ -19,10 +19,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/platform"
-	"github.com/sheeki03/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 // projectMarkers mirrors src/core/context.ts PROJECT_MARKERS.

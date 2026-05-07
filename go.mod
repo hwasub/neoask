@@ -1,4 +1,4 @@
-module github.com/sheeki03/neoask
+module github.com/hwasub/neoask
 
 go 1.26
 

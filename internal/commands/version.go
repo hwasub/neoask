@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/sheeki03/neoask/internal/version"
+	"github.com/hwasub/neoask/internal/version"
 )
 
 // RunVersion prints the neoask version followed by a newline.

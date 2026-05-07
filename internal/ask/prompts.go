@@ -3,8 +3,8 @@ package ask
 import (
 	"context"
 
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 // PromptIO is the human-input contract for the ask state machine.

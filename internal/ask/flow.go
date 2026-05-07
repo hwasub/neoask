@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/history"
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
-	"github.com/sheeki03/neoask/internal/session"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/history"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/session"
 )
 
 // commandFlowState mirrors the TS flow's per-iteration state.

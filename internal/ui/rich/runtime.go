@@ -3,9 +3,9 @@ package rich
 import (
 	"io"
 
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/safety"
-	"github.com/sheeki03/neoask/internal/ui/plain"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
 // BuildOptions is the surface required to construct a rich UI runtime.

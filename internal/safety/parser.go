@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/i18n"
 )
 
 // TirithProcessResult captures the wire output of a tirith subprocess

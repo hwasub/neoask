@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sheeki03/neoask/internal/config"
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/config"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/llm"
 	// Importing the adapters package registers the three built-in providers
 	// via its init().
-	_ "github.com/sheeki03/neoask/internal/llm/adapters"
+	_ "github.com/hwasub/neoask/internal/llm/adapters"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

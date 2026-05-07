@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sheeki03/neoask/internal/config"
-	apperrors "github.com/sheeki03/neoask/internal/errors"
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/paths"
-	"github.com/sheeki03/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/config"
+	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/paths"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 // pathDir returns the parent directory of `p`. Trivial helper kept private to

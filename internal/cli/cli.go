@@ -11,18 +11,18 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
-	"github.com/sheeki03/neoask/internal/ask"
-	"github.com/sheeki03/neoask/internal/commands"
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/executor"
-	"github.com/sheeki03/neoask/internal/history"
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	_ "github.com/sheeki03/neoask/internal/llm/adapters" // registers built-in adapters
-	"github.com/sheeki03/neoask/internal/runctx"
-	"github.com/sheeki03/neoask/internal/safety"
-	"github.com/sheeki03/neoask/internal/ui"
-	"github.com/sheeki03/neoask/internal/version"
+	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/commands"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/executor"
+	"github.com/hwasub/neoask/internal/history"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	_ "github.com/hwasub/neoask/internal/llm/adapters" // registers built-in adapters
+	"github.com/hwasub/neoask/internal/runctx"
+	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/ui"
+	"github.com/hwasub/neoask/internal/version"
 )
 
 // termSize returns the current terminal size of stdout. Wrap so we can

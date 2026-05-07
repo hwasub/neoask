@@ -1,10 +1,10 @@
 package ask
 
 import (
-	"github.com/sheeki03/neoask/internal/i18n"
-	"github.com/sheeki03/neoask/internal/llm"
-	"github.com/sheeki03/neoask/internal/platform"
-	"github.com/sheeki03/neoask/internal/shell"
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/shell"
 )
 
 // PlaceholdersForCommand mirrors src/utils/shell.ts placeholdersForCommand.

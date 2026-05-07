@@ -16,8 +16,8 @@ import (
 	// same execution path.
 	_ "github.com/openai/openai-go"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/llm"
 )
 
 const (

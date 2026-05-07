@@ -10,9 +10,9 @@ import (
 	"context"
 	"os"
 
-	"github.com/sheeki03/neoask/internal/config"
-	"github.com/sheeki03/neoask/internal/platform"
-	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 // ResponseMode is the requested top-level shape from the provider.
