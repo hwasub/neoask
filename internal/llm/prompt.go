@@ -40,7 +40,11 @@ func BuildContinuationSystemInstruction() string {
 
 // BuildPromptMessages mirrors src/llm/prompt.ts buildPromptMessages.
 //
-// Every turn's content is redacted and UTF-8-truncated to 12 000 bytes.
+// Every turn's content is redacted, and the user-controlled portions are
+// UTF-8-truncated to 12 000 bytes. UserPrompt and conversation-turn content
+// are user-controlled and bounded here; the embedded stdin payload has its
+// own (larger) cap in buildStdinPayload, and the runtime-context JSON is
+// bounded by its struct shape.
 func BuildPromptMessages(input CommandGenerationInput) []PromptMessage {
 	stdinPayload := buildStdinPayload(input.Stdin)
 
@@ -64,12 +68,14 @@ func BuildPromptMessages(input CommandGenerationInput) []PromptMessage {
 
 	system := BuildSystemInstruction(input.ResponseMode)
 
+	userPrompt := redact.TruncateUTF8(input.UserPrompt, turnContentTruncationBytes)
+
 	userBody := strings.Join([]string{
 		"Runtime context:",
 		string(contextJSON),
 		"",
 		"User prompt:",
-		input.UserPrompt,
+		userPrompt,
 	}, "\n")
 
 	messages := []PromptMessage{
@@ -126,7 +132,7 @@ func BuildConversationMessages(input ConversationInput) []PromptMessage {
 	}
 	messages = append(messages, PromptMessage{
 		Role:    "user",
-		Content: redact.Text(input.UserMessage),
+		Content: redact.Text(redact.TruncateUTF8(input.UserMessage, turnContentTruncationBytes)),
 	})
 	return messages
 }
