@@ -5,6 +5,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/hwasub/neoask/internal/ask"
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
@@ -31,13 +32,6 @@ type PromptIO struct {
 	bannerProposal *llm.CommandProposal
 	bannerSafety   *safety.SafetyCheckResult
 	bannerNotes    []FollowUpNote
-}
-
-// Decision matches the ask.PromptIO.Decision signature locally; the runtime
-// adapter converts it to ask.Decision.
-type Decision struct {
-	Type  string
-	Index int
 }
 
 // New constructs a PromptIO.
@@ -71,12 +65,9 @@ func (p *PromptIO) renderBanner() string {
 }
 
 // Decision implements ask.PromptIO.Decision.
-//
-// Returns ask.Decision-shaped struct; the runtime adapter converts the Type
-// string back to ask.DecisionType.
-func (p *PromptIO) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (Decision, error) {
+func (p *PromptIO) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (ask.Decision, error) {
 	if err := ctx.Err(); err != nil {
-		return Decision{}, err
+		return ask.Decision{}, err
 	}
 	notes := p.bannerNotes
 	p.updateBanner(proposal, result, notes)
@@ -85,9 +76,9 @@ func (p *PromptIO) Decision(ctx context.Context, result *safety.SafetyCheckResul
 }
 
 // PlaceholderDecision implements ask.PromptIO.PlaceholderDecision.
-func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (Decision, error) {
+func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (ask.Decision, error) {
 	if err := ctx.Err(); err != nil {
-		return Decision{}, err
+		return ask.Decision{}, err
 	}
 	notes := p.bannerNotes
 	p.updateBanner(proposal, nil, notes)
@@ -95,7 +86,7 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal)
 }
 
-func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal) (Decision, error) {
+func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal) (ask.Decision, error) {
 	view := make([]screens.Choice, len(choices))
 	for i, c := range choices {
 		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value)}
@@ -103,21 +94,21 @@ func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *ll
 	model := screens.NewChoiceModel(p.renderBanner(), title, view)
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
-		return Decision{}, err
+		return ask.Decision{}, err
 	}
 	cm := final.(screens.ChoiceModel)
 	if cm.Cancelled() {
-		return Decision{Type: "cancel"}, nil
+		return ask.Decision{Type: ask.DecisionCancel}, nil
 	}
 	chosen := choices[cm.SelectedIndex()]
 	if chosen.value == "run_alternative" {
 		altIdx, err := p.selectAlternative(proposal)
 		if err != nil {
-			return Decision{}, err
+			return ask.Decision{}, err
 		}
-		return Decision{Type: chosen.value, Index: altIdx}, nil
+		return ask.Decision{Type: ask.DecisionType(chosen.value), Index: altIdx}, nil
 	}
-	return Decision{Type: chosen.value}, nil
+	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
 }
 
 func (p *PromptIO) selectAlternative(proposal *llm.CommandProposal) (int, error) {

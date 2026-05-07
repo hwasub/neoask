@@ -3,6 +3,7 @@ package rich
 import (
 	"io"
 
+	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/ui/plain"
@@ -36,12 +37,13 @@ type BuildOptions struct {
 // program. The proposal/safety/notes are still threaded through to the
 // PromptIO for the screen header.
 //
-// `Rich` is the *rich.PromptIO when Mode == "rich"; nil otherwise.
-// `Plain` is the plain.PromptIO when Mode == "plain"; nil otherwise.
-// Exactly one of {Rich, Plain} is non-nil.
+// `Rich` is the *rich.PromptIO (which directly satisfies ask.PromptIO) when
+// Mode == "rich"; nil otherwise. `Plain` is the ask.PromptIO returned by
+// plain.New when Mode == "plain"; nil otherwise. Exactly one of
+// {Rich, Plain} is non-nil.
 type Built struct {
 	Rich           *PromptIO
-	Plain          plain.PromptIO
+	Plain          ask.PromptIO
 	Renderer       func(*llm.CommandProposal, *safety.SafetyCheckResult, []FollowUpNote) string
 	AnswerRenderer func(*llm.AnswerResponse) string
 	Mode           string // "rich" | "plain"

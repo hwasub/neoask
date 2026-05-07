@@ -9,37 +9,19 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
 )
 
-// PromptIO matches internal/ask.PromptIO. Keeping a local copy avoids an
-// import cycle (internal/ask depends on internal/ui/plain only via the
-// runtime wiring in internal/cli — never directly). The signatures must stay
-// in lockstep.
-type PromptIO interface {
-	Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (Decision, error)
-	PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (Decision, error)
-	Edit(ctx context.Context, current string) (string, error)
-	Clarification(ctx context.Context, question string, options []llm.ClarificationOption) (string, error)
-	PlaceholderValues(ctx context.Context, placeholders []llm.CommandPlaceholder) (map[string]string, error)
-	FollowUp(ctx context.Context) (string, error)
-}
-
-// Decision mirrors ask.Decision; defined here to avoid an import cycle.
-type Decision struct {
-	Type  string
-	Index int
-}
-
-// New constructs a PromptIO backed by stdin (line-based) + the given output
-// writer for prompts.
+// New constructs an ask.PromptIO backed by stdin (line-based) + the given
+// output writer for prompts.
 //
 // Tests can pass io.Pipe-backed reader/writer pairs; production wiring uses
 // os.Stdin / os.Stderr. The writer is the place prompts are emitted; the
 // banner / proposal output goes through the runtime's Output writer.
-func New(in io.Reader, out io.Writer) PromptIO {
+func New(in io.Reader, out io.Writer) ask.PromptIO {
 	if in == nil {
 		in = os.Stdin
 	}
@@ -57,38 +39,38 @@ type prompter struct {
 	out io.Writer
 }
 
-func (p *prompter) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (Decision, error) {
+func (p *prompter) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (ask.Decision, error) {
 	choices := decisionChoices(result, proposal)
 	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices)
 	if err != nil {
-		return Decision{}, err
+		return ask.Decision{}, err
 	}
 	chosen := choices[idx]
 	if chosen.value == "run_alternative" {
 		altIdx, err := p.selectAlternative(ctx, proposal)
 		if err != nil {
-			return Decision{}, err
+			return ask.Decision{}, err
 		}
-		return Decision{Type: chosen.value, Index: altIdx}, nil
+		return ask.Decision{Type: ask.DecisionType(chosen.value), Index: altIdx}, nil
 	}
-	return Decision{Type: chosen.value}, nil
+	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
 }
 
-func (p *prompter) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (Decision, error) {
+func (p *prompter) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (ask.Decision, error) {
 	choices := placeholderDecisionChoices(proposal)
 	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.placeholder_message"), choices)
 	if err != nil {
-		return Decision{}, err
+		return ask.Decision{}, err
 	}
 	chosen := choices[idx]
 	if chosen.value == "run_alternative" {
 		altIdx, err := p.selectAlternative(ctx, proposal)
 		if err != nil {
-			return Decision{}, err
+			return ask.Decision{}, err
 		}
-		return Decision{Type: chosen.value, Index: altIdx}, nil
+		return ask.Decision{Type: ask.DecisionType(chosen.value), Index: altIdx}, nil
 	}
-	return Decision{Type: chosen.value}, nil
+	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
 }
 
 func (p *prompter) Edit(ctx context.Context, current string) (string, error) {

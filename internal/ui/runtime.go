@@ -12,7 +12,6 @@
 package ui
 
 import (
-	"context"
 	"io"
 
 	"github.com/hwasub/neoask/internal/ask"
@@ -80,9 +79,9 @@ func SelectPromptIO(opts SelectOptions) (
 			return built.Renderer(proposal, result, converted)
 		}
 		if built.Mode == "rich" {
-			return richAskAdapter{rich: built.Rich}, renderer, built.AnswerRenderer, ModeRich
+			return built.Rich, renderer, built.AnswerRenderer, ModeRich
 		}
-		return plainAskAdapter{plain: built.Plain}, renderer, built.AnswerRenderer, ModePlain
+		return built.Plain, renderer, built.AnswerRenderer, ModePlain
 	}
 	return buildPlain(opts)
 }
@@ -104,7 +103,7 @@ func buildPlain(opts SelectOptions) (
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		return plain.RenderAnswer(answer, nil)
 	}
-	return plainAskAdapter{plain: plainIO}, renderer, answerRenderer, ModePlain
+	return plainIO, renderer, answerRenderer, ModePlain
 }
 
 // useRichUI mirrors src/ui/runtime.ts shouldUseRichUI.
@@ -145,64 +144,3 @@ func useRichUI(opts SelectOptions) bool {
 	return opts.UI.Mode == "rich" || opts.Rich || opts.UI.Mode == "auto" || opts.UI.Mode == ""
 }
 
-// plainAskAdapter bridges plain.PromptIO to ask.PromptIO.
-type plainAskAdapter struct {
-	plain plain.PromptIO
-}
-
-func (a plainAskAdapter) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (ask.Decision, error) {
-	d, err := a.plain.Decision(ctx, result, proposal)
-	return ask.Decision{Type: ask.DecisionType(d.Type), Index: d.Index}, err
-}
-
-func (a plainAskAdapter) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (ask.Decision, error) {
-	d, err := a.plain.PlaceholderDecision(ctx, proposal)
-	return ask.Decision{Type: ask.DecisionType(d.Type), Index: d.Index}, err
-}
-
-func (a plainAskAdapter) Edit(ctx context.Context, current string) (string, error) {
-	return a.plain.Edit(ctx, current)
-}
-
-func (a plainAskAdapter) Clarification(ctx context.Context, question string, options []llm.ClarificationOption) (string, error) {
-	return a.plain.Clarification(ctx, question, options)
-}
-
-func (a plainAskAdapter) PlaceholderValues(ctx context.Context, placeholders []llm.CommandPlaceholder) (map[string]string, error) {
-	return a.plain.PlaceholderValues(ctx, placeholders)
-}
-
-func (a plainAskAdapter) FollowUp(ctx context.Context) (string, error) {
-	return a.plain.FollowUp(ctx)
-}
-
-// richAskAdapter bridges *rich.PromptIO to ask.PromptIO.
-type richAskAdapter struct {
-	rich *rich.PromptIO
-}
-
-func (a richAskAdapter) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (ask.Decision, error) {
-	d, err := a.rich.Decision(ctx, result, proposal)
-	return ask.Decision{Type: ask.DecisionType(d.Type), Index: d.Index}, err
-}
-
-func (a richAskAdapter) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (ask.Decision, error) {
-	d, err := a.rich.PlaceholderDecision(ctx, proposal)
-	return ask.Decision{Type: ask.DecisionType(d.Type), Index: d.Index}, err
-}
-
-func (a richAskAdapter) Edit(ctx context.Context, current string) (string, error) {
-	return a.rich.Edit(ctx, current)
-}
-
-func (a richAskAdapter) Clarification(ctx context.Context, question string, options []llm.ClarificationOption) (string, error) {
-	return a.rich.Clarification(ctx, question, options)
-}
-
-func (a richAskAdapter) PlaceholderValues(ctx context.Context, placeholders []llm.CommandPlaceholder) (map[string]string, error) {
-	return a.rich.PlaceholderValues(ctx, placeholders)
-}
-
-func (a richAskAdapter) FollowUp(ctx context.Context) (string, error) {
-	return a.rich.FollowUp(ctx)
-}
