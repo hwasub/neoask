@@ -158,7 +158,10 @@ func (p *prompter) selectChoice(ctx context.Context, message string, choices []c
 		for i, c := range choices {
 			fmt.Fprintf(p.out, "  %d) %s\n", i+1, c.label)
 		}
-		fmt.Fprintf(p.out, "[1-%d] (default 1): ", len(choices))
+		// On a warn verdict the safer alternative sits in slot 1, so the
+		// default is NOT always "Run" — echo the actual label so a user
+		// who hits Enter knows what they're picking.
+		fmt.Fprint(p.out, i18n.T("ui.plain.prompt.choice_input", len(choices), choices[0].label))
 		line, err := p.readLine(ctx)
 		if err != nil {
 			return 0, err
