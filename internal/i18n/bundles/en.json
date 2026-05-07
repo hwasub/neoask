@@ -128,5 +128,29 @@
   "safety.binary.tar_binary_not_found": "Unable to extract tirith archive: binary not found.",
   "safety.binary.zip_unsupported_method": "Unable to extract tirith archive: unsupported zip compression method %s.",
   "safety.binary.zip_binary_not_found": "Unable to extract tirith archive: binary not found.",
-  "safety.binary.non_https": "Refusing to download tirith over non-HTTPS URL: %s"
+  "safety.binary.non_https": "Refusing to download tirith over non-HTTPS URL: %s",
+
+  "llm.prompt.system.preamble": "You are neoask, a terminal assistant.\nDo not execute anything.\nDo not assess safety or risk.\nDo not include risk, allow, warn, or block fields.\nIf the request is ambiguous, ask exactly one clarifying question (set requiresClarification=true and put the question in clarificationQuestion).\nWhen asking for clarification, include `clarificationOptions` when likely choices exist; put the recommended option first.\nIf only a concrete value such as a repository URL, branch name, file path, or identifier is missing, prefer a CommandProposal with `placeholders` instead of a clarification question.\nKeep outputs short.\nReturn only the requested structured object.",
+
+  "llm.prompt.system.command_mode": "The user wants a shell command. Return one CommandProposal:\n- one primary command in `command`,\n- short `explanation`,\n- target the provided runtime context: OS, OS version, architecture, shell, cwd, project markers, and Git context,\n- if a missing value can be filled by the user, put an uppercase placeholder token like <REPO_URL> or <BRANCH_NAME> in `command` and add a matching `placeholders` entry,\n- each placeholder name must match the token without angle brackets; include a direct `prompt` and a short `description` explaining what the value means,\n- do not wrap placeholder tokens in quotes; neoask will quote entered values when needed,\n- if the user's intent itself is ambiguous or a prerequisite is uncertain, ask one clarifying question and include 2-4 likely `clarificationOptions` when possible,\n- do not include preflight, prerequisite-check, or placeholder commands; CommandProposal has no preflight field,\n- set `alternatives` to [] by default; include alternatives only when there is a genuinely useful, different executable way to achieve the same goal,\n- alternatives must not be explanations, echo placeholders, redundant command variants, or prerequisite checks,\n- do not return text outside the structured object.",
+
+  "llm.prompt.system.answer_mode": "The user wants an answer derived from the provided context (often piped stdin). Return one AnswerResponse:\n- put the user-facing answer in `answer` (markdown allowed, concise),\n- summarize what you treated as input in `inputSummary` (one short line, e.g. \"stdin: 12.4 KB README.md\"),\n- list any caveats in `warnings` (e.g. \"input was truncated\"),\n- do NOT propose a command, do NOT include a command field,\n- do not return text outside the structured object.",
+
+  "llm.prompt.system.continuation_mode": "The user is continuing an existing neoask session.\nReturn one CommandProposal when the latest user message needs a shell command or safer command alternative.\nReturn one AnswerResponse when the latest user message asks for explanation, analysis, summarization, or clarification.\nUse the provided runtime context when choosing OS-, architecture-, and shell-specific syntax.\nPrefer `placeholders` over clarification questions when only concrete command arguments are missing.\nFor true ambiguity, include likely `clarificationOptions` with the recommended option first.\nDo not include preflight, prerequisite-check, or placeholder commands. Set `alternatives` to [] unless a genuinely useful alternate executable command is needed.\nDo not include a `kind` field; neoask will add it after validation.\nDo not return text outside the structured object.",
+
+  "llm.prompt.schema_repair": "The previous output was invalid or did not match the required schema. Return only one valid JSON object for the requested schema. Do not include markdown fences or commentary.",
+
+  "llm.prompt.safer_alternative_user": "The previous command was blocked by the external safety checker.\nGenerate a safer alternative that achieves the user's goal.\nDo not bypass, disable, or weaken safety checks.\nDo not suggest copying the blocked command manually.\nReturn only the structured command proposal.",
+
+  "llm.error.unknown_provider": "Unknown LLM provider: %s",
+  "llm.error.api_key_missing": "Model validation failed.\n\nReason: %s is not set.\n\nRun `neoask model` to configure a provider.",
+  "llm.error.schema_validation_failed": "%s",
+  "llm.error.stream_truncated": "LLM stream was truncated before a complete response was assembled.",
+  "llm.error.request_failed": "LLM request failed.\n\nReason: %s",
+  "llm.error.validation_failed": "Model validation failed.\n\nReason: %s\n\nRun `neoask model` to configure a provider.",
+  "llm.error.client_unsupported": "%s client does not expose a supported request method.",
+  "llm.error.next_step.set_api_key": "Set the API key environment variable, or run `neoask model` to configure a provider.",
+  "llm.error.next_step.check_provider_status": "Check the provider's status page and retry.",
+  "llm.error.next_step.review_model_id": "Verify the model identifier with `neoask model` and the provider's documentation.",
+  "llm.error.next_step.update_neoask": "Update neoask; the provider response shape may have changed."
 }

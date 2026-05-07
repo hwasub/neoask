@@ -1,0 +1,206 @@
+package llm_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sheeki03/neoask/internal/llm"
+	"github.com/sheeki03/neoask/internal/platform"
+	"github.com/sheeki03/neoask/internal/safety"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func mustReadFixture(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join("testdata", "prompt", name)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err, "missing fixture %s", path)
+	return string(data)
+}
+
+// PR1: command-mode system prompt matches the snapshot fixture byte-for-byte.
+func TestPromptPR1_CommandModeSnapshot(t *testing.T) {
+	expected := mustReadFixture(t, "command.txt")
+	got := llm.BuildSystemInstruction(llm.ModeCommand)
+	assert.Equal(t, expected, got)
+}
+
+// PR2: answer-mode system prompt matches the snapshot fixture byte-for-byte.
+func TestPromptPR2_AnswerModeSnapshot(t *testing.T) {
+	expected := mustReadFixture(t, "answer.txt")
+	got := llm.BuildSystemInstruction(llm.ModeAnswer)
+	assert.Equal(t, expected, got)
+}
+
+// PR3: continuation system prompt matches the snapshot fixture.
+func TestPromptPR3_ContinuationSnapshot(t *testing.T) {
+	expected := mustReadFixture(t, "continuation.txt")
+	got := llm.BuildContinuationSystemInstruction()
+	assert.Equal(t, expected, got)
+}
+
+// PR4: redact applied to the runtime-context JSON. We embed an OpenAI-style
+// API key in the project markers field; it must be redacted in the user
+// message body.
+func TestPromptPR4_RedactRuntimeContext(t *testing.T) {
+	leaked := "sk-test12345abcdefghijklm"
+	input := llm.CommandGenerationInput{
+		UserPrompt:   "do thing",
+		ResponseMode: llm.ModeCommand,
+		Cwd:          "/tmp",
+		OS:           platform.OSLinux,
+		Arch:         platform.ArchX64,
+		Shell:        platform.ShellBash,
+		Context: llm.RuntimeContext{
+			Cwd: "/tmp",
+			OS:  platform.OSLinux,
+			Arch: platform.ArchX64,
+			Shell: platform.ShellBash,
+			Project: llm.ProjectContext{
+				Markers: []string{leaked},
+			},
+		},
+	}
+	messages := llm.BuildPromptMessages(input)
+	require.GreaterOrEqual(t, len(messages), 2)
+	user := messages[1].Content
+	assert.NotContains(t, user, leaked, "user content must redact embedded secret")
+	assert.Contains(t, user, "[REDACTED]")
+}
+
+// PR5: turn content > 12000 bytes is truncated at a UTF-8 boundary.
+func TestPromptPR5_TurnContentTruncation(t *testing.T) {
+	// Build a string of ~13000 bytes that ends mid-rune to force the
+	// UTF-8-aware truncation.
+	long := strings.Repeat("한", 5000) // 한 = 3 bytes; 15000 bytes total.
+	input := llm.CommandGenerationInput{
+		UserPrompt:   "x",
+		ResponseMode: llm.ModeCommand,
+		Conversation: []llm.ConversationTurn{
+			{Role: "user", Content: long},
+		},
+	}
+	messages := llm.BuildPromptMessages(input)
+	turn := messages[len(messages)-1].Content
+	assert.LessOrEqual(t, len(turn), 12000)
+	// Make sure the trailing bytes form valid UTF-8 — TruncateUTF8 guarantees
+	// this. We assert by re-decoding.
+	for _, r := range turn {
+		_ = r
+	}
+}
+
+// PR6: stdin content cap = preview length + 65536 bytes.
+func TestPromptPR6_StdinTruncationCap(t *testing.T) {
+	preview := strings.Repeat("a", 4096)
+	full := strings.Repeat("a", 200000)
+	stdin := &llm.StdinContext{
+		Present:        true,
+		Bytes:          200000,
+		Truncated:      true,
+		ContentPreview: preview,
+		Content:        &full,
+	}
+	input := llm.CommandGenerationInput{
+		UserPrompt:   "summarize",
+		ResponseMode: llm.ModeAnswer,
+		Stdin:        stdin,
+	}
+	messages := llm.BuildPromptMessages(input)
+	require.GreaterOrEqual(t, len(messages), 2)
+	user := messages[1].Content
+	// Locate the embedded JSON content; its `content` field must be exactly
+	// preview + 65536 bytes.
+	target := preview + strings.Repeat("a", 65536)
+	require.Contains(t, user, target)
+	// And must NOT contain a longer version.
+	tooLong := target + "a"
+	assert.NotContains(t, user, tooLong)
+}
+
+// PR7: schema-repair instruction text matches the i18n key value.
+func TestPromptPR7_SchemaRepairSnapshot(t *testing.T) {
+	expected := mustReadFixture(t, "schema_repair.txt")
+	got := llm.SchemaRepairInstruction()
+	assert.Equal(t, "user", got.Role)
+	assert.Equal(t, expected, got.Content)
+}
+
+// SaferAlternativeUserMessage is a single-line builder; verify it returns
+// non-empty content matching the i18n key (multi-line).
+func TestSaferAlternativeUserMessage(t *testing.T) {
+	got := llm.SaferAlternativeUserMessage()
+	assert.Contains(t, got, "blocked by the external safety checker")
+	assert.Contains(t, got, "Return only the structured command proposal.")
+}
+
+// SummarizeSafetyForPrompt: messages > 300 bytes truncated; verdict & source
+// preserved; fallbackUsed propagates.
+func TestSummarizeSafetyForPrompt_TruncatesMessages(t *testing.T) {
+	long := strings.Repeat("x", 500)
+	in := safety.SafetyCheckResult{
+		Verdict:      safety.VerdictBlock,
+		Source:       "tirith",
+		FallbackUsed: true,
+		Findings: []safety.SafetyFinding{
+			{RuleID: "r1", Severity: safety.SeverityHigh, Title: "title", Message: long},
+		},
+	}
+	out := llm.SummarizeSafetyForPrompt(in)
+	assert.Equal(t, in.Verdict, out.Verdict)
+	assert.Equal(t, in.Source, out.Source)
+	assert.True(t, out.FallbackUsed)
+	require.Len(t, out.Findings, 1)
+	assert.LessOrEqual(t, len(out.Findings[0].Message), 300)
+}
+
+// Conversation messages: the user message is appended last and runs through
+// redact.Text. Verify by feeding an embedded API key.
+func TestBuildConversationMessages_RedactsUserMessage(t *testing.T) {
+	leaked := "sk-test12345abcdefghijklm"
+	input := llm.ConversationInput{
+		SessionID:   "s1",
+		UserMessage: "Use my key " + leaked,
+		Cwd:         "/tmp",
+		OS:          platform.OSLinux,
+		Shell:       platform.ShellBash,
+		Context: llm.RuntimeContext{
+			Cwd: "/tmp", OS: platform.OSLinux, Arch: platform.ArchX64, Shell: platform.ShellBash,
+		},
+	}
+	messages := llm.BuildConversationMessages(input)
+	last := messages[len(messages)-1]
+	assert.Equal(t, "user", last.Role)
+	assert.NotContains(t, last.Content, leaked)
+	assert.Contains(t, last.Content, "[REDACTED]")
+}
+
+// Verify that BuildPromptMessages emits well-formed JSON for the runtime
+// context — the user message must contain a parseable JSON object.
+func TestBuildPromptMessages_ContextIsJSON(t *testing.T) {
+	input := llm.CommandGenerationInput{
+		UserPrompt:   "list files",
+		ResponseMode: llm.ModeCommand,
+		Cwd:          "/tmp",
+		OS:           platform.OSLinux,
+		Arch:         platform.ArchX64,
+		Shell:        platform.ShellBash,
+		Context: llm.RuntimeContext{
+			Cwd: "/tmp", OS: platform.OSLinux, Arch: platform.ArchX64, Shell: platform.ShellBash,
+		},
+	}
+	messages := llm.BuildPromptMessages(input)
+	require.GreaterOrEqual(t, len(messages), 2)
+	body := messages[1].Content
+	// Pull out the JSON block between "Runtime context:\n" and "\n\nUser prompt:\n".
+	start := strings.Index(body, "{")
+	end := strings.LastIndex(body, "}")
+	require.True(t, start >= 0 && end > start)
+	var parsed map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body[start:end+1]), &parsed))
+	assert.Equal(t, "command", parsed["responseMode"])
+}

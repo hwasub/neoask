@@ -1,0 +1,1 @@
+The previous output was invalid or did not match the required schema. Return only one valid JSON object for the requested schema. Do not include markdown fences or commentary.
