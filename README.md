@@ -1,6 +1,6 @@
 # neoask
 
-A safety-first terminal assistant that turns natural-language requests into shell commands, checks every proposed command through an external safety engine, and executes only after your explicit confirmation.
+A safety-first terminal assistant that turns natural-language requests into shell commands, checks every proposed command through its native safety engine, and executes only after your explicit confirmation.
 
 **Ask → Propose → Safety check → Confirm → Execute → Record**
 
@@ -83,4 +83,3 @@ make test          # go test ./... -race
 ## License
 
 [Apache License 2.0](LICENSE)
-

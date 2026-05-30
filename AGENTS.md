@@ -8,7 +8,7 @@ Coding guide for any agent (human or AI) working on **neoask**. This file is sel
 
 ## 1. What this project is
 
-neoask is a Go terminal assistant that turns a natural-language request into one shell command, runs that command through an external safety checker (`tirith`) plus a built-in fallback, and executes it only after the user explicitly confirms.
+neoask is a Go terminal assistant that turns a natural-language request into one shell command, runs that command through the built-in native safety engine, and executes it only after the user explicitly confirms.
 
 The product loop is fixed:
 
@@ -27,7 +27,7 @@ If a change doesn't serve that loop, it is out of scope.
 5. **Ambiguity is resolved with one question.** If the user's intent is under-specified, ask one clarifying question (with likely choices when possible). If only a concrete value is missing, use a `<PLACEHOLDER>` token instead of a clarification.
 6. **One-shot stays fast.** `ask "..."` may use a rich TTY UI but must not open a persistent agent workspace. Non-TTY / CI / `TERM=dumb` always falls back to plain output.
 7. **Minimal dependencies.** Go stdlib first. New third-party modules need a real reason.
-8. **External safety is a binary dependency.** tirith is discovered on `PATH` or downloaded as an external executable; it is never linked in or bundled.
+8. **Native safety is embedded.** Safety rules are deterministic Go code with fixtures under `internal/safety`; no external safety binary is downloaded, linked, or invoked.
 
 ---
 
@@ -62,8 +62,7 @@ LLM HTTP is hand-rolled because OpenAI-compatible servers (OpenRouter, vLLM, lla
 These are locked. Do not relitigate without maintainer approval.
 
 - **Default LLM provider:** `openai-compatible` pointed at OpenRouter. Read `OPENROUTER_API_KEY` and (optionally) `OPENROUTER_API_MODEL` from the environment / `.env`. `BaseURL = https://openrouter.ai/api/v1`.
-- **tirith release source:** `https://github.com/sheeki03/tirith/releases/latest`. Refuse to install without a verified SHA-256.
-- **License:** Apache-2.0 for neoask. tirith's AGPL stays attributed in `THIRD_PARTY_NOTICES.md`.
+- **License:** Apache-2.0 for neoask.
 - **Distribution names:** the six release binaries (`neoask-darwin-arm64`, `neoask-darwin-x64`, `neoask-linux-x64`, `neoask-linux-arm64`, `neoask-linux-x64-musl`, `neoask-windows-x64.exe`) are pinned because `install.sh` / `install.ps1` resolve them by exact filename.
 
 ---
@@ -78,7 +77,7 @@ internal/
   cli/        commands/            # cobra wiring + command implementations (side-effectful)
   ask/                             # the propose → safety → confirm → execute flow
   llm/        llm/adapters/        # provider-agnostic contract + per-provider HTTP adapters
-  safety/                          # tirith + fallback engines
+  safety/                          # native command safety engine
   executor/                        # subprocess execution
   config/     paths/               # config load/save/validate, OS-specific paths
   history/                         # JSONL history
@@ -95,7 +94,7 @@ internal/
 - `internal/llm` must not import `internal/cli`, `internal/ask`, or `internal/ui`.
 - `internal/safety` must not import an LLM adapter; the safety contract is independent of the provider.
 - LLM provider details stay behind the `LLMBackend` interface. Core flow code never imports an `adapters/*` package directly; it goes through `internal/llm.NewBackend` / the registry.
-- Safety provider details stay behind the `SafetyEngine` interface. Core flow code does not call `tirith` directly.
+- Safety details stay behind the `SafetyEngine` interface. Core flow code does not inspect native rules directly.
 - All OS-specific path resolution lives in `internal/paths`. Don't hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
 - All config reads go through `internal/config.Load`, which validates JSON and applies defaults.
 
@@ -103,7 +102,7 @@ internal/
 
 - **Env vars.** Adapters take an `llm.Env` interface in their constructor. Never call `os.Getenv`/`os.LookupEnv` inside an adapter — pass `llm.OSEnv()` from `cmd/neoask`.
 - **Time.** Use `time.Now().UTC()` formatted as `time.RFC3339Nano` for any persisted timestamp.
-- **Filesystem writes.** Persisted files (config, history, tirith binary metadata) are written `0o600` and then `os.Chmod`'d to `0o600` again to handle umask-stripping.
+- **Filesystem writes.** Persisted files (config, history) are written `0o600` and then `os.Chmod`'d to `0o600` again to handle umask-stripping.
 - **Subprocess.** `os/exec` is wrapped behind the `Exec` interface in `internal/safety` and `internal/executor`. Tests inject a fake.
 
 ---
@@ -117,12 +116,8 @@ This is the most important section. Every change must satisfy all of it.
 - A `block` verdict removes the `Run` option from the UI. There is no override flag.
 - A `warn` verdict keeps `Run` available but it is **not** the default selection.
 - The LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON Schema) does not contain risk fields, and the system prompt forbids the model from emitting them.
-- `safety.allowExecutionOnSafetyError` only affects the **double-error** case (both tirith and fallback fail). Default `false` → `Run` is not offered.
-- Decision policy when tirith and the fallback engine both run:
-  - tirith `block` → final `block` (fallback cannot relax).
-  - tirith `warn` → final `warn`; fallback may escalate to `block`, never to `allow`.
-  - tirith `allow` → final `allow`; fallback may escalate to `warn` or `block`, never relax.
-  - tirith `error` → run fallback. `block`/`warn` propagate as-is. fallback `allow` becomes a `warn` with a synthetic `primary_checker_unavailable` finding. Both error → final `error`, no `Run`.
+- The native safety engine returns the final verdict directly. There is no secondary checker that can relax or override it.
+- Any safety check error is fail-closed: `Run` is not offered.
 - All values that flow into history or stderr logs go through `internal/redact` first.
 
 ---
@@ -147,7 +142,7 @@ The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LL
 - `cmd/neoask/main.go` formats errors via `apperrors.FormatUserFacing(err)` and chooses the exit code; flow code returns errors and never calls `os.Exit`.
 - Retry policy:
   - LLM: retry once on transient network error; retry once on invalid structured output with a schema-repair instruction; never retry on auth errors.
-  - Safety: retry once on a transient tirith failure; do not retry on `block` / `warn`.
+  - Safety: deterministic native checks return one final verdict or error; do not retry on `block` / `warn`.
   - Execution: never auto-retry.
 
 ---
@@ -169,8 +164,8 @@ The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LL
 - Decode user JSON with `json.Decoder.DisallowUnknownFields()` so typos surface as errors. Validate ranges (timeouts, sizes) and return typed errors from `internal/errors` on failure.
 - `StdinConfig` is a **top-level** key in the config file (sibling to `context`, not nested). The two have different size limits and different privacy rules.
 - All path resolution lives in `internal/paths`:
-  - macOS/Linux: `~/.config/neoask/config.json`, `~/.local/share/neoask/history.jsonl`, `~/.local/share/neoask/bin/tirith`.
-  - Windows: `%APPDATA%\neoask\config.json`, `%LOCALAPPDATA%\neoask\history.jsonl`, `%LOCALAPPDATA%\neoask\bin\tirith.exe`.
+  - macOS/Linux: `~/.config/neoask/config.json`, `~/.local/share/neoask/history.jsonl`.
+  - Windows: `%APPDATA%\neoask\config.json`, `%LOCALAPPDATA%\neoask\history.jsonl`.
 
 ---
 
@@ -202,9 +197,9 @@ Plain renderers live in `internal/ui/plain/`; rich renderers in `internal/ui/ric
 
 - Pure logic, schemas, parsers, and adapters must have unit tests. Tests live alongside the source (`foo.go` / `foo_test.go`).
 - Race detector is mandatory: `go test ./... -race`.
-- LLM and tirith integrations are tested with hand-written mocks/fixtures. `stretchr/testify` is the only mocking helper; do not introduce another.
+- LLM integrations and safety boundaries are tested with hand-written mocks/fixtures. `stretchr/testify` is the only mocking helper; do not introduce another.
 - Fixtures live under `internal/<pkg>/testdata/`.
-- Every fallback safety rule must have at least one positive fixture and one near-miss negative fixture under `internal/safety/testdata/fallback/`. The fallback test suite must verify that the normalization pipeline preserves quoted strings, leaves `#` characters intact, and joins `\\\n` line continuations.
+- Every native safety rule must have at least one positive fixture and one near-miss negative fixture under `internal/safety/testdata/native/`. The native safety test suite must verify that the normalization pipeline preserves quoted strings, leaves `#` characters intact, and joins `\\\n` line continuations.
 - Hermetic tests: any test that reads env vars uses `llm.MapEnv{...}`; any test that writes files uses `t.TempDir()`. Don't mutate `$HOME` or the real config.
 - Use `teatest` (from `charmbracelet/x/exp/teatest`) for bubbletea screen tests where snapshotting is useful, but the snapshot is not the contract — the assertion is.
 
