@@ -6,7 +6,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -118,30 +117,14 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 		cancel()
 	}
 
-	// Safety engine status
-	lines = append(lines, i18n.T("doctor.line.safety_engine", cfg.Safety.Engine))
-	tirith, _ := safety.FindTirithExecutable(cfg.Safety.TirithPath, nil)
-	if tirith == "" {
-		lines = append(lines, i18n.T("doctor.line.tirith_missing"))
-	} else {
-		ver := safety.ProbeTirithVersion(ctx, tirith, nil, 1000)
-		lines = append(lines, i18n.T("doctor.line.tirith_found", tirith, ver))
-	}
-
-	// tirith metadata
-	if md, ok := readTirithMetadata(); ok {
-		lines = append(lines, i18n.T("doctor.line.tirith_metadata", md["version"], md["sha256"]))
-	} else {
-		lines = append(lines, i18n.T("doctor.line.tirith_metadata_unavailable"))
-	}
-
-	// Fallback smoke
-	fallback := safety.NewFallbackSafetyEngine()
-	smoke, err := fallback.CheckCommand(ctx, "git status")
+	engine := safety.NewNativeSafetyEngine()
+	lines = append(lines, i18n.T("doctor.line.safety_engine", engine.Name()))
+	lines = append(lines, i18n.T("doctor.line.native_rule_count", engine.RuleCount()))
+	smoke, err := engine.CheckCommand(ctx, "git status")
 	if err != nil {
-		lines = append(lines, i18n.T("doctor.line.fallback_smoke", err.Error()))
+		lines = append(lines, i18n.T("doctor.line.native_smoke", err.Error()))
 	} else {
-		lines = append(lines, i18n.T("doctor.line.fallback_smoke", string(smoke.Verdict)))
+		lines = append(lines, i18n.T("doctor.line.native_smoke", string(smoke.Verdict)))
 	}
 
 	// History dir writability probe
@@ -170,17 +153,4 @@ func probeHistoryWritable(historyPath string) error {
 	}
 	_ = os.Remove(probe)
 	return nil
-}
-
-func readTirithMetadata() (map[string]string, bool) {
-	p := paths.Default().TirithMetadataFile
-	data, err := os.ReadFile(p)
-	if err != nil {
-		return nil, false
-	}
-	var out map[string]string
-	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, false
-	}
-	return out, true
 }

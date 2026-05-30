@@ -13,6 +13,7 @@ import (
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
+	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 )
 
 // New constructs an ask.PromptIO backed by stdin (line-based) + the given
@@ -227,76 +228,17 @@ func (p *prompter) readNonEmpty(ctx context.Context) (string, error) {
 // ---- decision choice tables ----
 
 func decisionChoices(result *safety.SafetyCheckResult, proposal *llm.CommandProposal) []choice {
-	suggestion := suggestionChoices(proposal)
-	verdict := safety.VerdictAllow
-	if result != nil {
-		verdict = result.Verdict
-	}
-	switch verdict {
-	case safety.VerdictAllow:
-		return concat(
-			[]choice{{label: i18n.T("ui.plain.decision.run"), value: "run"}},
-			suggestion,
-			[]choice{
-				{label: i18n.T("ui.plain.decision.edit"), value: "edit"},
-				{label: i18n.T("ui.plain.decision.follow_up"), value: "follow_up"},
-				{label: i18n.T("ui.plain.decision.cancel"), value: "cancel"},
-			},
-		)
-	case safety.VerdictWarn:
-		return concat(
-			[]choice{
-				{label: i18n.T("ui.plain.decision.safer_alternative"), value: "safer_alternative"},
-				{label: i18n.T("ui.plain.decision.edit"), value: "edit"},
-			},
-			suggestion,
-			[]choice{
-				{label: i18n.T("ui.plain.decision.run"), value: "run"},
-				{label: i18n.T("ui.plain.decision.cancel"), value: "cancel"},
-			},
-		)
-	case safety.VerdictBlock:
-		return []choice{
-			{label: i18n.T("ui.plain.decision.safer_alternative"), value: "safer_alternative"},
-			{label: i18n.T("ui.plain.decision.edit"), value: "edit"},
-			{label: i18n.T("ui.plain.decision.cancel"), value: "cancel"},
-		}
-	default: // error
-		return []choice{
-			{label: i18n.T("ui.plain.decision.retry_safety"), value: "retry_safety"},
-			{label: i18n.T("ui.plain.decision.cancel"), value: "cancel"},
-		}
-	}
+	return adaptDecisionChoices(decisionpolicy.Choices(result, proposal))
 }
 
 func placeholderDecisionChoices(proposal *llm.CommandProposal) []choice {
-	suggestion := suggestionChoices(proposal)
-	return concat(
-		[]choice{{label: i18n.T("ui.plain.decision.fill_and_run"), value: "run"}},
-		suggestion,
-		[]choice{
-			{label: i18n.T("ui.plain.decision.edit"), value: "edit"},
-			{label: i18n.T("ui.plain.decision.follow_up"), value: "follow_up"},
-			{label: i18n.T("ui.plain.decision.cancel"), value: "cancel"},
-		},
-	)
+	return adaptDecisionChoices(decisionpolicy.PlaceholderChoices(proposal))
 }
 
-func suggestionChoices(proposal *llm.CommandProposal) []choice {
-	if proposal == nil || len(proposal.Alternatives) == 0 {
-		return nil
-	}
-	return []choice{{label: i18n.T("ui.plain.decision.run_alternative"), value: "run_alternative"}}
-}
-
-func concat(parts ...[]choice) []choice {
-	total := 0
-	for _, p := range parts {
-		total += len(p)
-	}
-	out := make([]choice, 0, total)
-	for _, p := range parts {
-		out = append(out, p...)
+func adaptDecisionChoices(in []decisionpolicy.Choice) []choice {
+	out := make([]choice, len(in))
+	for i, c := range in {
+		out[i] = choice{label: c.Label, value: string(c.Value)}
 	}
 	return out
 }

@@ -9,7 +9,7 @@
 
   "llm.prompt.schema_repair": "The previous output was invalid or did not match the required schema. Return only one valid JSON object for the requested schema. Do not include markdown fences or commentary.",
 
-  "llm.prompt.safer_alternative_user": "The previous command was blocked by the external safety checker.\nGenerate a safer alternative that achieves the user's goal.\nDo not bypass, disable, or weaken safety checks.\nDo not suggest copying the blocked command manually.\nReturn only the structured command proposal.",
+  "llm.prompt.safer_alternative_user": "The previous command was blocked by neoask's safety checker.\nGenerate a safer alternative that achieves the user's goal.\nDo not bypass, disable, or weaken safety checks.\nDo not suggest copying the blocked command manually.\nReturn only the structured command proposal.",
 
   "llm.error.unknown_provider": "Unknown LLM provider: %s",
   "llm.error.api_key_missing": "Model validation failed.\n\nReason: %s is not set.\n\nRun `neoask model` to configure a provider.",

@@ -1,6 +1,6 @@
 {
   "cli.root.short": "A terminal assistant that proposes, checks, confirms, executes, and records shell commands.",
-  "cli.root.long": "neoask turns natural-language requests into shell commands, runs them through a safety checker, and executes only after explicit confirmation.",
+  "cli.root.long": "neoask turns natural-language requests into shell commands, runs them through the native safety checker, and executes only after explicit confirmation.",
   "cli.root.help_when_no_request": "Provide a request as arguments, or use a subcommand. Run with --help for details.",
 
   "cli.flag.command": "force command proposal mode",
@@ -32,11 +32,8 @@
   "cli.cmd.history.show.short": "Show a single history entry",
   "cli.cmd.history.clear.short": "Clear all history entries",
   "cli.cmd.safety.short": "Inspect command safety",
-  "cli.cmd.safety.status.short": "Show safety checker status",
+  "cli.cmd.safety.status.short": "Show native safety status",
   "cli.cmd.safety.check.short": "Check one command for safety",
-  "cli.cmd.safety.path.short": "Print tirith binary path",
-  "cli.cmd.safety.install.short": "Install tirith with checksum verification",
-  "cli.cmd.safety.update.short": "Update tirith with checksum verification",
   "cli.cmd.doctor.short": "Run local diagnostics",
   "cli.cmd.version.short": "Print version",
 

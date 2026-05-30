@@ -25,7 +25,7 @@ func sampleProposal() *llm.CommandProposal {
 // TUI1: ProposalScreen with allow verdict, narrow term renders the
 // allow-tagged safety section and the proposal label.
 func TestRenderProposalAllowNarrow(t *testing.T) {
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "tirith"}
+	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"}
 	out := RenderProposal(80, "list files", sampleProposal(), result, nil, nil)
 	require.Contains(t, out, i18n.T("ui.rich.heading.proposed_command"))
 	require.Contains(t, out, "ls -la")
@@ -38,7 +38,7 @@ func TestRenderProposalAllowNarrow(t *testing.T) {
 func TestRenderProposalWarnWide(t *testing.T) {
 	result := &safety.SafetyCheckResult{
 		Verdict: safety.VerdictWarn,
-		Source:  "tirith",
+		Source:  "native",
 		Findings: []safety.SafetyFinding{
 			{RuleID: "sudo", Severity: safety.SeverityMedium, Title: "sudo", Message: "elevated"},
 		},
@@ -52,7 +52,7 @@ func TestRenderProposalWarnWide(t *testing.T) {
 func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 	result := &safety.SafetyCheckResult{
 		Verdict: safety.VerdictBlock,
-		Source:  "tirith",
+		Source:  "native",
 	}
 	out := RenderProposal(120, "rm -rf /", sampleProposal(), result, nil, nil)
 	require.Contains(t, out, "BLOCK")
@@ -64,7 +64,7 @@ func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 // appears on a different line than "BLOCK"/safety verdict, with significant
 // vertical space between.
 func TestLayoutWidth80IsColumn(t *testing.T) {
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "tirith"}
+	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"}
 	out := RenderProposal(80, "x", sampleProposal(), result, nil, nil)
 	lines := strings.Split(out, "\n")
 	heading := lineIndexContaining(lines, i18n.T("ui.rich.heading.proposed_command"))
@@ -81,7 +81,7 @@ func TestLayoutWidth80IsColumn(t *testing.T) {
 // TUI16: width=120 should produce a row layout. Detect by checking that
 // "ALLOW" appears on roughly the same line as "Proposed command".
 func TestLayoutWidth120IsRow(t *testing.T) {
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "tirith"}
+	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"}
 	out := RenderProposal(120, "x", sampleProposal(), result, nil, nil)
 	lines := strings.Split(out, "\n")
 	heading := lineIndexContaining(lines, i18n.T("ui.rich.heading.proposed_command"))

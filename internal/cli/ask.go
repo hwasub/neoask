@@ -20,6 +20,7 @@ import (
 	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/ui"
 	"github.com/hwasub/neoask/internal/ui/plain"
+	"github.com/hwasub/neoask/internal/ui/rich"
 )
 
 func buildAskCommand(stdout, stderr io.Writer) *cobra.Command {
@@ -47,17 +48,21 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	}
 
 	options := readAskFlags(cmd)
+	if err := validateAskFlags(options); err != nil {
+		return err
+	}
 	cfg, err := config.Load("")
 	if err != nil {
 		return err
 	}
+	cfg.Stdin = effectiveStdinConfig(cfg.Stdin, options)
 
 	backend, err := llm.CreateLLMBackend(cfg.LLM, llm.RegistryOptions{Env: llm.OSEnv()})
 	if err != nil {
 		return err
 	}
 
-	safetyEngine := safety.CreateSafetyEngine(cfg.Safety, safety.SafetyRegistryOptions{})
+	safetyEngine := safety.CreateSafetyEngine(safety.SafetyRegistryOptions{})
 
 	stdinCtx, err := runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: isStdinTTY()})
 	if err != nil {
@@ -130,12 +135,8 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		input.Stdin = &stdinCtx
 	}
 
-	// In plain mode, wrap the long-running LLM call so the user gets a
-	// progress signal on a TTY (and a single label line otherwise). In rich
-	// mode, the bubbletea program owns its own spinner.
-	withStatus := uiMode == ui.ModePlain
 	if mode == llm.ModeAnswer {
-		ans, err := withStatusIfPlain(ctx, withStatus, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.AnswerResponse, error) {
+		ans, err := withStatus(ctx, uiMode, request, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.AnswerResponse, error) {
 			return backend.GenerateAnswer(ctx, input)
 		})
 		if err != nil {
@@ -143,7 +144,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		}
 		return ask.RunAnswerMode(ctx, rt, ans)
 	}
-	proposal, err := withStatusIfPlain(ctx, withStatus, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.CommandProposal, error) {
+	proposal, err := withStatus(ctx, uiMode, request, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.CommandProposal, error) {
 		return backend.GenerateCommandProposal(ctx, input)
 	})
 	if err != nil {
@@ -152,21 +153,48 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	return ask.RunCommandMode(ctx, rt, proposal)
 }
 
-// withStatusIfPlain forwards to plain.WithStatus when the active UI is plain,
-// otherwise runs the task directly. Keeping the logic in a single helper
-// keeps the answer/command branches symmetric.
-func withStatusIfPlain[T any](
+func validateAskFlags(options ask.AskCliOptions) error {
+	switch {
+	case options.Command && options.Answer:
+		return apperrors.Usage("error.cli.conflicting_flags", "--command", "--answer")
+	case options.Stdin && options.NoStdin:
+		return apperrors.Usage("error.cli.conflicting_flags", "--stdin", "--no-stdin")
+	case options.Plain && options.Rich:
+		return apperrors.Usage("error.cli.conflicting_flags", "--plain", "--rich")
+	default:
+		return nil
+	}
+}
+
+func effectiveStdinConfig(stdin config.StdinConfig, options ask.AskCliOptions) config.StdinConfig {
+	if options.Stdin {
+		stdin.Enabled = true
+	}
+	if options.NoStdin {
+		stdin.Enabled = false
+	}
+	return stdin
+}
+
+// withStatus forwards to the selected UI status renderer. Keeping the logic
+// in one helper keeps the answer/command branches symmetric.
+func withStatus[T any](
 	ctx context.Context,
-	plainMode bool,
+	mode ui.Mode,
+	request string,
 	label string,
 	stream io.Writer,
 	isTTY bool,
 	runner func(context.Context) (T, error),
 ) (T, error) {
-	if !plainMode {
+	switch mode {
+	case ui.ModePlain:
+		return plain.WithStatus(ctx, label, stream, isTTY, runner)
+	case ui.ModeRich:
+		return rich.WithStatus(ctx, request, label, stream, runner)
+	default:
 		return runner(ctx)
 	}
-	return plain.WithStatus(ctx, label, stream, isTTY, runner)
 }
 
 func readAskFlags(cmd *cobra.Command) ask.AskCliOptions {

@@ -12,18 +12,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func loadFixture(t *testing.T, name string) [][]string {
+func loadNativeFixture(t *testing.T, name string) [][]string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "fallback", name))
+	data, err := os.ReadFile(filepath.Join("testdata", "native", name))
 	require.NoError(t, err)
 	var rows [][]string
 	require.NoError(t, json.Unmarshal(data, &rows))
 	return rows
 }
 
-func TestFallbackBlockFixtures_F1_F2(t *testing.T) {
-	engine := NewFallbackSafetyEngine()
-	rows := loadFixture(t, "block.json")
+func TestNativeBlockFixtures_F1_F2(t *testing.T) {
+	engine := NewNativeSafetyEngine()
+	rows := loadNativeFixture(t, "block.json")
 	require.NotEmpty(t, rows)
 	for _, row := range rows {
 		require.Len(t, row, 3)
@@ -45,9 +45,9 @@ func TestFallbackBlockFixtures_F1_F2(t *testing.T) {
 	}
 }
 
-func TestFallbackWarnFixtures_F3_F4(t *testing.T) {
-	engine := NewFallbackSafetyEngine()
-	rows := loadFixture(t, "warn.json")
+func TestNativeWarnFixtures_F3_F4(t *testing.T) {
+	engine := NewNativeSafetyEngine()
+	rows := loadNativeFixture(t, "warn.json")
 	require.NotEmpty(t, rows)
 	for _, row := range rows {
 		require.Len(t, row, 3)
@@ -73,8 +73,8 @@ func TestFallbackWarnFixtures_F3_F4(t *testing.T) {
 	}
 }
 
-func TestFallbackEdgeCases_F5_F13(t *testing.T) {
-	engine := NewFallbackSafetyEngine()
+func TestNativeEdgeCases_F5_F15(t *testing.T) {
+	engine := NewNativeSafetyEngine()
 	cases := []struct {
 		id      string
 		command string
@@ -86,6 +86,8 @@ func TestFallbackEdgeCases_F5_F13(t *testing.T) {
 		{"F8", "# x\nrm -rf /", VerdictBlock},
 		{"F9", "rm \\\n -rf /", VerdictBlock},
 		{"F11", "echo 한글", VerdictAllow},
+		{"F12", "echo \"rm -rf /\"", VerdictAllow},
+		{"F13", "echo $(date)", VerdictWarn},
 	}
 	for _, c := range cases {
 		t.Run(c.id, func(t *testing.T) {
@@ -105,7 +107,7 @@ func TestFallbackEdgeCases_F5_F13(t *testing.T) {
 		}
 		require.Contains(t, ids, "sudo_anything")
 		require.Contains(t, ids, "chmod_recursive")
-		// Order: sudo_anything appears before chmod_recursive in WARN_RULES.
+		// Prefix wrapper findings are reported before the unwrapped command finding.
 		sudoIdx, chmodIdx := -1, -1
 		for i, id := range ids {
 			if id == "sudo_anything" {
@@ -115,10 +117,10 @@ func TestFallbackEdgeCases_F5_F13(t *testing.T) {
 				chmodIdx = i
 			}
 		}
-		require.True(t, sudoIdx >= 0 && chmodIdx >= 0 && sudoIdx < chmodIdx, "rule order should match WARN_RULES")
+		require.True(t, sudoIdx >= 0 && chmodIdx >= 0 && sudoIdx < chmodIdx, "wrapper finding should precede command finding")
 	})
 
-	t.Run("F12_long_command_under_50ms", func(t *testing.T) {
+	t.Run("F14_long_command_under_50ms", func(t *testing.T) {
 		long := "echo " + strings.Repeat("a", 10*1024)
 		start := time.Now()
 		res, err := engine.CheckCommand(context.Background(), long)
@@ -127,18 +129,14 @@ func TestFallbackEdgeCases_F5_F13(t *testing.T) {
 		require.Equal(t, VerdictAllow, res.Verdict)
 	})
 
-	t.Run("F13_regex_special_chars", func(t *testing.T) {
+	t.Run("F15_command_substitution_warns", func(t *testing.T) {
 		res, err := engine.CheckCommand(context.Background(), "echo $(rm -rf /)")
 		require.NoError(t, err)
-		// The actual verdict depends on whether any rule matches the
-		// substituted form; we only assert the engine doesn't crash and
-		// produces a deterministic verdict.
-		require.Contains(t, []SafetyVerdict{VerdictAllow, VerdictWarn, VerdictBlock}, res.Verdict)
+		require.Equal(t, VerdictWarn, res.Verdict)
+		require.Equal(t, "opaque_shell", res.Findings[0].RuleID)
 	})
 }
 
-func TestFallback_AllPatternsCompile(t *testing.T) {
-	// Engine construction would panic on an invalid pattern; this test
-	// exists so a regression shows up clearly.
-	require.NotPanics(t, func() { _ = NewFallbackSafetyEngine() })
+func TestNative_Constructs(t *testing.T) {
+	require.NotPanics(t, func() { _ = NewNativeSafetyEngine() })
 }

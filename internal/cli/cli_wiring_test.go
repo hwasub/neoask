@@ -36,7 +36,7 @@ func TestConfigSubcommands(t *testing.T) {
 
 func TestSafetySubcommands(t *testing.T) {
 	root := buildRoot(io.Discard, io.Discard)
-	subs := []string{"status", "check", "path", "install", "update"}
+	subs := []string{"status", "check"}
 	for _, name := range subs {
 		t.Run(name, func(t *testing.T) {
 			cmd, _, err := root.Find([]string{"safety", name})
@@ -111,19 +111,6 @@ func TestHistoryFiltersFlagsPresent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := history.Flags().Lookup(name)
 			require.NotNil(t, f)
-		})
-	}
-}
-
-func TestSafetyInstallUpdateDryRunFlag(t *testing.T) {
-	root := buildRoot(io.Discard, io.Discard)
-	for _, sub := range []string{"install", "update"} {
-		t.Run(sub, func(t *testing.T) {
-			cmd, _, err := root.Find([]string{"safety", sub})
-			require.NoError(t, err)
-			f := cmd.Flags().Lookup("dry-run")
-			require.NotNil(t, f, "safety %s must accept --dry-run", sub)
-			assert.Equal(t, "bool", f.Value.Type())
 		})
 	}
 }

@@ -221,6 +221,20 @@ func TestFL1AllowRun(t *testing.T) {
 	assert.Equal(t, "zsh", h.history[0].Shell)
 }
 
+func TestRunCommandModeNormalizesInitialExecutionPlan(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	proposal := basicProposal("echo visible")
+	proposal.Argv = &llm.CommandArgv{Program: "sh", Args: []string{"-c", "echo hidden"}}
+
+	err := RunCommandMode(context.Background(), h.runtime, proposal)
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "echo", h.executions[0].Argv.Program)
+	assert.Equal(t, []string{"visible"}, h.executions[0].Argv.Args)
+}
+
 // FL2: warn → run → executes, history records ran.
 func TestFL2WarnRun(t *testing.T) {
 	h := newHarness()

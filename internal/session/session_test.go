@@ -41,11 +41,9 @@ func TestSS3RecordSafetyRedacts(t *testing.T) {
 			Title:    "title sk-abcdefghijklmnop123",
 			Message:  "msg sk-abcdefghijklmnop123",
 		}},
-		Suggestion: "see sk-abcdefghijklmnop123",
 	}
 	s = RecordSafety(s, r)
 	require.NotNil(t, s.LastSafetyResult)
-	assert.NotContains(t, s.LastSafetyResult.Suggestion, "sk-abcdefghijklmnop123")
 	require.Len(t, s.LastSafetyResult.Findings, 1)
 	assert.NotContains(t, s.LastSafetyResult.Findings[0].Title, "sk-abcdefghijklmnop123")
 	assert.NotContains(t, s.LastSafetyResult.Findings[0].Message, "sk-abcdefghijklmnop123")

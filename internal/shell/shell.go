@@ -29,6 +29,15 @@ type Argv struct {
 	Args    []string
 }
 
+func PlanExecution(command string) (ExecutionMode, Argv, bool) {
+	mode := DetectExecutionMode(command)
+	if mode == ExecutionShell {
+		return mode, Argv{}, false
+	}
+	argv, ok := ParseSimpleArgv(command)
+	return mode, argv, ok
+}
+
 func ParseSimpleArgv(command string) (Argv, bool) {
 	tokens := tokenizeSimpleCommand(command)
 	if len(tokens) == 0 || tokens[0] == "" {

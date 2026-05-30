@@ -17,6 +17,7 @@ const (
 	KindSafety           Kind = "SafetyError"
 	KindExecution        Kind = "ExecutionError"
 	KindUserCancelled    Kind = "UserCancelledError"
+	KindUsage            Kind = "UsageError"
 )
 
 type Error struct {
@@ -30,7 +31,7 @@ type Error struct {
 
 type Option func(*Error)
 
-func WithCause(err error) Option         { return func(e *Error) { e.cause = err } }
+func WithCause(err error) Option          { return func(e *Error) { e.cause = err } }
 func WithProvider(provider string) Option { return func(e *Error) { e.provider = provider } }
 func WithModel(model string) Option       { return func(e *Error) { e.model = model } }
 
@@ -69,10 +70,14 @@ func UserCancelled(msgKey string, args ...any) *Error {
 	return New(KindUserCancelled, msgKey, args)
 }
 
-func (e *Error) Kind() Kind         { return e.kind }
-func (e *Error) Provider() string   { return e.provider }
-func (e *Error) Model() string      { return e.model }
-func (e *Error) Unwrap() error      { return e.cause }
+func Usage(msgKey string, args ...any) *Error {
+	return New(KindUsage, msgKey, args)
+}
+
+func (e *Error) Kind() Kind       { return e.kind }
+func (e *Error) Provider() string { return e.provider }
+func (e *Error) Model() string    { return e.model }
+func (e *Error) Unwrap() error    { return e.cause }
 
 func (e *Error) Error() string {
 	return e.message()
@@ -88,9 +93,9 @@ func (e *Error) message() string {
 	return i18n.T(e.msgKey, e.msgArgs...)
 }
 
-func (e *Error) WithCause(err error) *Error    { e.cause = err; return e }
-func (e *Error) WithProvider(p string) *Error  { e.provider = p; return e }
-func (e *Error) WithModel(m string) *Error     { e.model = m; return e }
+func (e *Error) WithCause(err error) *Error   { e.cause = err; return e }
+func (e *Error) WithProvider(p string) *Error { e.provider = p; return e }
+func (e *Error) WithModel(m string) *Error    { e.model = m; return e }
 
 func FormatUserFacing(err error) string {
 	var ne *Error

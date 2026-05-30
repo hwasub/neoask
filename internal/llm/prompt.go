@@ -92,14 +92,14 @@ func BuildConversationMessages(input ConversationInput) []PromptMessage {
 	}
 
 	contextPayload := map[string]any{
-		"cwd":              input.Cwd,
-		"os":               input.OS,
-		"osVersion":        input.Context.OSVersion,
-		"arch":             input.Context.Arch,
-		"shell":            input.Shell,
-		"runtimeContext":   input.Context,
-		"lastProposal":     input.LastProposal,
-		"lastSafetyResult": input.LastSafetyResult,
+		"cwd":                 input.Cwd,
+		"os":                  input.OS,
+		"osVersion":           input.Context.OSVersion,
+		"arch":                input.Context.Arch,
+		"shell":               input.Shell,
+		"runtimeContext":      input.Context,
+		"lastProposal":        input.LastProposal,
+		"lastSafetyResult":    input.LastSafetyResult,
 		"lastExecutionResult": input.LastExecutionResult,
 	}
 
@@ -146,7 +146,7 @@ func BuildSaferAlternativeConversationInput(
 }
 
 // SummarizeSafetyForPrompt reduces findings to the four-field core, truncates
-// messages at 300 UTF-8 bytes, and preserves verdict / source / fallbackUsed.
+// messages at 300 UTF-8 bytes, and preserves verdict / source.
 func SummarizeSafetyForPrompt(result safety.SafetyCheckResult) safety.SafetyCheckResult {
 	out := safety.SafetyCheckResult{
 		Verdict: result.Verdict,
@@ -160,9 +160,6 @@ func SummarizeSafetyForPrompt(result safety.SafetyCheckResult) safety.SafetyChec
 			Title:    finding.Title,
 			Message:  redact.TruncateUTF8(finding.Message, 300),
 		})
-	}
-	if result.FallbackUsed {
-		out.FallbackUsed = result.FallbackUsed
 	}
 	return out
 }

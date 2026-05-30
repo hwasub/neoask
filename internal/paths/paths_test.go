@@ -18,8 +18,6 @@ func TestPosixDefaults(t *testing.T) {
 	assert.Equal(t, "/home/alice/.config/neoask/config.json", p.ConfigFile)
 	assert.Equal(t, "/home/alice/.local/share/neoask", p.DataDir)
 	assert.Equal(t, "/home/alice/.local/share/neoask/history.jsonl", p.HistoryFile)
-	assert.Equal(t, "/home/alice/.local/share/neoask/bin/tirith", p.TirithPath)
-	assert.Equal(t, "/home/alice/.local/share/neoask/tirith/metadata.json", p.TirithMetadataFile)
 }
 
 func TestPosixHomeFromEnv(t *testing.T) {
@@ -41,7 +39,6 @@ func TestWindowsAppData(t *testing.T) {
 	})
 	assert.Contains(t, p.ConfigDir, "neoask")
 	assert.Contains(t, p.DataDir, "neoask")
-	assert.True(t, strings.HasSuffix(p.TirithPath, "tirith.exe"))
 }
 
 func TestWindowsFallbackWhenAppDataMissing(t *testing.T) {

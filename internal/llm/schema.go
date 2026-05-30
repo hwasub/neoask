@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	jsv "github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/hwasub/neoask/internal/shell"
 )
 
 // CommandPlaceholder is one entry of CommandProposal.Placeholders.
@@ -45,16 +47,16 @@ type CommandAlternative struct {
 // AGENTS.md and the system prompt under the i18n key
 // `llm.prompt.system.preamble`.
 type CommandProposal struct {
-	Intent                string               `json:"intent"`
-	Command               string               `json:"command"`
-	ExecutionMode         string               `json:"executionMode"`
-	Argv                  *CommandArgv         `json:"argv"`
-	CwdRequired           bool                 `json:"cwdRequired"`
-	Explanation           string               `json:"explanation"`
-	Placeholders          []CommandPlaceholder `json:"placeholders"`
-	Alternatives          []CommandAlternative `json:"alternatives"`
-	RequiresClarification bool                 `json:"requiresClarification"`
-	ClarificationQuestion *string              `json:"clarificationQuestion"`
+	Intent                string                `json:"intent"`
+	Command               string                `json:"command"`
+	ExecutionMode         string                `json:"executionMode"`
+	Argv                  *CommandArgv          `json:"argv"`
+	CwdRequired           bool                  `json:"cwdRequired"`
+	Explanation           string                `json:"explanation"`
+	Placeholders          []CommandPlaceholder  `json:"placeholders"`
+	Alternatives          []CommandAlternative  `json:"alternatives"`
+	RequiresClarification bool                  `json:"requiresClarification"`
+	ClarificationQuestion *string               `json:"clarificationQuestion"`
 	ClarificationOptions  []ClarificationOption `json:"clarificationOptions"`
 }
 
@@ -128,16 +130,16 @@ func nullable(typeStr string) any {
 
 func nullableObject(properties map[string]any, required []string) map[string]any {
 	return map[string]any{
-		"type": []any{"object", "null"},
-		"properties": properties,
+		"type":                 []any{"object", "null"},
+		"properties":           properties,
 		"additionalProperties": false,
-		"required": required,
+		"required":             required,
 	}
 }
 
 func placeholderSchema() map[string]any {
 	return map[string]any{
-		"type": "object",
+		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
 			"name": map[string]any{
@@ -155,7 +157,7 @@ func placeholderSchema() map[string]any {
 
 func clarificationOptionSchema() map[string]any {
 	return map[string]any{
-		"type": "object",
+		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
 			"label":       map[string]any{"type": "string", "minLength": 1},
@@ -178,7 +180,7 @@ func argvSchema() map[string]any {
 
 func alternativeSchema() map[string]any {
 	return map[string]any{
-		"type": "object",
+		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
 			"label":   map[string]any{"type": "string", "minLength": 1},
@@ -190,11 +192,11 @@ func alternativeSchema() map[string]any {
 
 func commandProposalSchemaMap() map[string]any {
 	return map[string]any{
-		"type": "object",
+		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
-			"intent":      map[string]any{"type": "string", "minLength": 1},
-			"command":     map[string]any{"type": "string", "minLength": 1},
+			"intent":  map[string]any{"type": "string", "minLength": 1},
+			"command": map[string]any{"type": "string", "minLength": 1},
 			"executionMode": map[string]any{
 				"type": "string",
 				"enum": []any{"argv", "shell"},
@@ -238,7 +240,7 @@ func commandProposalSchemaMap() map[string]any {
 
 func answerResponseSchemaMap() map[string]any {
 	return map[string]any{
-		"type": "object",
+		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
 			"intent":       map[string]any{"type": "string", "minLength": 1},
@@ -479,6 +481,12 @@ func normalizeCommandProposal(p *CommandProposal) {
 	}
 	if p.ClarificationOptions == nil {
 		p.ClarificationOptions = []ClarificationOption{}
+	}
+	mode, argv, ok := shell.PlanExecution(p.Command)
+	p.ExecutionMode = string(mode)
+	p.Argv = nil
+	if ok {
+		p.Argv = &CommandArgv{Program: argv.Program, Args: argv.Args}
 	}
 }
 

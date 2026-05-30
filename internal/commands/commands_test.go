@@ -429,7 +429,7 @@ func TestModel_MD3_InvalidProvider(t *testing.T) {
 	assert.Contains(t, stderr.String(), "Unknown provider")
 }
 
-// --- Safety (SF1-SF7) ---
+// --- Safety ---
 
 type stubEngine struct {
 	verdict safety.SafetyVerdict
@@ -443,42 +443,26 @@ func (s *stubEngine) CheckCommand(_ context.Context, _ string) (safety.SafetyChe
 	return safety.SafetyCheckResult{Verdict: s.verdict, Source: "stub"}, nil
 }
 
-func TestSafety_SF1_StatusWithoutTirithMetadata(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	require.NoError(t, config.Save(cfgPath, config.Default()))
-
+func TestSafety_SF1_StatusNative(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	require.NoError(t, RunSafetyStatus(context.Background(), SafetyOptions{ConfigPath: cfgPath}, &stdout, &stderr))
+	require.NoError(t, RunSafetyStatus(context.Background(), SafetyOptions{}, &stdout, &stderr))
 	out := stdout.String()
-	assert.Contains(t, out, "Engine:")
-	assert.Contains(t, out, "Fallback rules:")
+	assert.Contains(t, out, "Engine: native")
+	assert.Contains(t, out, "Native rules:")
 }
 
-func TestSafety_SF2_StatusFallbackOnly(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	cfg := config.Default()
-	cfg.Safety.Engine = "fallback"
-	cfg.Safety.TirithPath = "/nonexistent/tirith"
-	require.NoError(t, config.Save(cfgPath, cfg))
-
+func TestSafety_SF2_StatusIgnoresRemovedConfigSurface(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	require.NoError(t, RunSafetyStatus(context.Background(), SafetyOptions{ConfigPath: cfgPath}, &stdout, &stderr))
+	require.NoError(t, RunSafetyStatus(context.Background(), SafetyOptions{}, &stdout, &stderr))
 	out := stdout.String()
-	assert.Contains(t, out, "Engine: fallback")
-	assert.Contains(t, out, "Path: not installed")
+	assert.Contains(t, out, "Engine: native")
+	assert.NotContains(t, out, "Path:")
 }
 
 func TestSafety_SF3_CheckAllow(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	require.NoError(t, config.Save(cfgPath, config.Default()))
-
 	var stdout, stderr bytes.Buffer
 	outcome, err := RunSafetyCheck(context.Background(), SafetyOptions{
-		ConfigPath: cfgPath,
-		EngineFactory: func(_ config.SafetyConfig) safety.SafetyEngine {
+		EngineFactory: func() safety.SafetyEngine {
 			return &stubEngine{verdict: safety.VerdictAllow}
 		},
 	}, "ls -la", &stdout, &stderr)
@@ -488,14 +472,9 @@ func TestSafety_SF3_CheckAllow(t *testing.T) {
 }
 
 func TestSafety_SF4_CheckBlock(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	require.NoError(t, config.Save(cfgPath, config.Default()))
-
 	var stdout, stderr bytes.Buffer
 	outcome, err := RunSafetyCheck(context.Background(), SafetyOptions{
-		ConfigPath: cfgPath,
-		EngineFactory: func(_ config.SafetyConfig) safety.SafetyEngine {
+		EngineFactory: func() safety.SafetyEngine {
 			return &stubEngine{verdict: safety.VerdictBlock}
 		},
 	}, "rm -rf /", &stdout, &stderr)
@@ -504,69 +483,9 @@ func TestSafety_SF4_CheckBlock(t *testing.T) {
 	assert.Contains(t, stdout.String(), "[BLOCK]")
 }
 
-func TestSafety_SF5_InstallDryRun(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	require.NoError(t, config.Save(cfgPath, config.Default()))
-
-	var stdout, stderr bytes.Buffer
-	require.NoError(t, RunSafetyInstall(context.Background(), SafetyOptions{
-		ConfigPath: cfgPath,
-		DryRun:     true,
-	}, &stdout, &stderr))
-	out := stdout.String()
-	assert.Contains(t, out, "Dry-run")
-	assert.Contains(t, out, "https://github.com/sheeki03/tirith")
-}
-
-func TestSafety_SF6_InstallSuccessRendersResult(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	require.NoError(t, config.Save(cfgPath, config.Default()))
-
-	var stdout, stderr bytes.Buffer
-	err := RunSafetyInstall(context.Background(), SafetyOptions{
-		ConfigPath: cfgPath,
-		InstallFn: func(_ safety.TirithInstallOptions) (safety.TirithInstallResult, error) {
-			return safety.TirithInstallResult{
-				Path:      "/tmp/tirith",
-				Version:   "1.2.3",
-				SHA256:    "abc",
-				AssetName: "tirith-x86_64-unknown-linux-gnu.tar.gz",
-				SourceURL: "https://example.invalid",
-			}, nil
-		},
-	}, &stdout, &stderr)
-	require.NoError(t, err)
-	out := stdout.String()
-	assert.Contains(t, out, "Installed tirith 1.2.3")
-	assert.Contains(t, out, "Path: /tmp/tirith")
-	assert.Contains(t, out, "SHA256: abc")
-}
-
-func TestSafety_SF7_UpdateRollsBackOnFailure(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	require.NoError(t, config.Save(cfgPath, config.Default()))
-
-	var stdout, stderr bytes.Buffer
-	err := RunSafetyUpdate(context.Background(), SafetyOptions{
-		ConfigPath: cfgPath,
-		UpdateFn: func(_ safety.TirithInstallOptions) (safety.TirithInstallResult, error) {
-			return safety.TirithInstallResult{}, fmt.Errorf("smoke failed; rolled back")
-		},
-	}, &stdout, &stderr)
-	require.Error(t, err)
-	assert.Contains(t, stderr.String(), "rolled back")
-}
-
 func TestSafety_CheckEmptyCommandErrors(t *testing.T) {
-	tmp := t.TempDir()
-	cfgPath := filepath.Join(tmp, "config.json")
-	require.NoError(t, config.Save(cfgPath, config.Default()))
-
 	var stdout, stderr bytes.Buffer
-	_, err := RunSafetyCheck(context.Background(), SafetyOptions{ConfigPath: cfgPath}, "  ", &stdout, &stderr)
+	_, err := RunSafetyCheck(context.Background(), SafetyOptions{}, "  ", &stdout, &stderr)
 	require.Error(t, err)
 }
 

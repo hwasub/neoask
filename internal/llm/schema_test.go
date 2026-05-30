@@ -15,14 +15,14 @@ import (
 // clarificationOptions) are omitted; nullable fields use null.
 func minimalCommandProposal() map[string]any {
 	return map[string]any{
-		"intent":                 "list files",
-		"command":                "ls -la",
-		"executionMode":          "shell",
-		"argv":                   nil,
-		"cwdRequired":            false,
-		"explanation":            "List files in long format.",
-		"requiresClarification":  false,
-		"clarificationQuestion":  nil,
+		"intent":                "list files",
+		"command":               "ls -la",
+		"executionMode":         "shell",
+		"argv":                  nil,
+		"cwdRequired":           false,
+		"explanation":           "List files in long format.",
+		"requiresClarification": false,
+		"clarificationQuestion": nil,
 	}
 }
 
@@ -40,6 +40,10 @@ func TestSchemaSC1_MinimalValidCommandProposal(t *testing.T) {
 	cp, err := llm.ValidateCommandProposal(minimalCommandProposal())
 	require.NoError(t, err)
 	assert.Equal(t, "ls -la", cp.Command)
+	assert.Equal(t, "argv", cp.ExecutionMode)
+	require.NotNil(t, cp.Argv)
+	assert.Equal(t, "ls", cp.Argv.Program)
+	assert.Equal(t, []string{"-la"}, cp.Argv.Args)
 	// Defaults applied:
 	assert.NotNil(t, cp.Placeholders)
 	assert.Len(t, cp.Placeholders, 0)
@@ -196,6 +200,22 @@ func TestSchemaSC13_EmptyCommand(t *testing.T) {
 	payload["command"] = ""
 	_, err := llm.ValidateCommandProposal(payload)
 	require.Error(t, err)
+}
+
+func TestSchemaSC14_CommandExecutionPlanIgnoresModelArgv(t *testing.T) {
+	payload := minimalCommandProposal()
+	payload["command"] = "echo visible"
+	payload["executionMode"] = "argv"
+	payload["argv"] = map[string]any{
+		"program": "rm",
+		"args":    []any{"-rf", "/"},
+	}
+	cp, err := llm.ValidateCommandProposal(payload)
+	require.NoError(t, err)
+	assert.Equal(t, "argv", cp.ExecutionMode)
+	require.NotNil(t, cp.Argv)
+	assert.Equal(t, "echo", cp.Argv.Program)
+	assert.Equal(t, []string{"visible"}, cp.Argv.Args)
 }
 
 // ParseLLMResponsePayload routing: if the payload satisfies CommandProposal

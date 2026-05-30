@@ -42,21 +42,12 @@ func ProposalFromPlaceholderValues(previous llm.CommandProposal, values map[stri
 			Command: shell.SubstitutePlaceholders(a.Command, values),
 		}
 	}
-	mode := shell.DetectExecutionMode(command)
-	var argv *llm.CommandArgv
-	if mode == shell.ExecutionArgv {
-		if a, ok := shell.ParseSimpleArgv(command); ok {
-			argv = &llm.CommandArgv{Program: a.Program, Args: a.Args}
-		}
-	}
 	remaining := unionPlaceholderNames(command, alternatives)
 	out := previous
 	out.Command = command
-	out.ExecutionMode = string(mode)
-	out.Argv = argv
 	out.Alternatives = alternatives
 	out.Placeholders = placeholdersForNames(previous.Placeholders, remaining)
-	return out
+	return NormalizeProposalExecution(out)
 }
 
 func ProposalFromEditedCommand(previous llm.CommandProposal, command string, sh platform.Shell) llm.CommandProposal {
@@ -73,21 +64,22 @@ func ProposalFromSuggestedCommand(previous llm.CommandProposal, command string) 
 }
 
 func proposalFromCommand(previous llm.CommandProposal, command, explanation string) llm.CommandProposal {
-	mode := shell.DetectExecutionMode(command)
-	var argv *llm.CommandArgv
-	if mode == shell.ExecutionArgv {
-		if a, ok := shell.ParseSimpleArgv(command); ok {
-			argv = &llm.CommandArgv{Program: a.Program, Args: a.Args}
-		}
-	}
 	remaining := shell.PlaceholderNamesInCommand(command)
 	out := previous
 	out.Command = command
-	out.ExecutionMode = string(mode)
-	out.Argv = argv
 	out.Explanation = explanation
 	out.Placeholders = placeholdersForNames(previous.Placeholders, remaining)
-	return out
+	return NormalizeProposalExecution(out)
+}
+
+func NormalizeProposalExecution(proposal llm.CommandProposal) llm.CommandProposal {
+	mode, argv, ok := shell.PlanExecution(proposal.Command)
+	proposal.ExecutionMode = string(mode)
+	proposal.Argv = nil
+	if ok {
+		proposal.Argv = &llm.CommandArgv{Program: argv.Program, Args: argv.Args}
+	}
+	return proposal
 }
 
 func unionPlaceholderNames(command string, alternatives []llm.CommandAlternative) []string {

@@ -35,7 +35,6 @@ run "$BIN" config path
 run "$BIN" config show >/dev/null
 run "$BIN" history
 run "$BIN" safety status
-run "$BIN" safety path
 
 # Safety check on a clearly safe command must exit 0.
 run "$BIN" safety check 'ls' >/dev/null
@@ -46,8 +45,5 @@ if "$BIN" safety check 'rm -rf /' >/dev/null 2>&1; then
   echo "smoke: expected exit 1 for blocked command, got 0" >&2
   exit 1
 fi
-
-# Dry-run install path: must exit 0 without touching the network.
-run "$BIN" safety install --dry-run >/dev/null
 
 echo "smoke ok: $BIN"

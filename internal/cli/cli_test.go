@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,6 +29,7 @@ func TestRootHelpRunsWithoutArgs(t *testing.T) {
 }
 
 func TestSubcommandStubsExecuteWithoutError(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	// `ask` is no longer a stub in S4 — it requires a real LLM and is
 	// covered by internal/ask tests. The other subcommands remain stubs
 	// until S6.
@@ -59,4 +61,16 @@ func TestHelpFlagOnSubcommand(t *testing.T) {
 	require.NoError(t, root.Execute())
 	combined := stdout.String() + stderr.String()
 	assert.Contains(t, combined, "safety")
+}
+
+func TestValidateAskFlagsRejectsConflicts(t *testing.T) {
+	cases := []ask.AskCliOptions{
+		{Command: true, Answer: true},
+		{Stdin: true, NoStdin: true},
+		{Plain: true, Rich: true},
+	}
+	for _, tc := range cases {
+		require.Error(t, validateAskFlags(tc))
+	}
+	require.NoError(t, validateAskFlags(ask.AskCliOptions{Command: true, Plain: true}))
 }

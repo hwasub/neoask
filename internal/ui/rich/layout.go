@@ -233,9 +233,6 @@ func buildSafetyPane(result *safety.SafetyCheckResult, placeholdersPending bool)
 	if result.Source != "" {
 		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.source")), result.Source)
 	}
-	if result.FallbackUsed {
-		lines = append(lines, lipgloss.NewStyle().Foreground(colorWarn).Render(i18n.T("ui.rich.label.fallback_used")))
-	}
 	if result.Verdict == safety.VerdictBlock {
 		lines = append(lines, lipgloss.NewStyle().Foreground(colorBlock).Render(i18n.T("ui.rich.label.block_notice")))
 	}

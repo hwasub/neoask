@@ -40,38 +40,25 @@ type ModelConfig struct {
 }
 
 type SafetyConfig struct {
-	Engine                      string `json:"engine"`
-	TirithPath                  string `json:"tirithPath"`
-	DownloadIfMissing           bool   `json:"downloadIfMissing"`
-	CheckTimeoutMs              int    `json:"checkTimeoutMs"`
-	FallbackEnabled             bool   `json:"fallbackEnabled"`
-	AllowExecutionOnSafetyError bool   `json:"allowExecutionOnSafetyError"`
-}
-
-type ExecutionConfig struct {
-	ConfirmBeforeExecute            bool `json:"confirmBeforeExecute"`
-	AllowShellMode                  bool `json:"allowShellMode"`
-	RequireTypedConfirmationForWarn bool `json:"requireTypedConfirmationForWarn"`
-	BlockOnSafetyBlock              bool `json:"blockOnSafetyBlock"`
 }
 
 type ContextConfig struct {
-	Enabled                bool `json:"enabled"`
-	IncludeGit             bool `json:"includeGit"`
-	IncludePackageScripts  bool `json:"includePackageScripts"`
+	Enabled               bool `json:"enabled"`
+	IncludeGit            bool `json:"includeGit"`
+	IncludePackageScripts bool `json:"includePackageScripts"`
 }
 
 type StdinConfig struct {
-	Enabled              bool `json:"enabled"`
-	MaxBytes             int  `json:"maxBytes"`
-	HistoryPreviewBytes  int  `json:"historyPreviewBytes"`
+	Enabled             bool `json:"enabled"`
+	MaxBytes            int  `json:"maxBytes"`
+	HistoryPreviewBytes int  `json:"historyPreviewBytes"`
 }
 
 type HistoryConfig struct {
-	Enabled                bool   `json:"enabled"`
-	Path                   string `json:"path"`
-	MaxStdoutPreviewBytes  int    `json:"maxStdoutPreviewBytes"`
-	MaxStderrPreviewBytes  int    `json:"maxStderrPreviewBytes"`
+	Enabled               bool   `json:"enabled"`
+	Path                  string `json:"path"`
+	MaxStdoutPreviewBytes int    `json:"maxStdoutPreviewBytes"`
+	MaxStderrPreviewBytes int    `json:"maxStderrPreviewBytes"`
 }
 
 type UIConfig struct {
@@ -81,45 +68,42 @@ type UIConfig struct {
 }
 
 type Config struct {
-	LLM       ModelConfig     `json:"llm"`
-	Safety    SafetyConfig    `json:"safety"`
-	Execution ExecutionConfig `json:"execution"`
-	Context   ContextConfig   `json:"context"`
-	Stdin     StdinConfig     `json:"stdin"`
-	History   HistoryConfig   `json:"history"`
-	UI        UIConfig        `json:"ui"`
+	LLM     ModelConfig   `json:"llm"`
+	Safety  SafetyConfig  `json:"safety"`
+	Context ContextConfig `json:"context"`
+	Stdin   StdinConfig   `json:"stdin"`
+	History HistoryConfig `json:"history"`
+	UI      UIConfig      `json:"ui"`
 }
 
 type rawConfig struct {
-	LLM       *json.RawMessage `json:"llm,omitempty"`
-	Safety    *json.RawMessage `json:"safety,omitempty"`
-	Execution *json.RawMessage `json:"execution,omitempty"`
-	Context   *json.RawMessage `json:"context,omitempty"`
-	Stdin     *json.RawMessage `json:"stdin,omitempty"`
-	History   *json.RawMessage `json:"history,omitempty"`
-	UI        *json.RawMessage `json:"ui,omitempty"`
+	LLM     *json.RawMessage `json:"llm,omitempty"`
+	Safety  *json.RawMessage `json:"safety,omitempty"`
+	Context *json.RawMessage `json:"context,omitempty"`
+	Stdin   *json.RawMessage `json:"stdin,omitempty"`
+	History *json.RawMessage `json:"history,omitempty"`
+	UI      *json.RawMessage `json:"ui,omitempty"`
 	// Reject unknown top-level keys via DisallowUnknownFields.
 }
 
 type rawModelConfig struct {
-	Provider     *LLMProvider           `json:"provider,omitempty"`
-	Model        *string                `json:"model,omitempty"`
-	APIKeyEnv    *string                `json:"apiKeyEnv,omitempty"`
-	APIKey       *string                `json:"apiKey,omitempty"`
-	BaseURL      *string                `json:"baseUrl,omitempty"`
-	TimeoutMs    *int                   `json:"timeoutMs,omitempty"`
-	Capabilities *ProviderCapabilities  `json:"capabilities,omitempty"`
+	Provider     *LLMProvider          `json:"provider,omitempty"`
+	Model        *string               `json:"model,omitempty"`
+	APIKeyEnv    *string               `json:"apiKeyEnv,omitempty"`
+	APIKey       *string               `json:"apiKey,omitempty"`
+	BaseURL      *string               `json:"baseUrl,omitempty"`
+	TimeoutMs    *int                  `json:"timeoutMs,omitempty"`
+	Capabilities *ProviderCapabilities `json:"capabilities,omitempty"`
 }
 
 func Default() Config {
 	return Config{
-		LLM:       defaultModel(DefaultProvider),
-		Safety:    defaultSafety(),
-		Execution: defaultExecution(),
-		Context:   defaultContext(),
-		Stdin:     defaultStdin(),
-		History:   defaultHistory(),
-		UI:        defaultUI(),
+		LLM:     defaultModel(DefaultProvider),
+		Safety:  defaultSafety(),
+		Context: defaultContext(),
+		Stdin:   defaultStdin(),
+		History: defaultHistory(),
+		UI:      defaultUI(),
 	}
 }
 
@@ -137,23 +121,7 @@ func defaultModel(p LLMProvider) ModelConfig {
 }
 
 func defaultSafety() SafetyConfig {
-	return SafetyConfig{
-		Engine:                      "tirith",
-		TirithPath:                  "auto",
-		DownloadIfMissing:           false,
-		CheckTimeoutMs:              3000,
-		FallbackEnabled:             true,
-		AllowExecutionOnSafetyError: false,
-	}
-}
-
-func defaultExecution() ExecutionConfig {
-	return ExecutionConfig{
-		ConfirmBeforeExecute:            true,
-		AllowShellMode:                  true,
-		RequireTypedConfirmationForWarn: false,
-		BlockOnSafetyBlock:              true,
-	}
+	return SafetyConfig{}
 }
 
 func defaultContext() ContextConfig {
@@ -316,9 +284,6 @@ func parse(data []byte) (Config, error) {
 	if err := mergeSection(raw.Safety, &cfg.Safety); err != nil {
 		return Config{}, err
 	}
-	if err := mergeSection(raw.Execution, &cfg.Execution); err != nil {
-		return Config{}, err
-	}
 	if err := mergeSection(raw.Context, &cfg.Context); err != nil {
 		return Config{}, err
 	}
@@ -420,9 +385,6 @@ func validate(cfg Config) error {
 		return apperrors.Schema("error.config.validation_failed", "")
 	}
 	if cfg.LLM.TimeoutMs < 1000 || cfg.LLM.TimeoutMs > 120000 {
-		return apperrors.Schema("error.config.validation_failed", "")
-	}
-	if cfg.Safety.CheckTimeoutMs < 500 || cfg.Safety.CheckTimeoutMs > 30000 {
 		return apperrors.Schema("error.config.validation_failed", "")
 	}
 	if cfg.Stdin.MaxBytes <= 0 || cfg.Stdin.MaxBytes > 1024*1024 {

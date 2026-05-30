@@ -12,11 +12,8 @@
   "doctor.line.llm_skipped": "LLM network validation: skipped (offline)",
   "doctor.line.llm_ok": "LLM network validation: ok - %s",
   "doctor.line.llm_failed": "LLM network validation: failed - %s",
-  "doctor.line.tirith_missing": "tirith: missing",
-  "doctor.line.tirith_found": "tirith: %s (%s)",
-  "doctor.line.tirith_metadata": "tirith metadata: %s sha256=%s",
-  "doctor.line.tirith_metadata_unavailable": "tirith metadata: not available",
-  "doctor.line.fallback_smoke": "Fallback smoke: %s",
+  "doctor.line.native_rule_count": "Native safety rules: %d",
+  "doctor.line.native_smoke": "Native safety smoke: %s",
   "doctor.line.safety_engine": "Safety engine: %s",
   "doctor.line.version": "Version: %s"
 }

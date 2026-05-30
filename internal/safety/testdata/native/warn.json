@@ -1,0 +1,20 @@
+[
+  ["rm_rf_path", "rm -rf ./build", "echo rm -rf ./build"],
+  ["git_reset_hard", "git reset --hard HEAD", "git reset --soft HEAD"],
+  ["git_clean_fd", "git clean -fd", "git clean -n"],
+  ["git_unsafe_option", "git -c core.pager='sh -c x' log", "git log --oneline"],
+  ["git_branch_mutation", "git branch -D old", "git branch --list"],
+  ["find_exec", "find . -exec rm {} \\;", "find . -name exec.txt"],
+  ["find_delete", "find . -name '*.tmp' -delete", "find . -name '*.tmp'"],
+  ["find_write", "find . -fprint files.txt", "find . -print"],
+  ["rg_preprocessor", "rg --pre 'cmd' TODO", "rg TODO"],
+  ["base64_output", "base64 --output out.txt in.txt", "base64 in.txt"],
+  ["docker_system_prune", "docker system prune -f", "docker image prune"],
+  ["kubectl_delete", "kubectl delete pod api", "kubectl get pod api"],
+  ["terraform_destroy", "terraform destroy", "terraform plan -destroy"],
+  ["sudo_anything", "sudo ls", "echo sudo ls"],
+  ["chmod_recursive", "chmod -R 755 src", "chmod 755 src"],
+  ["chown_recursive", "chown -R me src", "chown me src"],
+  ["kill_9", "kill -9 123", "kill 123"],
+  ["opaque_shell", "echo $(date)", "echo date"]
+]

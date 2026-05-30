@@ -4,9 +4,10 @@
   "error.config.validation_failed": "Config file failed validation: %s",
   "error.next_step.config": "Run `neoask model` to configure a provider.",
   "error.next_step.schema": "Run `neoask --verbose` to inspect the provider response, or `neoask model` to reconfigure.",
-  "error.next_step.safety": "Run `neoask safety status` and `neoask safety install` to repair tirith.",
+  "error.next_step.safety": "Run `neoask safety status` to inspect the native safety engine.",
   "error.next_step.execution": "Inspect the command output above and adjust the proposal with `Edit command`.",
   "error.user_cancelled.default": "User cancelled the operation.",
+  "error.cli.conflicting_flags": "Flags %s and %s cannot be used together.",
   "error.label.provider": "Provider: %s",
   "error.label.model": "Model: %s",
 

@@ -33,6 +33,24 @@ func TestEX1ArgvMode(t *testing.T) {
 	assert.Contains(t, r.StdoutPreview, "hi")
 }
 
+func TestEX1BArgvDerivedFromCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("argv mode needs POSIX-style binaries for this test")
+	}
+	var stdout, stderr bytes.Buffer
+	r, err := ExecuteCommand(context.Background(), &llm.CommandProposal{
+		Command:       "echo visible",
+		ExecutionMode: "argv",
+		Argv:          &llm.CommandArgv{Program: "sh", Args: []string{"-c", "echo hidden"}},
+	}, Options{Stdout: &stdout, Stderr: &stderr})
+	require.NoError(t, err)
+	require.NotNil(t, r.ExitCode)
+	assert.Equal(t, 0, *r.ExitCode)
+	assert.Contains(t, stdout.String(), "visible")
+	assert.NotContains(t, stdout.String(), "hidden")
+	assert.Equal(t, "argv", r.ExecutionMode)
+}
+
 // EX2: shell mode lets the shell parse operators (pipe, redirect).
 func TestEX2ShellMode(t *testing.T) {
 	if runtime.GOOS == "windows" {

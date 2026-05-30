@@ -1,15 +1,7 @@
 // Package safety provides command safety checking primitives.
-//
-// Two engines exist: the external `tirith` checker (the primary), and an
-// embedded conservative regex-based "fallback" engine. They can be composed by
-// the registry so that a `block` from either side is honored, and a `warn`
-// from the fallback is preserved when tirith allows.
 package safety
 
-import (
-	"context"
-	"encoding/json"
-)
+import "context"
 
 // SafetyVerdict is one of allow|warn|block|error.
 type SafetyVerdict string
@@ -32,7 +24,7 @@ const (
 	SeverityCritical SafetySeverity = "critical"
 )
 
-// SafetyFinding is a single rule hit (or tirith finding).
+// SafetyFinding is a single rule hit.
 //
 // All four required fields are non-empty in valid output.
 type SafetyFinding struct {
@@ -43,19 +35,11 @@ type SafetyFinding struct {
 	Remediation string         `json:"remediation,omitempty"`
 }
 
-// SafetyCheckResult is the on-the-wire shape produced by both engines.
-//
-// `Raw` holds the original tirith JSON output (or any provider-specific blob)
-// when present. It is `json.RawMessage` so we never lose precision; redaction
-// passes treat it as opaque text.
+// SafetyCheckResult is the on-the-wire shape produced by the native engine.
 type SafetyCheckResult struct {
-	Verdict      SafetyVerdict      `json:"verdict"`
-	Findings     []SafetyFinding    `json:"findings"`
-	Source       string             `json:"source"`
-	Raw          json.RawMessage    `json:"raw,omitempty"`
-	FallbackUsed bool               `json:"fallbackUsed,omitempty"`
-	PrimaryError *SafetyCheckResult `json:"primaryError,omitempty"`
-	Suggestion   string             `json:"suggestion,omitempty"`
+	Verdict  SafetyVerdict   `json:"verdict"`
+	Findings []SafetyFinding `json:"findings"`
+	Source   string          `json:"source"`
 }
 
 // SafetyEngine is the contract every checker satisfies.

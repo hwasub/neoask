@@ -8,13 +8,10 @@ import (
 )
 
 type Paths struct {
-	ConfigDir          string
-	ConfigFile         string
-	DataDir            string
-	HistoryFile        string
-	TirithBinDir       string
-	TirithPath         string
-	TirithMetadataFile string
+	ConfigDir   string
+	ConfigFile  string
+	DataDir     string
+	HistoryFile string
 }
 
 type Options struct {
@@ -66,20 +63,12 @@ func Get(opts Options) Paths {
 
 	configDir := join(configBase, "neoask")
 	dataDir := join(dataBase, "neoask")
-	tirithBinDir := join(dataDir, "bin")
-	tirithExe := "tirith"
-	if o == platform.OSWindows {
-		tirithExe = "tirith.exe"
-	}
 
 	return Paths{
-		ConfigDir:          configDir,
-		ConfigFile:         join(configDir, "config.json"),
-		DataDir:            dataDir,
-		HistoryFile:        join(dataDir, "history.jsonl"),
-		TirithBinDir:       tirithBinDir,
-		TirithPath:         join(tirithBinDir, tirithExe),
-		TirithMetadataFile: join(dataDir, "tirith", "metadata.json"),
+		ConfigDir:   configDir,
+		ConfigFile:  join(configDir, "config.json"),
+		DataDir:     dataDir,
+		HistoryFile: join(dataDir, "history.jsonl"),
 	}
 }
 

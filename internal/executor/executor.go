@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -20,7 +21,7 @@ import (
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
-	"strings"
+	"github.com/hwasub/neoask/internal/shell"
 )
 
 // ExecutionResult is the persisted outcome of running a CommandProposal.
@@ -134,7 +135,7 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 
 	result := &ExecutionResult{
 		Command:       proposal.Command,
-		ExecutionMode: proposal.ExecutionMode,
+		ExecutionMode: executionModeFor(proposal.Command),
 		Cwd:           opts.Cwd,
 		StartedAt:     startedAt,
 		EndedAt:       endedAt,
@@ -167,8 +168,12 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 }
 
 func buildCommand(ctx context.Context, proposal *llm.CommandProposal, opts Options) (*exec.Cmd, error) {
-	if proposal.ExecutionMode == "argv" && proposal.Argv != nil {
-		c := exec.CommandContext(ctx, proposal.Argv.Program, proposal.Argv.Args...)
+	mode, argv, ok := shell.PlanExecution(proposal.Command)
+	if mode == shell.ExecutionArgv {
+		if !ok {
+			return nil, apperrors.Execution("error.ask.execution_failed", "empty command")
+		}
+		c := exec.CommandContext(ctx, argv.Program, argv.Args...)
 		c.Dir = opts.Cwd
 		return c, nil
 	}
@@ -183,6 +188,11 @@ func buildCommand(ctx context.Context, proposal *llm.CommandProposal, opts Optio
 	c := exec.CommandContext(ctx, shell, flag, proposal.Command)
 	c.Dir = opts.Cwd
 	return c, nil
+}
+
+func executionModeFor(command string) string {
+	mode, _, _ := shell.PlanExecution(command)
+	return string(mode)
 }
 
 // capturingWriter is an io.Writer that fans out to a destination and stores

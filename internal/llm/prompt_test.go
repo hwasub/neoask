@@ -56,9 +56,9 @@ func TestPromptPR4_RedactRuntimeContext(t *testing.T) {
 		Arch:         platform.ArchX64,
 		Shell:        platform.ShellBash,
 		Context: llm.RuntimeContext{
-			Cwd: "/tmp",
-			OS:  platform.OSLinux,
-			Arch: platform.ArchX64,
+			Cwd:   "/tmp",
+			OS:    platform.OSLinux,
+			Arch:  platform.ArchX64,
 			Shell: platform.ShellBash,
 			Project: llm.ProjectContext{
 				Markers: []string{leaked},
@@ -176,18 +176,17 @@ func TestPromptPR7_SchemaRepairSnapshot(t *testing.T) {
 // non-empty content matching the i18n key (multi-line).
 func TestSaferAlternativeUserMessage(t *testing.T) {
 	got := llm.SaferAlternativeUserMessage()
-	assert.Contains(t, got, "blocked by the external safety checker")
+	assert.Contains(t, got, "blocked by neoask's safety checker")
 	assert.Contains(t, got, "Return only the structured command proposal.")
 }
 
 // SummarizeSafetyForPrompt: messages > 300 bytes truncated; verdict & source
-// preserved; fallbackUsed propagates.
+// preserved.
 func TestSummarizeSafetyForPrompt_TruncatesMessages(t *testing.T) {
 	long := strings.Repeat("x", 500)
 	in := safety.SafetyCheckResult{
-		Verdict:      safety.VerdictBlock,
-		Source:       "tirith",
-		FallbackUsed: true,
+		Verdict: safety.VerdictBlock,
+		Source:  "native",
 		Findings: []safety.SafetyFinding{
 			{RuleID: "r1", Severity: safety.SeverityHigh, Title: "title", Message: long},
 		},
@@ -195,7 +194,6 @@ func TestSummarizeSafetyForPrompt_TruncatesMessages(t *testing.T) {
 	out := llm.SummarizeSafetyForPrompt(in)
 	assert.Equal(t, in.Verdict, out.Verdict)
 	assert.Equal(t, in.Source, out.Source)
-	assert.True(t, out.FallbackUsed)
 	require.Len(t, out.Findings, 1)
 	assert.LessOrEqual(t, len(out.Findings[0].Message), 300)
 }

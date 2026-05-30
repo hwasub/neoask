@@ -40,6 +40,11 @@ func TestParseRejectsUnknownNestedKey(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestParseRejectsExecutionConfig(t *testing.T) {
+	_, err := parse([]byte(`{"execution":{"confirmBeforeExecute":false}}`))
+	require.Error(t, err)
+}
+
 func TestParseRejectsBadJSON(t *testing.T) {
 	_, err := parse([]byte(`{"safety":}`))
 	require.Error(t, err)

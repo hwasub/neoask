@@ -23,18 +23,6 @@ func RenderSafety(result safety.SafetyCheckResult) string {
 	if result.Verdict == safety.VerdictError {
 		lines = append(lines, "", Indent(i18n.T("ui.plain.safety.error_notice"), 2))
 	}
-	if result.FallbackUsed {
-		var msg string
-		if result.PrimaryError != nil {
-			msg = i18n.T("ui.plain.safety.fallback_used_unavailable")
-		} else {
-			msg = i18n.T("ui.plain.safety.fallback_used_extra")
-		}
-		lines = append(lines, Indent(msg, 2))
-		if result.Suggestion != "" {
-			lines = append(lines, Indent(result.Suggestion, 2))
-		}
-	}
 	return strings.Join(lines, "\n")
 }
 
@@ -45,16 +33,12 @@ func SummarizeSafety(result safety.SafetyCheckResult) string {
 	if result.Verdict == safety.VerdictError {
 		return i18n.T("ui.plain.safety.summary.error")
 	}
-	suffix := ""
-	if result.FallbackUsed {
-		suffix = i18n.T("ui.plain.safety.summary.fallback_suffix")
-	}
 	count := len(result.Findings)
 	key := "ui.plain.safety.summary.findings_many"
 	if count == 1 {
 		key = "ui.plain.safety.summary.findings_one"
 	}
-	return i18n.T(key, count) + suffix
+	return i18n.T(key, count)
 }
 
 func renderFinding(f safety.SafetyFinding) string {
@@ -76,4 +60,3 @@ func verdictBadge(v safety.SafetyVerdict) string {
 		return "[" + strings.ToUpper(string(v)) + "]"
 	}
 }
-

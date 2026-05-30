@@ -40,6 +40,7 @@ func RunCommandMode(ctx context.Context, runtime *Runtime, initial llm.CommandPr
 	if runtime == nil {
 		return apperrors.Execution("error.ask.proposal_failed", "nil runtime")
 	}
+	initial = NormalizeProposalExecution(initial)
 	state := commandFlowState{
 		proposal: initial,
 		session: session.RecordProposal(
@@ -401,7 +402,7 @@ func handleContinuationResponse(runtime *Runtime, response llm.LLMResponse, sess
 		if response.Command == nil {
 			return continuationResult{}, apperrors.Schema("error.ask.unknown_response_kind")
 		}
-		proposal := *response.Command
+		proposal := NormalizeProposalExecution(*response.Command)
 		return continuationResult{
 			kind:     "command",
 			proposal: proposal,

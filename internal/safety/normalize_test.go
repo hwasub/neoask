@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNormalizeCommandForFallback(t *testing.T) {
+func TestNormalizeCommandForNative(t *testing.T) {
 	cases := []struct {
 		id   string
 		in   string
@@ -15,6 +15,9 @@ func TestNormalizeCommandForFallback(t *testing.T) {
 		{"N1", "# x\n  ls  ", "ls"},
 		{"N2", "ls\\\n -la", "ls -la"},
 		{"N3", "a   b\nc", "a b c"},
+		{"quoted_spaces_preserved", `echo "a   b" 'c   d'`, `echo "a   b" 'c   d'`},
+		{"inline_hash_preserved", "echo value # not stripped", "echo value # not stripped"},
+		{"quoted_hash_preserved", `echo "# not a comment"`, `echo "# not a comment"`},
 		{"empty", "", ""},
 		{"whitespace_only", "   \n  ", ""},
 		{"comment_only", "# comment", ""},
@@ -30,7 +33,7 @@ func TestNormalizeCommandForFallback(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.id, func(t *testing.T) {
-			require.Equal(t, c.want, NormalizeCommandForFallback(c.in))
+			require.Equal(t, c.want, NormalizeCommandForNative(c.in))
 		})
 	}
 }

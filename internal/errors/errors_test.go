@@ -27,7 +27,7 @@ func TestUnwrapReturnsCause(t *testing.T) {
 func TestFormatUserFacingAddsNextStepWhenMissing(t *testing.T) {
 	e := Safety("error.config.read_failed", "/p")
 	out := FormatUserFacing(e)
-	assert.Contains(t, out, "tirith")
+	assert.Contains(t, out, "neoask safety status")
 }
 
 func TestFormatUserFacingSkipsNextStepWhenAlreadyActionable(t *testing.T) {

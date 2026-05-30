@@ -137,7 +137,6 @@ func redactProposal(p llm.CommandProposal) llm.CommandProposal {
 
 func redactSafety(r safety.SafetyCheckResult) safety.SafetyCheckResult {
 	out := r
-	out.Suggestion = redact.Text(r.Suggestion)
 	if len(r.Findings) > 0 {
 		findings := make([]safety.SafetyFinding, len(r.Findings))
 		for i, f := range r.Findings {

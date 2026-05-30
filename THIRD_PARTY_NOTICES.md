@@ -1,20 +1,7 @@
 # Third-Party Notices
 
 neoask is licensed under Apache-2.0 (see `LICENSE`). This document attributes
-third-party software linked into or invoked by neoask.
-
-## Invoked at runtime (separate process, not linked)
-
-### tirith
-
-neoask can download and invoke tirith as an external command safety checker.
-
-tirith is licensed under AGPL-3.0-only.
-
-Source:
-https://github.com/sheeki03/tirith
-
-neoask does not link against tirith. It invokes tirith as a separate executable.
+third-party software linked into neoask.
 
 ## Compiled into the neoask binary
 
@@ -47,6 +34,7 @@ license texts are available at each upstream source URL.
 | github.com/muesli/ansi | v0.0.0-20230316100256-276c6243b2f6 | MIT | https://github.com/muesli/ansi |
 | github.com/muesli/cancelreader | v0.2.2 | MIT | https://github.com/muesli/cancelreader |
 | github.com/muesli/termenv | v0.16.0 | MIT | https://github.com/muesli/termenv |
+| mvdan.cc/sh/v3 | v3.13.1 | BSD-3-Clause | https://mvdan.cc/sh |
 | github.com/openai/openai-go | v1.12.0 | Apache-2.0 | https://github.com/openai/openai-go |
 | github.com/rivo/uniseg | v0.4.7 | MIT | https://github.com/rivo/uniseg |
 | github.com/santhosh-tekuri/jsonschema/v6 | v6.0.2 | Apache-2.0 | https://github.com/santhosh-tekuri/jsonschema |
@@ -60,7 +48,7 @@ license texts are available at each upstream source URL.
 | github.com/wk8/go-ordered-map/v2 | v2.1.8 | Apache-2.0 | https://github.com/wk8/go-ordered-map |
 | github.com/xo/terminfo | v0.0.0-20220910002029-abceb7e1c41e | MIT | https://github.com/xo/terminfo |
 | golang.org/x/sync | v0.16.0 | BSD-3-Clause | https://golang.org/x/sync |
-| golang.org/x/sys | v0.38.0 | BSD-3-Clause | https://golang.org/x/sys |
+| golang.org/x/sys | v0.42.0 | BSD-3-Clause | https://golang.org/x/sys |
 | golang.org/x/text | v0.28.0 | BSD-3-Clause | https://golang.org/x/text |
 | gopkg.in/yaml.v3 | v3.0.1 | MIT and Apache-2.0 | https://gopkg.in/yaml.v3 |
 

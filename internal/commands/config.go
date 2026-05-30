@@ -224,13 +224,6 @@ func setNonEmptyString(set func(*config.Config, string)) keySetter {
 	}
 }
 
-func setString(set func(*config.Config, string)) keySetter {
-	return func(cfg *config.Config, raw string) bool {
-		set(cfg, raw)
-		return true
-	}
-}
-
 func setStringPtr(set func(*config.Config, *string)) keySetter {
 	return func(cfg *config.Config, raw string) bool {
 		v := raw
@@ -259,18 +252,6 @@ var configKeySetters = map[string]keySetter{
 	"llm.baseUrl":   setStringPtr(func(c *config.Config, v *string) { c.LLM.BaseURL = v }),
 	"llm.timeoutMs": setInt(func(c *config.Config, v int) { c.LLM.TimeoutMs = v }),
 
-	"safety.engine":                       setEnum(func(c *config.Config, v string) { c.Safety.Engine = v }, "tirith", "fallback"),
-	"safety.tirithPath":                   setString(func(c *config.Config, v string) { c.Safety.TirithPath = v }),
-	"safety.checkTimeoutMs":               setInt(func(c *config.Config, v int) { c.Safety.CheckTimeoutMs = v }),
-	"safety.fallbackEnabled":              setBool(func(c *config.Config, v bool) { c.Safety.FallbackEnabled = v }),
-	"safety.downloadIfMissing":            setBool(func(c *config.Config, v bool) { c.Safety.DownloadIfMissing = v }),
-	"safety.allowExecutionOnSafetyError":  setBool(func(c *config.Config, v bool) { c.Safety.AllowExecutionOnSafetyError = v }),
-
-	"execution.confirmBeforeExecute":           setBool(func(c *config.Config, v bool) { c.Execution.ConfirmBeforeExecute = v }),
-	"execution.allowShellMode":                 setBool(func(c *config.Config, v bool) { c.Execution.AllowShellMode = v }),
-	"execution.requireTypedConfirmationForWarn": setBool(func(c *config.Config, v bool) { c.Execution.RequireTypedConfirmationForWarn = v }),
-	"execution.blockOnSafetyBlock":             setBool(func(c *config.Config, v bool) { c.Execution.BlockOnSafetyBlock = v }),
-
 	"context.enabled":               setBool(func(c *config.Config, v bool) { c.Context.Enabled = v }),
 	"context.includeGit":            setBool(func(c *config.Config, v bool) { c.Context.IncludeGit = v }),
 	"context.includePackageScripts": setBool(func(c *config.Config, v bool) { c.Context.IncludePackageScripts = v }),
@@ -279,10 +260,10 @@ var configKeySetters = map[string]keySetter{
 	"stdin.maxBytes":            setInt(func(c *config.Config, v int) { c.Stdin.MaxBytes = v }),
 	"stdin.historyPreviewBytes": setInt(func(c *config.Config, v int) { c.Stdin.HistoryPreviewBytes = v }),
 
-	"history.enabled":                setBool(func(c *config.Config, v bool) { c.History.Enabled = v }),
-	"history.path":                   setNonEmptyString(func(c *config.Config, v string) { c.History.Path = v }),
-	"history.maxStdoutPreviewBytes":  setInt(func(c *config.Config, v int) { c.History.MaxStdoutPreviewBytes = v }),
-	"history.maxStderrPreviewBytes":  setInt(func(c *config.Config, v int) { c.History.MaxStderrPreviewBytes = v }),
+	"history.enabled":               setBool(func(c *config.Config, v bool) { c.History.Enabled = v }),
+	"history.path":                  setNonEmptyString(func(c *config.Config, v string) { c.History.Path = v }),
+	"history.maxStdoutPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStdoutPreviewBytes = v }),
+	"history.maxStderrPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStderrPreviewBytes = v }),
 
 	"ui.mode":    setEnum(func(c *config.Config, v string) { c.UI.Mode = v }, "auto", "rich", "plain"),
 	"ui.color":   setEnum(func(c *config.Config, v string) { c.UI.Color = v }, "auto", "always", "never"),
