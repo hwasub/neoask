@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -60,11 +61,11 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 
 	backend, err := llm.CreateLLMBackend(cfg.LLM, llm.RegistryOptions{Env: llm.OSEnv()})
 	if err != nil {
-		return err
+		return wrapAskSetupError(err)
 	}
 	reviewerBackend, err := llm.CreateLLMBackend(config.ClassifierModel(cfg), llm.RegistryOptions{Env: llm.OSEnv()})
 	if err != nil {
-		return err
+		return wrapAskSetupError(err)
 	}
 
 	safetyEngine := safety.CreateSafetyEngine(safety.SafetyRegistryOptions{})
@@ -161,7 +162,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 			return backend.GenerateAnswer(ctx, input)
 		})
 		if err != nil {
-			return apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
+			return wrapAskLLMError(err)
 		}
 		return ask.RunAnswerMode(ctx, rt, ans)
 	}
@@ -169,9 +170,25 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		return backend.GenerateCommandProposal(ctx, input)
 	})
 	if err != nil {
-		return apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
+		return wrapAskLLMError(err)
 	}
 	return ask.RunCommandMode(ctx, rt, proposal)
+}
+
+func wrapAskSetupError(err error) error {
+	var ae *apperrors.Error
+	if errors.As(err, &ae) {
+		return ae
+	}
+	return err
+}
+
+func wrapAskLLMError(err error) error {
+	var ae *apperrors.Error
+	if errors.As(err, &ae) {
+		return ae
+	}
+	return apperrors.LLM("error.ask.proposal_failed", apperrors.Brief(err)).WithCause(err)
 }
 
 type statusCommandClassifier struct {

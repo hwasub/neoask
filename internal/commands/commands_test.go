@@ -164,11 +164,11 @@ func TestConfig_CFG3_SetValidValuePersisted(t *testing.T) {
 	require.NoError(t, config.Save(cfgPath, cfg))
 
 	var stdout, stderr bytes.Buffer
-	require.NoError(t, RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "ui.compact", "true", &stdout, &stderr))
+	require.NoError(t, RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "ui.mode", "plain", &stdout, &stderr))
 
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
-	assert.True(t, loaded.UI.Compact)
+	assert.Equal(t, "plain", loaded.UI.Mode)
 }
 
 func TestConfig_CFG4_SetInvalidValueFileUnchanged(t *testing.T) {
@@ -260,10 +260,13 @@ func TestHistory_HS2_LastNEntriesWithRelativeTime(t *testing.T) {
 	}, &stdout, &stderr))
 	out := stdout.String()
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	assert.Equal(t, 20, len(lines))
-	// Newest first, so first line is "entry 24" (5 minutes ago)
-	assert.Contains(t, lines[0], "entry 24")
-	assert.Contains(t, lines[0], "minutes ago")
+	require.GreaterOrEqual(t, len(lines), 21)
+	assert.Contains(t, lines[0], "WHEN")
+	assert.Contains(t, lines[0], "DECISION")
+	// Newest first after the header, so first data line is "entry 24" (5 minutes ago)
+	assert.Contains(t, lines[1], "entry 24")
+	assert.Contains(t, lines[1], "minutes ago")
+	assert.Equal(t, 21, len(lines))
 }
 
 func TestHistory_HS3_FilterSinceAndGrep(t *testing.T) {
@@ -505,9 +508,39 @@ func TestOnboardRequiresAPIKeyOnInteractiveInput(t *testing.T) {
 		ReadSecret: func() (string, error) {
 			return "", nil
 		},
+		LookupEnv: func(string) (string, bool) { return "", false },
 	}, &stdout, &stderr)
 	require.Error(t, err)
 	assert.Contains(t, apperrors.FormatUserFacing(err), "API key is required")
+	assert.Empty(t, stderr.String())
+}
+
+func TestOnboardAcceptsAPIKeyFromEnvironment(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	stdin := strings.NewReader("1\ngpt-test\nn\n")
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunOnboard(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+		ReadSecret: func() (string, error) {
+			return "", nil
+		},
+		LookupEnv: func(key string) (string, bool) {
+			if key == "OPENAI_API_KEY" {
+				return "sk-env-from-shell", true
+			}
+			return "", false
+		},
+	}, &stdout, &stderr))
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Nil(t, loaded.LLM.APIKey)
+	require.NotNil(t, loaded.LLM.APIKeyEnv)
+	assert.Equal(t, "OPENAI_API_KEY", *loaded.LLM.APIKeyEnv)
+	assert.Contains(t, stdout.String(), "OPENAI_API_KEY")
+	assert.Contains(t, stdout.String(), "Onboarding complete")
+	assert.NotContains(t, stdout.String(), "sk-env-from-shell")
 	assert.Empty(t, stderr.String())
 }
 
@@ -522,6 +555,7 @@ func TestOnboardLeavesInvalidConfigUntouchedWhenSetupFails(t *testing.T) {
 		ReadSecret: func() (string, error) {
 			return "", nil
 		},
+		LookupEnv: func(string) (string, bool) { return "", false },
 	}, &stdout, &stderr)
 	require.Error(t, err)
 	current, readErr := os.ReadFile(cfgPath)

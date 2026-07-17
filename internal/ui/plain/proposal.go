@@ -66,17 +66,21 @@ func RenderProposal(proposal *llm.CommandProposal, result *classifier.Result, st
 	}
 
 	if result == nil {
-		lines = append(lines, renderPendingSafety())
+		lines = append(lines, renderPendingSafety(len(placeholders) > 0))
 	} else {
 		lines = append(lines, RenderClassification(*result))
 	}
 	return strings.Join(lines, "\n")
 }
 
-func renderPendingSafety() string {
+func renderPendingSafety(placeholdersPending bool) string {
+	message := i18n.T("ui.plain.proposal.analyzing_message")
+	if placeholdersPending {
+		message = i18n.T("ui.plain.proposal.pending_message")
+	}
 	return strings.Join([]string{
 		i18n.T("ui.plain.section.classification"),
-		Indent(i18n.T("ui.plain.proposal.pending_label")+" "+i18n.T("ui.plain.proposal.pending_message"), 2),
+		Indent(i18n.T("ui.plain.proposal.pending_label")+" "+message, 2),
 	}, "\n")
 }
 

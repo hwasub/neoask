@@ -389,43 +389,43 @@ func applyModelDefaults(p LLMProvider, raw rawModelConfig) ModelConfig {
 
 func validate(cfg Config) error {
 	if cfg.LLM.Model == "" {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.llm_model_required")
 	}
 	switch cfg.LLM.Provider {
 	case ProviderOpenAI, ProviderAnthropic, ProviderOpenAICompatible:
 	default:
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.llm_provider_invalid")
 	}
 	if cfg.LLM.TimeoutMs < 1000 || cfg.LLM.TimeoutMs > 120000 {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.llm_timeout_range", cfg.LLM.TimeoutMs)
 	}
 	if cfg.Classifier.TimeoutMs != 0 && (cfg.Classifier.TimeoutMs < 1000 || cfg.Classifier.TimeoutMs > 120000) {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.classifier_timeout_range", cfg.Classifier.TimeoutMs)
 	}
 	if cfg.Classifier.Model != "" && strings.TrimSpace(cfg.Classifier.Model) == "" {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.classifier_model_blank")
 	}
 	if cfg.Stdin.MaxBytes <= 0 || cfg.Stdin.MaxBytes > 1024*1024 {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.stdin_max_bytes_range", cfg.Stdin.MaxBytes)
 	}
 	if cfg.Stdin.HistoryPreviewBytes <= 0 || cfg.Stdin.HistoryPreviewBytes > 65536 {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.stdin_preview_range", cfg.Stdin.HistoryPreviewBytes)
 	}
 	if cfg.History.MaxStdoutPreviewBytes <= 0 || cfg.History.MaxStdoutPreviewBytes > 1024*1024 {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.history_stdout_preview_range", cfg.History.MaxStdoutPreviewBytes)
 	}
 	if cfg.History.MaxStderrPreviewBytes <= 0 || cfg.History.MaxStderrPreviewBytes > 1024*1024 {
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.history_stderr_preview_range", cfg.History.MaxStderrPreviewBytes)
 	}
 	switch cfg.UI.Mode {
 	case "auto", "rich", "plain":
 	default:
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.ui_mode_invalid")
 	}
 	switch cfg.UI.Color {
 	case "auto", "always", "never":
 	default:
-		return apperrors.Schema("error.config.validation_failed", "")
+		return apperrors.Schema("error.config.ui_color_invalid")
 	}
 	return nil
 }

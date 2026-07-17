@@ -20,5 +20,9 @@
   "doctor.line.native_smoke": "Native safety smoke: %s",
   "doctor.line.safety_engine": "Safety engine: %s",
   "doctor.line.native_mandatory": "Native classifier: enabled (mandatory)",
-  "doctor.line.version": "Version: %s"
+  "doctor.line.version": "Version: %s",
+  "doctor.hint.config": "  Next: run `neoask onboard` to create or repair config.",
+  "doctor.hint.api_key": "  Next: set %s, or run `neoask model` to configure a provider.",
+  "doctor.hint.llm": "  Next: run `neoask model` to reconfigure the provider.",
+  "doctor.hint.history": "  Next: check permissions on the history directory."
 }

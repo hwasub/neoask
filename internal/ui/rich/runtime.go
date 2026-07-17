@@ -81,15 +81,21 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 
 func buildPlainFallback(opts BuildOptions) Built {
 	plainIO := plain.New(opts.Stdin, opts.Stderr)
+	proposalRenderer := func(proposal *llm.CommandProposal, notes []FollowUpNote, _ *ask.CommandChange) string {
+		return plain.RenderProposal(proposal, nil, opts.StdinCtx, notes)
+	}
 	bannerRenderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
-		return plain.RenderProposal(proposal, result, opts.StdinCtx, notes)
+		if result == nil {
+			return plain.RenderProposal(proposal, nil, opts.StdinCtx, notes)
+		}
+		return plain.RenderClassification(*result)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		return plain.RenderAnswer(answer, nil)
 	}
 	return Built{
 		Plain:            plainIO,
-		ProposalRenderer: nil,
+		ProposalRenderer: proposalRenderer,
 		Renderer:         bannerRenderer,
 		AnswerRenderer:   answerRenderer,
 		Mode:             "plain",

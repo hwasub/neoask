@@ -154,20 +154,37 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 	symbol, headline := verdictPresentation(result.Verdict)
 	verdictStyle := lipgloss.NewStyle().Foreground(verdictColor(string(result.Verdict))).Bold(true)
 	parts := []string{verdictStyle.Render(symbol + " " + headline)}
+	switch result.Verdict {
+	case classifier.VerdictWarn:
+		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
+			Render(defaultStyles.Muted.Render(i18n.T("ui.rich.label.warn_frame"))))
+	case classifier.VerdictBlock:
+		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
+			Render(defaultStyles.Muted.Render(i18n.T("ui.rich.label.block_frame"))))
+	}
 	if reason := primaryReason(result); reason != "" && result.Verdict != classifier.VerdictAllow {
 		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(reason))
 	}
+	if result.Verdict != classifier.VerdictAllow {
+		if rationale := secondaryRationale(result); rationale != "" {
+			parts = append(parts, lipgloss.NewStyle().Foreground(colorMuted).Width(contentWidth-2).MarginLeft(2).Render(rationale))
+		}
+	}
 	if width >= 80 {
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
-			Render(defaultStyles.Muted.Render(classificationSummary(result))+"  "+defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint"))))
-	} else {
-		parts = append(parts, "  "+defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint")))
+			Render(defaultStyles.Muted.Render(classificationSummary(result))))
 	}
-	if result.Verdict == classifier.VerdictBlock {
-		parts = append(parts, "  "+defaultStyles.Muted.Render(i18n.T("ui.rich.label.high_risk_confirmation")))
+	parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).Render(
+		defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint"))+" "+defaultStyles.Muted.Render(i18n.T("ui.rich.label.details_help")),
+	))
+	if ask.RequiresHighRiskConfirmation(result) {
+		phrase := ask.HighRiskConfirmationPhrase(result)
+		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
+			Render(defaultStyles.Muted.Render(i18n.T("ui.rich.label.high_risk_confirmation", phrase))))
 	}
 	if result.Verdict == classifier.VerdictError {
-		parts = append(parts, "  "+lipgloss.NewStyle().Foreground(colorError).Render(i18n.T("ui.rich.label.classification_error")))
+		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
+			Render(lipgloss.NewStyle().Foreground(colorError).Render(i18n.T("ui.rich.label.classification_error"))))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, parts...)
 }
@@ -287,6 +304,16 @@ func primaryReason(result *classifier.Result) string {
 		return i18n.T("ui.rich.label.policy") + " " + result.PolicyFindings[0].Code
 	}
 	return ""
+}
+
+func secondaryRationale(result *classifier.Result) string {
+	if result == nil || result.LLM == nil || result.LLM.Rationale == "" {
+		return ""
+	}
+	if len(result.Native.Findings) == 0 && result.NativeError == "" {
+		return ""
+	}
+	return compactText(result.LLM.Rationale, 180)
 }
 
 func nativeTakesPrecedence(result *classifier.Result) bool {

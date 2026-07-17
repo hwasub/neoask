@@ -7,6 +7,7 @@
   "model.prompt.base_url": "Base URL:",
   "model.prompt.api_key": "API key (input hidden):",
   "model.prompt.api_key_keep": "API key (input hidden; leave blank to keep the current key):",
+  "model.prompt.api_key_env": "API key (input hidden; leave blank to use %s):",
   "model.prompt.validate": "Validate connection now?",
   "model.error.invalid_provider": "Unknown provider: %s",
   "model.error.invalid_choice": "Invalid choice; using default.",
@@ -17,10 +18,11 @@
   "model.validate_failed": "Validation failed: %s",
   "model.non_interactive_default": "Non-interactive mode: using provider defaults.",
   "model.invalid_config_backed_up": "Backed up the invalid config to %s.",
-  "model.error.api_key_required": "An API key is required.",
+  "model.error.api_key_required": "An API key is required. Set %s or enter a key.",
   "model.error.api_key_read_failed": "Unable to read the API key from the terminal.",
   "model.error.backup_failed": "Unable to back up the invalid config: %s",
   "model.error.save_failed": "Unable to save model configuration: %s",
+  "model.api_key_from_env": "Using %s from the environment.",
   "onboard.welcome": "Welcome to neoask. Let's configure the model used for proposals and classification.",
-  "onboard.complete": "Onboarding complete. Try `neoask ask \"find files larger than 100MB here\"`."
+  "onboard.complete": "Onboarding complete. Try `neoask \"find files larger than 100MB here\"`."
 }

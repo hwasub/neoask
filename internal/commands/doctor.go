@@ -65,9 +65,11 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 		// defaults+nil when file is missing, so a non-nil err means parse / schema
 		// failure.
 		lines = append(lines, i18n.T("doctor.line.config_invalid", apperrors.FormatUserFacing(configErr)))
+		lines = append(lines, i18n.T("doctor.hint.config"))
 	} else {
 		if _, err := os.Stat(configPath); err != nil {
 			lines = append(lines, i18n.T("doctor.line.config_missing", configPath))
+			lines = append(lines, i18n.T("doctor.hint.config"))
 		} else {
 			lines = append(lines, i18n.T("doctor.line.config_path", configPath))
 		}
@@ -86,11 +88,15 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 			lines = append(lines, i18n.T("doctor.line.api_key_present", envName))
 		} else {
 			lines = append(lines, i18n.T("doctor.line.api_key_missing", envName))
+			lines = append(lines, i18n.T("doctor.hint.api_key", envName))
 		}
 	default:
 		lines = append(lines, i18n.T("doctor.line.api_key_missing", "(no env name configured)"))
+		lines = append(lines, i18n.T("doctor.hint.api_key", "OPENROUTER_API_KEY"))
 	}
 
+	llmFailed := false
+	classifierFailed := false
 	// LLM connectivity probe
 	if opts.Offline {
 		lines = append(lines, i18n.T("doctor.line.llm_skipped"))
@@ -106,15 +112,18 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 		backend, err := builder(cfg.LLM)
 		if err != nil {
 			lines = append(lines, i18n.T("doctor.line.llm_failed", redact.Text(err.Error())))
+			llmFailed = true
 		} else {
 			res, err := backend.ValidateConfig(probeCtx, cfg.LLM)
 			switch {
 			case err != nil:
 				lines = append(lines, i18n.T("doctor.line.llm_failed", redact.Text(err.Error())))
+				llmFailed = true
 			case res.OK:
 				lines = append(lines, i18n.T("doctor.line.llm_ok", res.Message))
 			default:
 				lines = append(lines, i18n.T("doctor.line.llm_failed", redact.Text(res.Message)))
+				llmFailed = true
 			}
 		}
 		cancel()
@@ -123,18 +132,24 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 		classifierBackend, err := builder(classifierModel)
 		if err != nil {
 			lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(err.Error())))
+			classifierFailed = true
 		} else {
 			res, err := classifierBackend.ValidateConfig(classifierCtx, classifierModel)
 			switch {
 			case err != nil:
 				lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(err.Error())))
+				classifierFailed = true
 			case res.OK:
 				lines = append(lines, i18n.T("doctor.line.classifier_ok", res.Message))
 			default:
 				lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(res.Message)))
+				classifierFailed = true
 			}
 		}
 		classifierCancel()
+	}
+	if llmFailed || classifierFailed {
+		lines = append(lines, i18n.T("doctor.hint.llm"))
 	}
 
 	engine := safety.NewNativeSafetyEngine()
@@ -151,6 +166,7 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 	// History dir writability probe
 	if err := probeHistoryWritable(cfg.History.Path); err != nil {
 		lines = append(lines, i18n.T("doctor.line.history_unwritable", err.Error()))
+		lines = append(lines, i18n.T("doctor.hint.history"))
 	} else {
 		lines = append(lines, i18n.T("doctor.line.history_writable"))
 	}

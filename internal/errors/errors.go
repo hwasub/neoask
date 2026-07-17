@@ -70,6 +70,32 @@ func UserCancelled(msgKey string, args ...any) *Error {
 	return New(KindUserCancelled, msgKey, args)
 }
 
+func IsUserCancelled(err error) bool {
+	var ne *Error
+	return errors.As(err, &ne) && ne.kind == KindUserCancelled
+}
+
+// Brief returns a single-line summary suitable for nesting inside another
+// user-facing Reason field, avoiding duplicated multi-line Reason frames.
+func Brief(err error) string {
+	if err == nil {
+		return ""
+	}
+	var ne *Error
+	if errors.As(err, &ne) {
+		msg := ne.message()
+		if i := strings.Index(msg, "\n"); i >= 0 {
+			return strings.TrimSpace(msg[:i])
+		}
+		return msg
+	}
+	msg := err.Error()
+	if i := strings.Index(msg, "\n"); i >= 0 {
+		return strings.TrimSpace(msg[:i])
+	}
+	return msg
+}
+
 func Usage(msgKey string, args ...any) *Error {
 	return New(KindUsage, msgKey, args)
 }

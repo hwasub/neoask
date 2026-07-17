@@ -36,10 +36,13 @@ func RenderClassification(result classifier.Result) string {
 	for _, finding := range result.PolicyFindings {
 		lines = append(lines, Indent(i18n.T("ui.plain.classification.policy_finding", finding.Code), 2))
 	}
-	if result.Verdict == classifier.VerdictBlock {
-		lines = append(lines, "", Indent(i18n.T("ui.plain.safety.block_notice"), 2))
-	}
-	if result.Verdict == classifier.VerdictError {
+	switch result.Verdict {
+	case classifier.VerdictWarn:
+		lines = append(lines, "", Indent(i18n.T("ui.plain.classification.summary.warn_frame"), 2))
+	case classifier.VerdictBlock:
+		lines = append(lines, "", Indent(i18n.T("ui.plain.classification.summary.block_frame"), 2))
+		lines = append(lines, Indent(i18n.T("ui.plain.safety.block_notice"), 2))
+	case classifier.VerdictError:
 		lines = append(lines, "", Indent(i18n.T("ui.plain.classification.error_notice"), 2))
 	}
 	return strings.Join(lines, "\n")

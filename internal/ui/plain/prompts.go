@@ -45,6 +45,9 @@ func (p *prompter) Decision(ctx context.Context, result *classifier.Result, prop
 	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack}
 	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
 	choices := adaptDecisionChoices(policyChoices)
+	if result != nil && ask.RequiresHighRiskConfirmation(result) {
+		fmt.Fprintln(p.out, i18n.T("ui.plain.proposal.typed_confirmation", ask.HighRiskConfirmationPhrase(result)))
+	}
 	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices, decisionpolicy.DefaultIndex(result, policyChoices, policyOptions))
 	if err != nil {
 		return ask.Decision{}, err
@@ -160,19 +163,25 @@ func (p *prompter) PlaceholderValues(ctx context.Context, placeholders []llm.Com
 		if ph.DefaultValue != nil {
 			def = *ph.DefaultValue
 		}
-		if def != "" {
-			fmt.Fprintf(p.out, "%s [%s]: ", prompt, def)
-		} else {
-			fmt.Fprintf(p.out, "%s: ", prompt)
+		for {
+			if def != "" {
+				fmt.Fprintf(p.out, "%s [%s]: ", prompt, def)
+			} else {
+				fmt.Fprintf(p.out, "%s: ", prompt)
+			}
+			line, err := p.readLine(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if line == "" {
+				line = def
+			}
+			if line != "" {
+				values[ph.Name] = line
+				break
+			}
+			fmt.Fprintln(p.out, i18n.T("ui.plain.prompt.value_required"))
 		}
-		line, err := p.readLine(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if line == "" {
-			line = def
-		}
-		values[ph.Name] = line
 	}
 	return values, nil
 }

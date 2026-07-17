@@ -24,7 +24,7 @@ func TestRootSubcommandsRegistered(t *testing.T) {
 
 func TestConfigSubcommands(t *testing.T) {
 	root := buildRoot(io.Discard, io.Discard)
-	subs := []string{"show", "path", "get", "set", "reset"}
+	subs := []string{"show", "path", "get", "set", "keys", "reset"}
 	for _, name := range subs {
 		t.Run(name, func(t *testing.T) {
 			cmd, _, err := root.Find([]string{"config", name})
