@@ -370,9 +370,9 @@ func (a *OpenAIAdapter) validationProbe(ctx context.Context, cfg config.ModelCon
 	body := map[string]any{
 		"model": cfg.Model,
 		"messages": []map[string]any{
-			{"role": "user", "content": "Reply with ok."},
+			{"role": "user", "content": validationProbePrompt},
 		},
-		"max_completion_tokens": 1,
+		"max_completion_tokens": validationProbeMaxTokens,
 	}
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {

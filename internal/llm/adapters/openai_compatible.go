@@ -312,14 +312,14 @@ func (a *OpenAICompatibleAdapter) decodeResponse(resp *http.Response, toolName s
 	return out, nil
 }
 
-// validationProbe issues a 1-token completion to confirm the model accepts
-// requests. Used by ValidateConfig.
+// validationProbe issues a bounded completion to confirm the model accepts
+// requests. The budget leaves room for models that count internal reasoning.
 func (a *OpenAICompatibleAdapter) validationProbe(ctx context.Context, cfg config.ModelConfig, apiKey string) error {
 	url := strings.TrimRight(resolveOpenAICompatibleBaseURL(cfg), "/") + "/chat/completions"
 	payload := map[string]any{
 		"model":                 cfg.Model,
-		"messages":              []map[string]any{{"role": "user", "content": "Reply with ok."}},
-		"max_completion_tokens": 1,
+		"messages":              []map[string]any{{"role": "user", "content": validationProbePrompt}},
+		"max_completion_tokens": validationProbeMaxTokens,
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {

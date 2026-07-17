@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	schemaCauseTailBytes      = 400
-	schemaPreviewTailBytes    = 200
+	schemaCauseTailBytes     = 400
+	schemaPreviewTailBytes   = 200
+	validationProbeMaxTokens = 128
+	validationProbePrompt    = "Reply with only OK."
 )
 
 // AdapterValidationResult is the discriminated success/error tuple returned

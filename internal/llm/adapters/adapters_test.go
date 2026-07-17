@@ -581,6 +581,34 @@ func TestOpenAICompatibleReviewCommandUsesClassifierSchema(t *testing.T) {
 	assert.Equal(t, classifier.AuthorizationMedium, got.Authorization)
 }
 
+func TestOpenAICompatibleValidationProbeUsesBoundedReasoningBudget(t *testing.T) {
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		assert.Equal(t, "/v1/chat/completions", req.URL.Path)
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+		assert.Equal(t, float64(128), body["max_completion_tokens"])
+		messages, ok := body["messages"].([]any)
+		require.True(t, ok)
+		require.Len(t, messages, 1)
+		message, ok := messages[0].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "Reply with only OK.", message["content"])
+		return newJSONResponse(http.StatusOK, map[string]any{}), nil
+	})
+	cfg := config.ModelConfig{
+		Provider: config.ProviderOpenAICompatible, Model: "reasoning-model",
+		APIKeyEnv: sptr("TEST_API_KEY"), BaseURL: sptr("https://example.test/v1"), TimeoutMs: 30000,
+	}
+	adapter, err := adapters.NewOpenAICompatibleAdapter(cfg, adapters.OpenAICompatibleOptions{
+		Env: llm.MapEnv{"TEST_API_KEY": "test-token-123456789"}, Client: newFakeClient(rt),
+	})
+	require.NoError(t, err)
+
+	result, err := adapter.ValidateConfig(context.Background(), cfg)
+	require.NoError(t, err)
+	assert.True(t, result.OK)
+}
+
 func TestOpenAIReviewCommandUsesClassifierSchema(t *testing.T) {
 	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		assert.Equal(t, "/v1/responses", req.URL.Path)

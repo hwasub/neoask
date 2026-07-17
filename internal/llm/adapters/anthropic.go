@@ -340,9 +340,9 @@ func (a *AnthropicAdapter) dispatch(ctx context.Context, payload map[string]any,
 func (a *AnthropicAdapter) validationProbe(ctx context.Context, cfg config.ModelConfig, apiKey string) error {
 	payload := map[string]any{
 		"model":      cfg.Model,
-		"max_tokens": 1,
+		"max_tokens": validationProbeMaxTokens,
 		"messages": []map[string]any{
-			{"role": "user", "content": "Reply with ok."},
+			{"role": "user", "content": validationProbePrompt},
 		},
 	}
 	bodyBytes, err := json.Marshal(payload)
