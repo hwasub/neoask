@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
+	"github.com/hwasub/neoask/internal/llm"
 )
 
 // allDecisionTypes is the canonical roster checked by the exhaustiveness
@@ -47,4 +49,18 @@ func TestDecisionHotkeyExhaustive(t *testing.T) {
 // on the default arm of decisionHotkey routing unknowns to cancel safely.
 func TestDecisionHotkeyCancelIsQ(t *testing.T) {
 	assert.Equal(t, "q", decisionHotkey(string(ask.DecisionCancel)))
+}
+
+func TestWarnRunChoiceIsExplicitAndNotDefault(t *testing.T) {
+	choices := decisionChoices(&classifier.Result{Verdict: classifier.VerdictWarn}, &llm.CommandProposal{})
+	require.NotEmpty(t, choices)
+	assert.Equal(t, string(ask.DecisionSaferAlternative), choices[0].value)
+	for _, choice := range choices {
+		if choice.value == string(ask.DecisionRun) {
+			assert.Equal(t, "Run with warning", choice.label)
+			assert.Equal(t, "warn", choice.tone)
+			return
+		}
+	}
+	t.Fatal("warn choices did not include Run")
 }

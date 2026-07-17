@@ -104,10 +104,9 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		Plain:       options.Plain,
 		Rich:        options.Rich,
 		Width:       terminalWidth(),
-		Request:     request,
 		StdinCtx:    &stdinCtx,
 	}
-	promptIO, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
+	promptIO, proposalRenderer, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
 
 	rt := &ask.Runtime{
 		Request:      request,
@@ -122,13 +121,14 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 			inner: commandClassifier, mode: uiMode,
 			stream: stderr, isTTY: isStderrTTY(),
 		},
-		Output:         stdout,
-		ErrorOutput:    stderr,
-		PromptIO:       promptIO,
-		AppendHistory:  appendHistoryFn(cfg),
-		Execute:        executeFn(cfg),
-		Renderer:       renderer,
-		AnswerRenderer: answerRenderer,
+		Output:           stdout,
+		ErrorOutput:      stderr,
+		PromptIO:         promptIO,
+		AppendHistory:    appendHistoryFn(cfg),
+		Execute:          executeFn(cfg),
+		ProposalRenderer: proposalRenderer,
+		Renderer:         renderer,
+		AnswerRenderer:   answerRenderer,
 	}
 
 	input := llm.CommandGenerationInput{

@@ -41,6 +41,10 @@ type Runtime struct {
 	AppendHistory func(entry history.Entry) error
 	Execute       func(ctx context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error)
 
+	// ProposalRenderer renders a validated proposal before classification.
+	// Rich mode uses it for progressive disclosure; plain mode leaves it nil.
+	ProposalRenderer func(proposal *llm.CommandProposal, followUpNotes []FollowUpNote) string
+
 	// Renderer turns a proposal+safety+followUpNotes triple into the selected
 	// UI's static proposal banner. Required.
 	Renderer func(proposal *llm.CommandProposal, result *classifier.Result, followUpNotes []FollowUpNote) string

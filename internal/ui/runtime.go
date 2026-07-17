@@ -2,13 +2,14 @@
 // flags, env, and TTY state.
 //
 // Selection decision points (TUI9..TUI13 / shouldUseRichUI):
-//   --plain flag -> plain
-//   --verbose flag -> plain (debug output is line-oriented)
-//   ui.mode=plain -> plain
-//   CI env (CI=true || GITHUB_ACTIONS=true) -> plain
-//   TERM=dumb -> plain
-//   TTY missing on stdin/stdout/stderr -> plain
-//   --rich flag OR ui.mode=rich OR ui.mode=auto -> rich (subject to above)
+//
+//	--plain flag -> plain
+//	--verbose flag -> plain (debug output is line-oriented)
+//	ui.mode=plain -> plain
+//	CI env (CI=true || GITHUB_ACTIONS=true) -> plain
+//	TERM=dumb -> plain
+//	TTY missing on stdin/stdout/stderr -> plain
+//	--rich flag OR ui.mode=rich OR ui.mode=auto -> rich (subject to above)
 package ui
 
 import (
@@ -36,10 +37,8 @@ type SelectOptions struct {
 	Plain       bool
 	Rich        bool
 	Width       int
-	Request     string
 	StdinCtx    *llm.StdinContext
 }
-
 
 // Mode is the selected UI mode.
 type Mode string
@@ -56,6 +55,7 @@ const (
 // implementation is used.
 func SelectPromptIO(opts SelectOptions) (
 	ask.PromptIO,
+	func(*llm.CommandProposal, []ask.FollowUpNote) string,
 	func(*llm.CommandProposal, *classifier.Result, []ask.FollowUpNote) string,
 	func(*llm.AnswerResponse) string,
 	Mode,
@@ -69,19 +69,19 @@ func SelectPromptIO(opts SelectOptions) (
 			StdoutIsTTY: opts.StdoutIsTTY,
 			StderrIsTTY: opts.StderrIsTTY,
 			Width:       opts.Width,
-			Request:     opts.Request,
 			StdinCtx:    opts.StdinCtx,
 		})
 		if built.Mode == "rich" {
-			return built.Rich, built.Renderer, built.AnswerRenderer, ModeRich
+			return built.Rich, built.ProposalRenderer, built.Renderer, built.AnswerRenderer, ModeRich
 		}
-		return built.Plain, built.Renderer, built.AnswerRenderer, ModePlain
+		return built.Plain, built.ProposalRenderer, built.Renderer, built.AnswerRenderer, ModePlain
 	}
 	return buildPlain(opts)
 }
 
 func buildPlain(opts SelectOptions) (
 	ask.PromptIO,
+	func(*llm.CommandProposal, []ask.FollowUpNote) string,
 	func(*llm.CommandProposal, *classifier.Result, []ask.FollowUpNote) string,
 	func(*llm.AnswerResponse) string,
 	Mode,
@@ -93,7 +93,7 @@ func buildPlain(opts SelectOptions) (
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		return plain.RenderAnswer(answer, nil)
 	}
-	return plainIO, renderer, answerRenderer, ModePlain
+	return plainIO, nil, renderer, answerRenderer, ModePlain
 }
 
 // useRichUI returns true when rich UI should be used. See the package doc for

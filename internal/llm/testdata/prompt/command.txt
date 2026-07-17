@@ -9,7 +9,7 @@ Keep outputs short.
 Return only the requested structured object.
 The user wants a shell command. Return one CommandProposal:
 - one primary command in `command`,
-- short `explanation`,
+- short `explanation` written in the same language as the user's request,
 - target the provided runtime context: OS, OS version, architecture, shell, cwd, project markers, and Git context,
 - if a missing value can be filled by the user, put an uppercase placeholder token like <REPO_URL> or <BRANCH_NAME> in `command` and add a matching `placeholders` entry,
 - each placeholder name must match the token without angle brackets; include a direct `prompt` and a short `description` explaining what the value means,

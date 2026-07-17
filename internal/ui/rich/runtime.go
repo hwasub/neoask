@@ -22,9 +22,6 @@ type BuildOptions struct {
 	StderrIsTTY bool
 	Width       int
 
-	// Request and Stdin (LLM) are forwarded into the PromptIO so the banner
-	// shows the original request from the first prompt onwards.
-	Request  string
 	StdinCtx *llm.StdinContext
 }
 
@@ -40,11 +37,12 @@ type BuildOptions struct {
 // plain.New when Mode == "plain"; nil otherwise. Exactly one of
 // {Rich, Plain} is non-nil.
 type Built struct {
-	Rich           *PromptIO
-	Plain          ask.PromptIO
-	Renderer       func(*llm.CommandProposal, *classifier.Result, []FollowUpNote) string
-	AnswerRenderer func(*llm.AnswerResponse) string
-	Mode           string // "rich" | "plain"
+	Rich             *PromptIO
+	Plain            ask.PromptIO
+	ProposalRenderer func(*llm.CommandProposal, []FollowUpNote) string
+	Renderer         func(*llm.CommandProposal, *classifier.Result, []FollowUpNote) string
+	AnswerRenderer   func(*llm.AnswerResponse) string
+	Mode             string // "rich" | "plain"
 }
 
 // BuildRichPromptIO constructs a rich UI prompt implementation OR a plain
@@ -56,9 +54,15 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 	if !(opts.StdinIsTTY && opts.StdoutIsTTY && opts.StderrIsTTY) {
 		return buildPlainFallback(opts)
 	}
-	pio := New(opts.Stdin, opts.Stderr)
+	pio := New(opts.Stdin, opts.Stderr, opts.Width)
+	proposalRenderer := func(proposal *llm.CommandProposal, notes []FollowUpNote) string {
+		return RenderProposalPreview(opts.Width, proposal, opts.StdinCtx, notes)
+	}
 	bannerRenderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
-		return RenderProposal(opts.Width, opts.Request, proposal, result, opts.StdinCtx, notes)
+		if result == nil {
+			return RenderProposal(opts.Width, "", proposal, nil, opts.StdinCtx, notes)
+		}
+		return RenderDecisionSummary(opts.Width, result, false)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		// Answer mode is short-lived; for rich mode we render once to
@@ -67,10 +71,11 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 		return RenderAnswer(opts.Width, answer)
 	}
 	return Built{
-		Rich:           pio,
-		Renderer:       bannerRenderer,
-		AnswerRenderer: answerRenderer,
-		Mode:           "rich",
+		Rich:             pio,
+		ProposalRenderer: proposalRenderer,
+		Renderer:         bannerRenderer,
+		AnswerRenderer:   answerRenderer,
+		Mode:             "rich",
 	}
 }
 
@@ -83,9 +88,10 @@ func buildPlainFallback(opts BuildOptions) Built {
 		return plain.RenderAnswer(answer, nil)
 	}
 	return Built{
-		Plain:          plainIO,
-		Renderer:       bannerRenderer,
-		AnswerRenderer: answerRenderer,
-		Mode:           "plain",
+		Plain:            plainIO,
+		ProposalRenderer: nil,
+		Renderer:         bannerRenderer,
+		AnswerRenderer:   answerRenderer,
+		Mode:             "plain",
 	}
 }

@@ -19,7 +19,9 @@ import (
 type Choice struct {
 	Label  string
 	Value  string
-	Hotkey string // optional single-rune hotkey; lowercase
+	Hotkey string
+	Hint   string
+	Tone   string
 }
 
 // ChoiceModel is the bubbletea model for a discrete-decision prompt.
@@ -27,14 +29,22 @@ type Choice struct {
 // The model exposes its result via the SelectedIndex / Cancelled fields after
 // tea.Program.Run returns.
 type ChoiceModel struct {
-	header   string
-	title    string
-	choices  []Choice
-	cursor   int
-	selected int
-	done     bool
-	cancel   bool
-	help     string
+	header      string
+	title       string
+	choices     []Choice
+	cursor      int
+	selected    int
+	done        bool
+	cancel      bool
+	help        string
+	details     string
+	showDetails bool
+}
+
+func (m ChoiceModel) WithDetails(details string) ChoiceModel {
+	m.details = details
+	m.help = i18n.T("ui.rich.help.choice_details")
+	return m
 }
 
 // NewChoiceModel builds a ChoiceModel.
@@ -57,6 +67,8 @@ func (m ChoiceModel) SelectedIndex() int { return m.selected }
 
 // Cancelled reports whether the user pressed Esc / Ctrl+C.
 func (m ChoiceModel) Cancelled() bool { return m.cancel }
+
+func (m ChoiceModel) DetailsVisible() bool { return m.showDetails }
 
 func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.done {
@@ -85,6 +97,11 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.selected = m.cursor
 		m.done = true
 		return m, tea.Quit
+	case "d":
+		if m.details != "" {
+			m.showDetails = !m.showDetails
+			return m, nil
+		}
 	}
 	// Hotkey jump.
 	s := keyMsg.String()
@@ -106,12 +123,15 @@ func (m ChoiceModel) View() string {
 	if m.header != "" {
 		parts = append(parts, m.header)
 	}
-	titleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
+	if m.showDetails {
+		parts = append(parts, m.details, "")
+	}
+	titleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("231")).Bold(true)
 	parts = append(parts, titleStyle.Render(m.title))
 	for i, c := range m.choices {
 		marker := "  "
 		if i == m.cursor {
-			marker = "> "
+			marker = "❯ "
 		}
 		var line strings.Builder
 		line.WriteString(marker)
@@ -120,12 +140,21 @@ func (m ChoiceModel) View() string {
 			line.WriteString(tag)
 		}
 		if i == m.cursor {
-			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Render(c.Label))
+			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true).Render(c.Label))
+		} else if c.Tone == "warn" {
+			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Render(c.Label))
 		} else {
 			line.WriteString(c.Label)
 		}
+		if c.Hint != "" {
+			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render("  " + c.Hint))
+		}
 		parts = append(parts, line.String())
 	}
-	parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render(m.help))
+	help := m.help
+	if m.showDetails {
+		help = i18n.T("ui.rich.help.choice_details_hide")
+	}
+	parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render(help))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
 }

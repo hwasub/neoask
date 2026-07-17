@@ -21,13 +21,14 @@ import (
 // Static proposal output is rendered separately so it is not redrawn on every
 // key press.
 type PromptIO struct {
-	in  io.Reader
-	out io.Writer
+	in    io.Reader
+	out   io.Writer
+	width int
 }
 
 // New constructs a PromptIO.
-func New(in io.Reader, out io.Writer) *PromptIO {
-	return &PromptIO{in: in, out: out}
+func New(in io.Reader, out io.Writer, width int) *PromptIO {
+	return &PromptIO{in: in, out: out, width: width}
 }
 
 // Decision implements ask.PromptIO.Decision.
@@ -36,7 +37,7 @@ func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, prop
 		return ask.Decision{}, err
 	}
 	choices := decisionChoices(result, proposal)
-	return p.runDecision(i18n.T("ui.rich.prompt.decision_title"), choices, proposal)
+	return p.runDecision(i18n.T("ui.rich.prompt.decision_title"), choices, proposal, RenderClassificationDetails(p.width, result))
 }
 
 // PlaceholderDecision implements ask.PromptIO.PlaceholderDecision.
@@ -45,15 +46,21 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 		return ask.Decision{}, err
 	}
 	choices := placeholderDecisionChoices(proposal)
-	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal)
+	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal, "")
 }
 
-func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal) (ask.Decision, error) {
+func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal, details string) (ask.Decision, error) {
 	view := make([]screens.Choice, len(choices))
 	for i, c := range choices {
-		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value)}
+		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value), Tone: c.tone}
+	}
+	if len(view) > 0 {
+		view[0].Hint = i18n.T("ui.rich.choice.recommended")
 	}
 	model := screens.NewChoiceModel("", title, view)
+	if details != "" {
+		model = model.WithDetails(details)
+	}
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
 		return ask.Decision{}, err
@@ -64,11 +71,11 @@ func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *ll
 	}
 	chosen := choices[cm.SelectedIndex()]
 	if chosen.value == "run_alternative" {
-		altIdx, err := p.selectAlternative(proposal)
+		alternativeIndex, err := p.selectAlternative(proposal)
 		if err != nil {
 			return ask.Decision{}, err
 		}
-		return ask.Decision{Type: ask.DecisionType(chosen.value), Index: altIdx}, nil
+		return ask.Decision{Type: ask.DecisionType(chosen.value), Index: alternativeIndex}, nil
 	}
 	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
 }
@@ -258,10 +265,20 @@ func (p *PromptIO) FollowUp(ctx context.Context) (string, error) {
 type choiceEntry struct {
 	label string
 	value string
+	tone  string
 }
 
 func decisionChoices(result *classifier.Result, proposal *llm.CommandProposal) []choiceEntry {
-	return adaptDecisionChoices(decisionpolicy.Choices(result, proposal))
+	choices := adaptDecisionChoices(decisionpolicy.Choices(result, proposal))
+	if result != nil && result.Verdict == classifier.VerdictWarn {
+		for index := range choices {
+			if ask.DecisionType(choices[index].value) == ask.DecisionRun {
+				choices[index].label = i18n.T("ui.rich.choice.run_warn")
+				choices[index].tone = "warn"
+			}
+		}
+	}
+	return choices
 }
 
 func placeholderDecisionChoices(proposal *llm.CommandProposal) []choiceEntry {

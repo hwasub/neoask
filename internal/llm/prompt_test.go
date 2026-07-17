@@ -23,9 +23,9 @@ func mustReadFixture(t *testing.T, name string) string {
 	return string(data)
 }
 
-// PR1: command-mode system prompt matches the snapshot fixture byte-for-byte.
+// PR1: command-mode system prompt matches the snapshot fixture content.
 func TestPromptPR1_CommandModeSnapshot(t *testing.T) {
-	expected := mustReadFixture(t, "command.txt")
+	expected := strings.TrimSuffix(mustReadFixture(t, "command.txt"), "\n")
 	got := llm.BuildSystemInstruction(llm.ModeCommand)
 	assert.Equal(t, expected, got)
 }
@@ -39,7 +39,7 @@ func TestPromptPR2_AnswerModeSnapshot(t *testing.T) {
 
 // PR3: continuation system prompt matches the snapshot fixture.
 func TestPromptPR3_ContinuationSnapshot(t *testing.T) {
-	expected := mustReadFixture(t, "continuation.txt")
+	expected := strings.TrimSuffix(mustReadFixture(t, "continuation.txt"), "\n")
 	got := llm.BuildContinuationSystemInstruction()
 	assert.Equal(t, expected, got)
 }

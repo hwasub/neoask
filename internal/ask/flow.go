@@ -3,6 +3,7 @@ package ask
 import (
 	"context"
 	"fmt"
+	"io"
 	"sort"
 
 	"github.com/hwasub/neoask/internal/classifier"
@@ -15,12 +16,14 @@ import (
 
 // commandFlowState is the per-iteration state of the command-mode loop.
 type commandFlowState struct {
-	proposal             llm.CommandProposal
-	session              session.Session
-	activeClassification *classifier.Result
-	activeActionKey      string
-	userEvidence         []classifier.UserEvidence
-	followUpNotes        []FollowUpNote
+	proposal                llm.CommandProposal
+	session                 session.Session
+	activeClassification    *classifier.Result
+	activeActionKey         string
+	userEvidence            []classifier.UserEvidence
+	followUpNotes           []FollowUpNote
+	proposalPresented       bool
+	classificationPresented bool
 }
 
 type stepResult struct {
@@ -76,6 +79,11 @@ func RunCommandMode(ctx context.Context, runtime *Runtime, initial llm.CommandPr
 			}
 			state = r.state
 			continue
+		}
+
+		if !state.proposalPresented && runtime.ProposalRenderer != nil {
+			printRendered(runtime.Output, runtime.ProposalRenderer(&state.proposal, state.followUpNotes))
+			state.proposalPresented = true
 		}
 
 		stateWithClassification, err := ensureClassification(ctx, runtime, state)
@@ -153,8 +161,9 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 }
 
 func handlePlaceholderDecision(ctx context.Context, runtime *Runtime, state commandFlowState, unresolved []llm.CommandPlaceholder) (stepResult, error) {
-	if runtime.Renderer != nil {
-		fmt.Fprintln(runtime.Output, runtime.Renderer(&state.proposal, nil, state.followUpNotes))
+	if !state.proposalPresented && runtime.Renderer != nil {
+		printRendered(runtime.Output, runtime.Renderer(&state.proposal, nil, state.followUpNotes))
+		state.proposalPresented = true
 	}
 	if runtime.Options.DryRun {
 		// Dry-run with unresolved placeholders also records cancelled history.
@@ -209,14 +218,16 @@ func ensureClassification(ctx context.Context, runtime *Runtime, state commandFl
 	result := classifier.EnforceCurrent(runtime.Classifier.ClassifyCommand(ctx, input), input)
 	state.activeClassification = &result
 	state.activeActionKey = actionKey
+	state.classificationPresented = false
 	state.session = session.RecordClassification(session.RecordProposal(state.session, state.proposal), result)
 	return state, nil
 }
 
 func handleClassificationDecision(ctx context.Context, runtime *Runtime, state commandFlowState) (stepResult, error) {
 	classification := state.activeClassification
-	if runtime.Renderer != nil {
-		fmt.Fprintln(runtime.Output, runtime.Renderer(&state.proposal, classification, state.followUpNotes))
+	if !state.classificationPresented && runtime.Renderer != nil {
+		printRendered(runtime.Output, runtime.Renderer(&state.proposal, classification, state.followUpNotes))
+		state.classificationPresented = true
 	}
 
 	if runtime.Options.DryRun {
@@ -238,6 +249,7 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 	case DecisionRetryClassification:
 		state.activeClassification = nil
 		state.activeActionKey = ""
+		state.classificationPresented = false
 		return stepResult{state: state}, nil
 	case DecisionRun:
 		if classification == nil || (classification.Verdict != classifier.VerdictAllow && classification.Verdict != classifier.VerdictWarn) {
@@ -443,6 +455,12 @@ func resetForNewProposal(state commandFlowState, proposal llm.CommandProposal, s
 		session:       sess,
 		userEvidence:  append([]classifier.UserEvidence(nil), state.userEvidence...),
 		followUpNotes: append([]FollowUpNote(nil), state.followUpNotes...),
+	}
+}
+
+func printRendered(output io.Writer, rendered string) {
+	if rendered != "" {
+		fmt.Fprintln(output, rendered)
 	}
 }
 

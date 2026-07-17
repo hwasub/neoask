@@ -35,7 +35,7 @@ func TestSelectModePlainFlagBeatsRich(t *testing.T) {
 		o.UI.Mode = "rich"
 		o.Plain = true
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
 
@@ -46,7 +46,7 @@ func TestSelectModeTermDumbBeatsRichFlag(t *testing.T) {
 		o.Rich = true
 		o.Env["TERM"] = "dumb"
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
 
@@ -57,7 +57,7 @@ func TestSelectModeCIEnvSelectsPlain(t *testing.T) {
 		o.UI.Mode = "rich"
 		o.Env["CI"] = "true"
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
 
@@ -68,7 +68,7 @@ func TestSelectModeGitHubActionsSelectsPlain(t *testing.T) {
 		o.UI.Mode = "rich"
 		o.Env["GITHUB_ACTIONS"] = "true"
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
 
@@ -76,7 +76,7 @@ func TestSelectModeGitHubActionsSelectsPlain(t *testing.T) {
 func TestSelectModeAutoTTYSelectsRich(t *testing.T) {
 	t.Parallel()
 	opts := makeOpts(nil)
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModeRich, mode)
 }
 
@@ -86,7 +86,7 @@ func TestSelectModeAutoNonTTYSelectsPlain(t *testing.T) {
 	opts := makeOpts(func(o *SelectOptions) {
 		o.StdinIsTTY = false
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
 
@@ -98,7 +98,7 @@ func TestBuildRichPromptIONonTTYFallsBackToPlain(t *testing.T) {
 		o.Rich = true
 		o.StderrIsTTY = false
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
 
@@ -109,7 +109,7 @@ func TestSelectModeVerboseSelectsPlain(t *testing.T) {
 		o.Verbose = true
 		o.UI.Mode = "rich"
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
 
@@ -119,6 +119,6 @@ func TestSelectModeUIPlainSelectsPlain(t *testing.T) {
 	opts := makeOpts(func(o *SelectOptions) {
 		o.UI.Mode = "plain"
 	})
-	_, _, _, mode := SelectPromptIO(opts)
+	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }

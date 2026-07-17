@@ -226,6 +226,30 @@ func basicProposal(command string) llm.CommandProposal {
 	}
 }
 
+func TestProgressiveRenderersPresentStableProposalAndClassification(t *testing.T) {
+	h := newHarness()
+	proposalRenders := 0
+	classificationRenders := 0
+	h.runtime.ProposalRenderer = func(*llm.CommandProposal, []FollowUpNote) string {
+		proposalRenders++
+		return "[proposal]"
+	}
+	h.runtime.Renderer = func(*llm.CommandProposal, *classifier.Result, []FollowUpNote) string {
+		classificationRenders++
+		return "[classification]"
+	}
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionEdit}},
+		{decision: Decision{Type: DecisionCancel}},
+	}
+
+	require.NoError(t, RunCommandMode(context.Background(), h.runtime, basicProposal("ls")))
+	assert.Equal(t, 1, proposalRenders)
+	assert.Equal(t, 1, classificationRenders)
+	assert.Less(t, strings.Index(h.output.String(), "[proposal]"), strings.Index(h.output.String(), "[classification]"))
+}
+
 // ----- tests -----
 
 // FL1: allow → run → executes, history records ran.

@@ -64,11 +64,25 @@ func TestChoicePromptEscCancels(t *testing.T) {
 	require.True(t, final.Cancelled())
 }
 
+func TestChoicePromptTogglesDetailsWithoutSelecting(t *testing.T) {
+	t.Parallel()
+	model := NewChoiceModel("", "Next action", []Choice{{Label: "Run", Value: "run", Hotkey: "r"}}).WithDetails("DETAIL CONTENT")
+	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
+	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
+
+	final := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(ChoiceModel)
+	require.True(t, final.DetailsVisible())
+	require.True(t, final.Cancelled())
+	require.Contains(t, final.View(), "DETAIL CONTENT")
+}
+
 // View renders all choice labels and hotkeys.
 func TestChoicePromptViewRendersChoices(t *testing.T) {
 	t.Parallel()
 	choices := []Choice{
-		{Label: "Run", Value: "run", Hotkey: "r"},
+		{Label: "Run", Value: "run", Hotkey: "r", Hint: "Recommended"},
 		{Label: "Edit", Value: "edit", Hotkey: "e"},
 	}
 	v := NewChoiceModel("HDR", "Run this command?", choices).View()
@@ -77,5 +91,6 @@ func TestChoicePromptViewRendersChoices(t *testing.T) {
 	require.Contains(t, v, "Edit")
 	require.Contains(t, v, "[r]")
 	require.Contains(t, v, "[e]")
+	require.Contains(t, v, "Recommended")
 	require.True(t, strings.Contains(v, "HDR"))
 }
