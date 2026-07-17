@@ -8,6 +8,7 @@ import (
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
 	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
@@ -32,12 +33,45 @@ func New(in io.Reader, out io.Writer, width int) *PromptIO {
 }
 
 // Decision implements ask.PromptIO.Decision.
-func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal) (ask.Decision, error) {
+func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, options ask.DecisionContext) (ask.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return ask.Decision{}, err
 	}
-	choices := decisionChoices(result, proposal)
-	return p.runDecision(i18n.T("ui.rich.prompt.decision_title"), choices, proposal, RenderClassificationDetails(p.width, result))
+	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack}
+	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
+	choices := decisionChoices(result, policyChoices)
+	return p.runDecision(
+		RenderDecisionSummary(p.width, result, false),
+		i18n.T("ui.rich.prompt.decision_title"),
+		choices,
+		proposal,
+		RenderClassificationDetails(p.width, result),
+		decisionpolicy.DefaultIndex(result, policyChoices, policyOptions),
+	)
+}
+
+func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, phrase string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	final, err := runProgram(screens.NewConfirmationModel(phrase), runOptions{in: p.in, out: p.out})
+	if err != nil {
+		return false, err
+	}
+	model := final.(screens.ConfirmationModel)
+	return model.Confirmed() && !model.Cancelled(), nil
+}
+
+func (p *PromptIO) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, proposal *llm.CommandProposal) (ask.Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return ask.Decision{}, err
+	}
+	choices := []choiceEntry{
+		{label: i18n.T("ui.rich.choice.follow_up_error"), value: string(ask.DecisionFollowUp)},
+		{label: i18n.T("ui.rich.choice.edit_retry"), value: string(ask.DecisionEdit)},
+		{label: i18n.T("ui.rich.choice.close"), value: string(ask.DecisionCancel)},
+	}
+	return p.runDecision("", i18n.T("ui.rich.prompt.failure_title"), choices, proposal, "", 0)
 }
 
 // PlaceholderDecision implements ask.PromptIO.PlaceholderDecision.
@@ -46,18 +80,18 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 		return ask.Decision{}, err
 	}
 	choices := placeholderDecisionChoices(proposal)
-	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal, "")
+	return p.runDecision("", i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal, "", 0)
 }
 
-func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal, details string) (ask.Decision, error) {
+func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, proposal *llm.CommandProposal, details string, defaultIndex int) (ask.Decision, error) {
 	view := make([]screens.Choice, len(choices))
 	for i, c := range choices {
-		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value), Tone: c.tone}
+		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value), Tone: c.tone, Hint: c.hint}
 	}
-	if len(view) > 0 {
-		view[0].Hint = i18n.T("ui.rich.choice.recommended")
+	if defaultIndex >= 0 && defaultIndex < len(view) {
+		view[defaultIndex].Hint = i18n.T("ui.rich.choice.recommended")
 	}
-	model := screens.NewChoiceModel("", title, view)
+	model := screens.NewChoiceModel(header, title, view).WithCursor(defaultIndex)
 	if details != "" {
 		model = model.WithDetails(details)
 	}
@@ -266,15 +300,15 @@ type choiceEntry struct {
 	label string
 	value string
 	tone  string
+	hint  string
 }
 
-func decisionChoices(result *classifier.Result, proposal *llm.CommandProposal) []choiceEntry {
-	choices := adaptDecisionChoices(decisionpolicy.Choices(result, proposal))
-	if result != nil && result.Verdict == classifier.VerdictWarn {
+func decisionChoices(result *classifier.Result, policyChoices []decisionpolicy.Choice) []choiceEntry {
+	choices := adaptDecisionChoices(policyChoices)
+	if result != nil && ask.RequiresHighRiskConfirmation(result) {
 		for index := range choices {
 			if ask.DecisionType(choices[index].value) == ask.DecisionRun {
-				choices[index].label = i18n.T("ui.rich.choice.run_warn")
-				choices[index].tone = "warn"
+				choices[index].hint = i18n.T("ui.rich.choice.confirmation_required")
 			}
 		}
 	}
@@ -303,6 +337,8 @@ func decisionHotkey(value string) string {
 		return "r"
 	case ask.DecisionRunAlternative:
 		return "a"
+	case ask.DecisionBack:
+		return "b"
 	case ask.DecisionEdit:
 		return "e"
 	case ask.DecisionFollowUp:

@@ -9,6 +9,7 @@ import (
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/llm"
+	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 )
 
 // allDecisionTypes is the canonical roster checked by the exhaustiveness
@@ -22,6 +23,7 @@ var allDecisionTypes = []ask.DecisionType{
 	ask.DecisionFollowUp,
 	ask.DecisionSaferAlternative,
 	ask.DecisionRunAlternative,
+	ask.DecisionBack,
 	ask.DecisionRetryClassification,
 	ask.DecisionCancel,
 }
@@ -52,15 +54,26 @@ func TestDecisionHotkeyCancelIsQ(t *testing.T) {
 }
 
 func TestWarnRunChoiceIsExplicitAndNotDefault(t *testing.T) {
-	choices := decisionChoices(&classifier.Result{Verdict: classifier.VerdictWarn}, &llm.CommandProposal{})
+	policyChoices := decisionpolicy.Choices(&classifier.Result{Verdict: classifier.VerdictWarn}, &llm.CommandProposal{}, decisionpolicy.Options{})
+	choices := decisionChoices(&classifier.Result{Verdict: classifier.VerdictWarn}, policyChoices)
 	require.NotEmpty(t, choices)
-	assert.Equal(t, string(ask.DecisionSaferAlternative), choices[0].value)
+	assert.Equal(t, string(ask.DecisionRun), choices[0].value)
 	for _, choice := range choices {
 		if choice.value == string(ask.DecisionRun) {
-			assert.Equal(t, "Run with warning", choice.label)
-			assert.Equal(t, "warn", choice.tone)
+			assert.Equal(t, "Run", choice.label)
 			return
 		}
 	}
 	t.Fatal("warn choices did not include Run")
+}
+
+func TestBlockRunChoiceShowsTypedConfirmationHint(t *testing.T) {
+	result := &classifier.Result{Verdict: classifier.VerdictBlock}
+	policyChoices := decisionpolicy.Choices(result, &llm.CommandProposal{}, decisionpolicy.Options{})
+	choices := decisionChoices(result, policyChoices)
+
+	require.Equal(t, string(ask.DecisionRun), choices[0].value)
+	require.Equal(t, "typed confirmation required", choices[0].hint)
+	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices, decisionpolicy.Options{})
+	require.Equal(t, string(ask.DecisionSaferAlternative), choices[defaultIndex].value)
 }

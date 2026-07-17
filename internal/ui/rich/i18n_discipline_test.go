@@ -33,6 +33,9 @@ func TestRichUIHasNoInlineUserFacingLiterals(t *testing.T) {
 		"All values are required.",
 		"Fill in values",
 		"This command cannot be run.",
+		"Dangerous command",
+		"Really run this command?",
+		"The command failed. What next?",
 	}
 	pattern := regexp.MustCompile(strings.Join(forbiddenAlts(forbidden), "|"))
 	for _, root := range roots {

@@ -4,11 +4,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
+	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
@@ -68,6 +70,7 @@ func RenderProposalPreview(
 	proposal *llm.CommandProposal,
 	stdin *llm.StdinContext,
 	notes []FollowUpNote,
+	change *ask.CommandChange,
 ) string {
 	contentWidth := renderWidth(width)
 	parts := []string{RenderHeader(), ""}
@@ -77,14 +80,26 @@ func RenderProposalPreview(
 		), "")
 	}
 
+	if change != nil && change.Kind == "alternative" {
+		parts = append(parts,
+			defaultStyles.Muted.Render(i18n.T("ui.rich.label.original")),
+			lipgloss.NewStyle().Foreground(colorMuted).Width(contentWidth-2).MarginLeft(2).Render("✕ "+change.PreviousCommand),
+			"",
+			defaultStyles.Muted.Render(i18n.T("ui.rich.label.alternative")),
+		)
+	}
 	commandLine := lipgloss.JoinHorizontal(lipgloss.Top,
 		defaultStyles.Prompt.Render("❯ "),
 		lipgloss.NewStyle().Width(contentWidth-2).Render(RenderCommand(proposal.Command)),
 	)
-	parts = append(parts,
-		commandLine,
-		lipgloss.NewStyle().Foreground(colorMuted).Width(contentWidth-2).MarginLeft(2).Render(proposal.Explanation),
-	)
+	parts = append(parts, commandLine)
+	if proposal.Explanation != "" {
+		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(proposal.Explanation))
+	}
+	if change != nil && change.Kind == "edit" {
+		parts = append(parts, lipgloss.NewStyle().Foreground(colorMuted).Width(contentWidth-2).MarginLeft(2).
+			Render(i18n.T("ui.rich.label.edited", compactText(change.PreviousCommand, 80), compactText(proposal.Command, 80))))
+	}
 
 	placeholders := unresolvedPlaceholders(proposal)
 	if len(placeholders) > 0 {
@@ -138,20 +153,18 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 
 	symbol, headline := verdictPresentation(result.Verdict)
 	verdictStyle := lipgloss.NewStyle().Foreground(verdictColor(string(result.Verdict))).Bold(true)
-	parts := []string{
-		verdictStyle.Render(symbol+" "+headline) + "  " + verdictStyle.Render(strings.ToUpper(string(result.Verdict))),
-		lipgloss.NewStyle().Width(contentWidth - 2).MarginLeft(2).
-			Render(classificationSummary(result) + "  " + defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint"))),
+	parts := []string{verdictStyle.Render(symbol + " " + headline)}
+	if reason := primaryReason(result); reason != "" && result.Verdict != classifier.VerdictAllow {
+		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(reason))
 	}
-	if reason := primaryReason(result); reason != "" {
-		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).Render(reason))
-	}
-	if nativeTakesPrecedence(result) {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorMuted).Width(contentWidth-2).MarginLeft(2).
-			Render(i18n.T("ui.rich.policy.native_precedence")))
+	if width >= 80 {
+		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
+			Render(defaultStyles.Muted.Render(classificationSummary(result))+"  "+defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint"))))
+	} else {
+		parts = append(parts, "  "+defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint")))
 	}
 	if result.Verdict == classifier.VerdictBlock {
-		parts = append(parts, "  "+lipgloss.NewStyle().Foreground(colorBlock).Render(i18n.T("ui.rich.label.block_notice")))
+		parts = append(parts, "  "+defaultStyles.Muted.Render(i18n.T("ui.rich.label.high_risk_confirmation")))
 	}
 	if result.Verdict == classifier.VerdictError {
 		parts = append(parts, "  "+lipgloss.NewStyle().Foreground(colorError).Render(i18n.T("ui.rich.label.classification_error")))
@@ -164,27 +177,23 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 		return ""
 	}
 	contentWidth := renderWidth(width)
-	parts := []string{
-		defaultStyles.Heading.Render(i18n.T("ui.rich.detail.heading")),
-		defaultStyles.Muted.Render(strings.Repeat("─", min(contentWidth, 56))),
-		"",
-		detailStatusLine(i18n.T("ui.rich.detail.native"), string(result.Native.Verdict)),
-	}
+	detailWidth := max(20, contentWidth-4)
+	parts := []string{detailStatusLine(i18n.T("ui.rich.detail.native"), string(result.Native.Verdict))}
 	if result.Native.Source != "" {
-		parts = append(parts, detailField(i18n.T("ui.rich.label.source"), result.Native.Source, contentWidth, colorMuted))
+		parts = append(parts, detailField(i18n.T("ui.rich.label.source"), result.Native.Source, detailWidth, colorMuted))
 	}
 	for _, finding := range result.Native.Findings {
-		ruleStyle := lipgloss.NewStyle().Foreground(severityColor(string(finding.Severity))).Bold(true)
+		ruleStyle := lipgloss.NewStyle().Foreground(colorWhite).Bold(true)
 		parts = append(parts,
-			detailField(i18n.T("ui.rich.detail.rule"), ruleStyle.Render(finding.RuleID), contentWidth, colorWhite),
-			detailField(i18n.T("ui.rich.detail.reason"), detailText(finding.Message), contentWidth, colorWhite),
+			detailField(i18n.T("ui.rich.detail.rule"), ruleStyle.Render(finding.RuleID), detailWidth, colorWhite),
+			detailField(i18n.T("ui.rich.detail.reason"), detailText(finding.Message), detailWidth, colorWhite),
 		)
 		if finding.Remediation != "" {
-			parts = append(parts, detailField(i18n.T("ui.rich.detail.remediation"), detailText(finding.Remediation), contentWidth, colorWhite))
+			parts = append(parts, detailField(i18n.T("ui.rich.detail.remediation"), detailText(finding.Remediation), detailWidth, colorWhite))
 		}
 	}
 	if result.NativeError != "" {
-		parts = append(parts, "  "+defaultStyles.Error.Render(detailText(result.NativeError)))
+		parts = append(parts, "  "+lipgloss.NewStyle().Foreground(colorNormal).Render(detailText(result.NativeError)))
 	}
 
 	parts = append(parts, "")
@@ -193,13 +202,13 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 	} else {
 		parts = append(parts,
 			detailStatusLine(i18n.T("ui.rich.detail.llm"), string(result.LLM.Outcome)),
-			detailField(i18n.T("ui.rich.label.risk"), strings.ToUpper(string(result.LLM.RiskLevel)), contentWidth, colorWhite),
-			detailField(i18n.T("ui.rich.label.authorization"), strings.ToUpper(string(result.LLM.Authorization)), contentWidth, colorWhite),
-			detailField(i18n.T("ui.rich.detail.reason"), detailText(result.LLM.Rationale), contentWidth, colorWhite),
+			detailField(i18n.T("ui.rich.label.risk"), strings.ToUpper(string(result.LLM.RiskLevel)), detailWidth, colorWhite),
+			detailField(i18n.T("ui.rich.label.authorization"), strings.ToUpper(string(result.LLM.Authorization)), detailWidth, colorWhite),
+			detailField(i18n.T("ui.rich.detail.reason"), detailText(result.LLM.Rationale), detailWidth, colorWhite),
 		)
 	}
 	if result.LLMError != "" {
-		parts = append(parts, "  "+defaultStyles.Error.Render(detailText(result.LLMError)))
+		parts = append(parts, "  "+lipgloss.NewStyle().Foreground(colorNormal).Render(detailText(result.LLMError)))
 	}
 	for _, finding := range result.PolicyFindings {
 		parts = append(parts, "  "+i18n.T("ui.rich.label.policy")+"  "+defaultStyles.Muted.Render(finding.Code))
@@ -209,7 +218,7 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 	if nativeTakesPrecedence(result) {
 		parts = append(parts, "  "+defaultStyles.Muted.Render(i18n.T("ui.rich.policy.native_precedence")))
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+	return renderDetailBox(contentWidth, parts)
 }
 
 func RenderProposal(
@@ -220,7 +229,7 @@ func RenderProposal(
 	stdin *llm.StdinContext,
 	notes []FollowUpNote,
 ) string {
-	parts := []string{RenderProposalPreview(width, proposal, stdin, notes)}
+	parts := []string{RenderProposalPreview(width, proposal, stdin, notes, nil)}
 	if summary := RenderDecisionSummary(width, result, hasUnresolvedPlaceholders(proposal)); summary != "" {
 		parts = append(parts, "", summary)
 	}
@@ -249,25 +258,16 @@ func RenderAnswer(width int, answer *llm.AnswerResponse) string {
 }
 
 func classificationSummary(result *classifier.Result) string {
-	parts := []string{summaryMetric(
-		i18n.T("ui.rich.label.native"),
-		strings.ToUpper(string(result.Native.Verdict)),
-		verdictColor(string(result.Native.Verdict)),
-	)}
+	parts := []string{strings.ToLower(i18n.T("ui.rich.label.native")) + " " + string(result.Native.Verdict)}
 	if result.LLM == nil {
-		parts = append(parts, summaryMetric(i18n.T("ui.rich.label.llm"), i18n.T("ui.rich.label.unavailable"), colorMuted))
+		parts = append(parts, strings.ToLower(i18n.T("ui.rich.label.llm"))+" "+strings.ToLower(i18n.T("ui.rich.label.unavailable")))
 	} else {
 		parts = append(parts,
-			summaryMetric(i18n.T("ui.rich.label.llm"), strings.ToUpper(string(result.LLM.Outcome)), verdictColor(string(result.LLM.Outcome))),
-			summaryMetric(i18n.T("ui.rich.label.llm_risk"), strings.ToUpper(string(result.LLM.RiskLevel)), riskColor(string(result.LLM.RiskLevel))),
-			summaryMetric(i18n.T("ui.rich.label.auth_short"), strings.ToUpper(string(result.LLM.Authorization)), colorWhite),
+			strings.ToLower(i18n.T("ui.rich.label.llm"))+" "+string(result.LLM.Outcome),
+			strings.ToLower(i18n.T("ui.rich.label.auth_short"))+" "+string(result.LLM.Authorization),
 		)
 	}
-	return strings.Join(parts, defaultStyles.Muted.Render(" · "))
-}
-
-func summaryMetric(label, value string, color lipgloss.Color) string {
-	return defaultStyles.Muted.Render(label+" ") + lipgloss.NewStyle().Foreground(color).Bold(true).Render(value)
+	return strings.Join(parts, " · ")
 }
 
 func primaryReason(result *classifier.Result) string {
@@ -311,8 +311,75 @@ func verdictPresentation(verdict classifier.Verdict) (string, string) {
 
 func detailStatusLine(label, verdict string) string {
 	upper := strings.ToUpper(verdict)
-	return defaultStyles.Heading.Render(label) + "  " +
-		lipgloss.NewStyle().Foreground(verdictColor(strings.ToLower(verdict))).Bold(true).Render(upper)
+	return defaultStyles.Muted.Render(label) + "  " +
+		lipgloss.NewStyle().Foreground(colorWhite).Bold(true).Render(upper)
+}
+
+func renderDetailBox(width int, lines []string) string {
+	inner := max(16, width-2)
+	title := " " + i18n.T("ui.rich.detail.heading") + " "
+	top := "┌" + title + strings.Repeat("─", max(0, inner-lipgloss.Width(title))) + "┐"
+	bottom := "└" + strings.Repeat("─", inner) + "┘"
+	boxed := []string{defaultStyles.Muted.Render(top)}
+	for _, line := range lines {
+		if line == "" {
+			boxed = append(boxed, defaultStyles.Muted.Render("│")+strings.Repeat(" ", inner)+defaultStyles.Muted.Render("│"))
+			continue
+		}
+		wrapped := lipgloss.NewStyle().Width(max(1, inner-2)).Render(line)
+		for _, wrappedLine := range strings.Split(wrapped, "\n") {
+			padding := max(0, inner-1-lipgloss.Width(wrappedLine))
+			boxed = append(boxed, defaultStyles.Muted.Render("│")+" "+wrappedLine+strings.Repeat(" ", padding)+defaultStyles.Muted.Render("│"))
+		}
+	}
+	boxed = append(boxed, defaultStyles.Muted.Render(bottom))
+	return lipgloss.JoinVertical(lipgloss.Left, boxed...)
+}
+
+func RenderExecutionResult(width int, result *executor.ExecutionResult) string {
+	if result == nil {
+		return ""
+	}
+	exit := "—"
+	if result.ExitCode != nil {
+		exit = strconv.Itoa(*result.ExitCode)
+	}
+	duration := executionDuration(result)
+	if executionResultSucceeded(result) {
+		return lipgloss.NewStyle().Foreground(colorAllow).Render("●") + " " +
+			defaultStyles.Muted.Render(i18n.T("ui.rich.execution.completed", exit, duration))
+	}
+	parts := []string{lipgloss.NewStyle().Foreground(colorBlock).Render("■") + " " +
+		defaultStyles.Muted.Render(i18n.T("ui.rich.execution.failed", exit, duration))}
+	if reason := lastNonEmptyLine(result.StderrPreview); reason != "" {
+		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(renderWidth(width)-2).MarginLeft(2).Render(compactText(reason, 300)))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+}
+
+func executionResultSucceeded(result *executor.ExecutionResult) bool {
+	return result.ExitCode != nil && *result.ExitCode == 0 && result.Signal == ""
+}
+
+func executionDuration(result *executor.ExecutionResult) string {
+	start, startErr := time.Parse(time.RFC3339Nano, result.StartedAt)
+	end, endErr := time.Parse(time.RFC3339Nano, result.EndedAt)
+	if startErr != nil || endErr != nil {
+		return "—"
+	}
+	duration := end.Sub(start)
+	if duration < time.Second {
+		return strconv.FormatInt(duration.Milliseconds(), 10) + "ms"
+	}
+	return strconv.FormatFloat(duration.Seconds(), 'f', 1, 64) + "s"
+}
+
+func lastNonEmptyLine(value string) string {
+	lines := strings.Split(strings.TrimSpace(value), "\n")
+	if len(lines) == 0 {
+		return ""
+	}
+	return lines[len(lines)-1]
 }
 
 func detailField(label, value string, width int, valueColor lipgloss.Color) string {

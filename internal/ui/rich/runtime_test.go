@@ -23,12 +23,12 @@ func TestBuildRichPromptIOSplitsProposalAndDecisionSummary(t *testing.T) {
 	})
 
 	require.Equal(t, "rich", built.Mode)
-	preview := built.ProposalRenderer(sampleProposal(), nil)
+	preview := built.ProposalRenderer(sampleProposal(), nil, nil)
 	summary := built.Renderer(sampleProposal(), richClassification("allow", safetyAllow()), nil)
 	require.Contains(t, preview, "neoask")
 	require.Contains(t, preview, "ls -la")
 	require.NotContains(t, preview, `ask "list files"`)
-	require.Contains(t, summary, "Ready to run")
+	require.Empty(t, summary)
 	require.NotContains(t, summary, "ls -la")
 }
 

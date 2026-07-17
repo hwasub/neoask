@@ -79,14 +79,8 @@ func (m TextInputModel) View() string {
 	if m.description != "" {
 		parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render(m.description))
 	}
-	box := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
-		BorderForeground(lipgloss.Color("245")).
-		Padding(0, 1).
-		Render(m.input.View())
-	parts = append(parts, box)
-	footer := lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Render(m.submitLabel+" (Enter)") +
-		lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render("  "+i18n.T("ui.rich.help.cancel_hint"))
+	parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Render("┃ ")+m.input.View())
+	footer := lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render("Enter " + m.submitLabel + " · " + i18n.T("ui.rich.help.cancel_hint"))
 	parts = append(parts, footer)
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
 }

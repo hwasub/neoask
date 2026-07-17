@@ -5,11 +5,12 @@ import "github.com/charmbracelet/lipgloss"
 
 var (
 	colorMuted  = lipgloss.Color("245")
+	colorNormal = lipgloss.Color("252")
 	colorAccent = lipgloss.Color("51")
 	colorAllow  = lipgloss.Color("46")
 	colorWarn   = lipgloss.Color("226")
 	colorBlock  = lipgloss.Color("196")
-	colorError  = lipgloss.Color("201")
+	colorError  = lipgloss.Color("196")
 	colorWhite  = lipgloss.Color("231")
 )
 
@@ -55,28 +56,6 @@ func verdictColor(verdict string) lipgloss.Color {
 		return colorBlock
 	case "error":
 		return colorError
-	default:
-		return colorMuted
-	}
-}
-
-func riskColor(risk string) lipgloss.Color {
-	switch risk {
-	case "medium":
-		return colorWarn
-	case "high", "critical":
-		return colorBlock
-	default:
-		return colorWhite
-	}
-}
-
-func severityColor(severity string) lipgloss.Color {
-	switch severity {
-	case "high", "critical":
-		return colorBlock
-	case "medium":
-		return colorWarn
 	default:
 		return colorMuted
 	}

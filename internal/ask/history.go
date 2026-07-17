@@ -18,6 +18,7 @@ type historyValues struct {
 	Answer         *llm.AnswerResponse
 	Classification *classifier.Result
 	Execution      *executor.ExecutionResult
+	Confirmation   *history.ExecutionConfirmation
 	Decision       history.Decision
 }
 
@@ -38,6 +39,7 @@ func baseHistoryEntry(runtime *Runtime, mode llm.ResponseMode, values historyVal
 		Answer:         values.Answer,
 		Classification: values.Classification,
 		Execution:      values.Execution,
+		Confirmation:   values.Confirmation,
 	}
 	classifierModel := config.ClassifierModel(cfg)
 	entry.ClassifierProvider = string(classifierModel.Provider)

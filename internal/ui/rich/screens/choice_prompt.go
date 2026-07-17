@@ -47,6 +47,13 @@ func (m ChoiceModel) WithDetails(details string) ChoiceModel {
 	return m
 }
 
+func (m ChoiceModel) WithCursor(index int) ChoiceModel {
+	if index >= 0 && index < len(m.choices) {
+		m.cursor = index
+	}
+	return m
+}
+
 // NewChoiceModel builds a ChoiceModel.
 //
 // `header` is the pre-rendered banner string (proposal+safety pane); it is
@@ -140,7 +147,7 @@ func (m ChoiceModel) View() string {
 			line.WriteString(tag)
 		}
 		if i == m.cursor {
-			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true).Render(c.Label))
+			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("231")).Bold(true).Render(c.Label))
 		} else if c.Tone == "warn" {
 			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Render(c.Label))
 		} else {

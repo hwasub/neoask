@@ -100,8 +100,11 @@ type stubPromptIO struct {
 	clarifications           []string
 	placeholderValueMaps     []map[string]string
 	followUps                []string
+	highRiskConfirmations    []bool
+	failureDecisions         []scriptedDecision
 	lastDecisionResult       *classifier.Result
 	lastDecisionProposal     *llm.CommandProposal
+	lastDecisionContext      DecisionContext
 	decisionCalls            int
 	placeholderDecisionCalls int
 	editCalls                int
@@ -110,16 +113,35 @@ type stubPromptIO struct {
 	followUpCalls            int
 }
 
-func (s *stubPromptIO) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal) (Decision, error) {
+func (s *stubPromptIO) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, options DecisionContext) (Decision, error) {
 	s.decisionCalls++
 	s.lastDecisionResult = result
 	s.lastDecisionProposal = proposal
+	s.lastDecisionContext = options
 	if len(s.decisions) == 0 {
 		return Decision{Type: DecisionCancel}, nil
 	}
 	d := s.decisions[0]
 	s.decisions = s.decisions[1:]
 	return d.decision, d.err
+}
+
+func (s *stubPromptIO) ConfirmHighRisk(context.Context, *classifier.Result, *llm.CommandProposal, string) (bool, error) {
+	if len(s.highRiskConfirmations) == 0 {
+		return false, nil
+	}
+	confirmed := s.highRiskConfirmations[0]
+	s.highRiskConfirmations = s.highRiskConfirmations[1:]
+	return confirmed, nil
+}
+
+func (s *stubPromptIO) ExecutionFailure(context.Context, *executor.ExecutionResult, *llm.CommandProposal) (Decision, error) {
+	if len(s.failureDecisions) == 0 {
+		return Decision{Type: DecisionCancel}, nil
+	}
+	decision := s.failureDecisions[0]
+	s.failureDecisions = s.failureDecisions[1:]
+	return decision.decision, decision.err
 }
 
 func (s *stubPromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (Decision, error) {
@@ -230,7 +252,7 @@ func TestProgressiveRenderersPresentStableProposalAndClassification(t *testing.T
 	h := newHarness()
 	proposalRenders := 0
 	classificationRenders := 0
-	h.runtime.ProposalRenderer = func(*llm.CommandProposal, []FollowUpNote) string {
+	h.runtime.ProposalRenderer = func(*llm.CommandProposal, []FollowUpNote, *CommandChange) string {
 		proposalRenders++
 		return "[proposal]"
 	}
@@ -299,12 +321,8 @@ func TestFL2WarnRun(t *testing.T) {
 	assert.Equal(t, history.DecisionRan, h.history[0].Decision)
 }
 
-// FL3: block → no Run option in choices.
-func TestFL3BlockNoRunOption(t *testing.T) {
-	// We assert on the plain UI's decision-choice table directly because the
-	// flow asks the PromptIO and the PromptIO is what enforces that choice.
-	// The contract is: when verdict=block, the Decision returned will not be
-	// "run" (cancel/edit/safer_alternative only).
+// FL3: block → cancelling leaves the command unexecuted.
+func TestFL3BlockCancelDoesNotRun(t *testing.T) {
 	h := newHarness()
 	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictBlock, Source: "stub"}}
 	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionCancel}}}
@@ -385,6 +403,58 @@ func TestFL6SaferAlternative(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, h.executions, 1)
 	assert.Equal(t, "ls", h.executions[0].Command)
+	assert.True(t, h.prompt.lastDecisionContext.CanGoBack)
+}
+
+func TestSaferAlternativeCanReturnToOriginalCommand(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictBlock, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+		{Verdict: safety.VerdictBlock, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionSaferAlternative}},
+		{decision: Decision{Type: DecisionBack}},
+		{decision: Decision{Type: DecisionCancel}},
+	}
+	saferProposal := basicProposal("ls")
+	h.llm.queue = []llm.LLMResponse{{Kind: llm.KindCommand, Command: &saferProposal}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
+	require.NoError(t, err)
+	require.Empty(t, h.executions)
+	require.GreaterOrEqual(t, h.safety.calls, 3)
+	assert.Equal(t, "rm -rf /", h.prompt.lastDecisionProposal.Command)
+}
+
+func TestExecutionFailureCanBeEditedAndRetried(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionRun}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+	h.prompt.failureDecisions = []scriptedDecision{{decision: Decision{Type: DecisionEdit}}}
+	h.prompt.edits = []string{"true"}
+	call := 0
+	h.runtime.Execute = func(_ context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error) {
+		h.executions = append(h.executions, proposal)
+		exitCode := 1
+		if call > 0 {
+			exitCode = 0
+		}
+		call++
+		return &executor.ExecutionResult{Command: proposal.Command, ExitCode: &exitCode}, nil
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("false"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 2)
+	assert.Equal(t, "true", h.executions[1].Command)
 }
 
 // FL7: follow_up returns answer → followUpNotes appended.
@@ -543,7 +613,7 @@ func TestLLMClassifierBlockPreventsExecution(t *testing.T) {
 	assert.Equal(t, classifier.VerdictBlock, h.prompt.lastDecisionResult.Verdict)
 }
 
-func TestRunDecisionCannotBypassClassifierBlock(t *testing.T) {
+func TestBlockRunRequiresTypedConfirmation(t *testing.T) {
 	h := newHarness()
 	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
 	h.llm.reviewQueue = []classifier.Assessment{{
@@ -551,10 +621,29 @@ func TestRunDecisionCannotBypassClassifierBlock(t *testing.T) {
 		Outcome: classifier.OutcomeDeny, Rationale: "critical destructive impact",
 	}}
 	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	h.prompt.highRiskConfirmations = []bool{true}
 
 	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "does not permit execution")
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	require.Len(t, h.history, 1)
+	require.NotNil(t, h.history[0].Confirmation)
+	assert.True(t, h.history[0].Confirmation.Required)
+	assert.True(t, h.history[0].Confirmation.Acknowledged)
+	assert.Equal(t, "typed_phrase", h.history[0].Confirmation.Method)
+}
+
+func TestBlockRunDoesNotExecuteWhenConfirmationIsRejected(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictBlock, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionRun}},
+		{decision: Decision{Type: DecisionCancel}},
+	}
+	h.prompt.highRiskConfirmations = []bool{false}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
+	require.NoError(t, err)
 	require.Empty(t, h.executions)
 }
 

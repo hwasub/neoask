@@ -94,3 +94,17 @@ func TestChoicePromptViewRendersChoices(t *testing.T) {
 	require.Contains(t, v, "Recommended")
 	require.True(t, strings.Contains(v, "HDR"))
 }
+
+func TestChoicePromptUsesConfiguredDefaultCursor(t *testing.T) {
+	choices := []Choice{
+		{Label: "Run", Value: "run", Hotkey: "r"},
+		{Label: "Edit", Value: "edit", Hotkey: "e"},
+		{Label: "Safer", Value: "safer", Hotkey: "s", Hint: "Recommended"},
+	}
+	model := NewChoiceModel("", "Next action", choices).WithCursor(2)
+	require.Contains(t, model.View(), "❯ [s] Safer")
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	final := updated.(ChoiceModel)
+	require.Equal(t, 2, final.SelectedIndex())
+}

@@ -55,7 +55,7 @@ const (
 // implementation is used.
 func SelectPromptIO(opts SelectOptions) (
 	ask.PromptIO,
-	func(*llm.CommandProposal, []ask.FollowUpNote) string,
+	func(*llm.CommandProposal, []ask.FollowUpNote, *ask.CommandChange) string,
 	func(*llm.CommandProposal, *classifier.Result, []ask.FollowUpNote) string,
 	func(*llm.AnswerResponse) string,
 	Mode,
@@ -81,7 +81,7 @@ func SelectPromptIO(opts SelectOptions) (
 
 func buildPlain(opts SelectOptions) (
 	ask.PromptIO,
-	func(*llm.CommandProposal, []ask.FollowUpNote) string,
+	func(*llm.CommandProposal, []ask.FollowUpNote, *ask.CommandChange) string,
 	func(*llm.CommandProposal, *classifier.Result, []ask.FollowUpNote) string,
 	func(*llm.AnswerResponse) string,
 	Mode,

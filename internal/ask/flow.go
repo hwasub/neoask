@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"time"
 
 	"github.com/hwasub/neoask/internal/classifier"
 	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
@@ -24,6 +26,8 @@ type commandFlowState struct {
 	followUpNotes           []FollowUpNote
 	proposalPresented       bool
 	classificationPresented bool
+	change                  *CommandChange
+	returnProposal          *llm.CommandProposal
 }
 
 type stepResult struct {
@@ -82,7 +86,7 @@ func RunCommandMode(ctx context.Context, runtime *Runtime, initial llm.CommandPr
 		}
 
 		if !state.proposalPresented && runtime.ProposalRenderer != nil {
-			printRendered(runtime.Output, runtime.ProposalRenderer(&state.proposal, state.followUpNotes))
+			printRendered(runtime.Output, runtime.ProposalRenderer(&state.proposal, state.followUpNotes, state.change))
 			state.proposalPresented = true
 		}
 
@@ -144,7 +148,7 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 	if state.activeClassification != nil {
 		convInput.LastClassificationResult = state.activeClassification
 	}
-	response, err := runtime.LLM.ContinueConversation(ctx, convInput)
+	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
 		return stepResult{}, apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 	}
@@ -240,7 +244,7 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		return stepResult{done: true}, err
 	}
 
-	decision, err := runtime.PromptIO.Decision(ctx, classification, &state.proposal)
+	decision, err := runtime.PromptIO.Decision(ctx, classification, &state.proposal, DecisionContext{CanGoBack: state.returnProposal != nil})
 	if err != nil {
 		return stepResult{}, err
 	}
@@ -252,21 +256,61 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		state.classificationPresented = false
 		return stepResult{state: state}, nil
 	case DecisionRun:
-		if classification == nil || (classification.Verdict != classifier.VerdictAllow && classification.Verdict != classifier.VerdictWarn) {
+		if classification == nil || classification.Verdict == classifier.VerdictError {
 			return stepResult{}, apperrors.Safety("error.ask.proposal_failed", "classification verdict does not permit execution")
+		}
+		confirmation := &history.ExecutionConfirmation{}
+		if RequiresHighRiskConfirmation(classification) {
+			confirmation.Required = true
+			confirmed, err := runtime.PromptIO.ConfirmHighRisk(ctx, classification, &state.proposal, HighRiskConfirmationPhrase(classification))
+			if err != nil {
+				return stepResult{}, err
+			}
+			if !confirmed {
+				return stepResult{state: state}, nil
+			}
+			confirmation.Acknowledged = true
+			confirmation.Method = "typed_phrase"
 		}
 		execution, err := runtime.Execute(ctx, &state.proposal)
 		if err != nil {
 			return stepResult{}, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
 		}
-		fmt.Fprintln(runtime.Output, executedMessage(state.proposal.Command))
+		state.session = session.RecordExecution(
+			session.AddTurn(state.session, session.SummarizeAssistantTurn(session.SummarizeAssistantTurnInput{Execution: execution})),
+			*execution,
+		)
+		if runtime.ExecutionRenderer != nil {
+			printRendered(runtime.Output, runtime.ExecutionRenderer(execution))
+		}
+		if !confirmation.Required {
+			confirmation = nil
+		}
 		hErr := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal:       &state.proposal,
 			Classification: classification,
 			Decision:       history.DecisionRan,
 			Execution:      execution,
+			Confirmation:   confirmation,
 		}))
-		return stepResult{done: true}, hErr
+		if hErr != nil {
+			return stepResult{}, hErr
+		}
+		if executionSucceeded(execution) {
+			return stepResult{done: true}, nil
+		}
+		failureDecision, err := runtime.PromptIO.ExecutionFailure(ctx, execution, &state.proposal)
+		if err != nil {
+			return stepResult{}, err
+		}
+		switch failureDecision.Type {
+		case DecisionEdit:
+			return handleEditDecision(ctx, runtime, state)
+		case DecisionFollowUp:
+			return handleFollowUpDecision(ctx, runtime, state, classification)
+		default:
+			return stepResult{done: true}, nil
+		}
 	case DecisionEdit:
 		return handleEditDecision(ctx, runtime, state)
 	case DecisionRunAlternative:
@@ -275,6 +319,17 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		return handleSaferAlternativeDecision(ctx, runtime, state, classification)
 	case DecisionFollowUp:
 		return handleFollowUpDecision(ctx, runtime, state, classification)
+	case DecisionBack:
+		if state.returnProposal == nil {
+			return stepResult{}, apperrors.Execution("error.ask.proposal_failed", "no previous command is available")
+		}
+		proposal := *state.returnProposal
+		newSession := session.RecordProposal(
+			session.AddTurn(state.session, llm.ConversationTurn{Role: "user", Content: i18n.T("ui.plain.followup.back_label")}),
+			proposal,
+		)
+		state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceAlternative, i18n.T("ui.plain.followup.back_label"))
+		return stepResult{state: resetForChangedProposal(state, proposal, newSession, "back", state.proposal.Command, nil)}, nil
 	default:
 		dec := history.DecisionCancelled
 		if classification != nil && classification.Verdict == classifier.VerdictBlock {
@@ -312,7 +367,7 @@ func handleEditDecision(ctx context.Context, runtime *Runtime, state commandFlow
 		proposal,
 	)
 	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceEdit, edited)
-	return stepResult{state: resetForNewProposal(state, proposal, newSession)}, nil
+	return stepResult{state: resetForChangedProposal(state, proposal, newSession, "edit", state.proposal.Command, nil)}, nil
 }
 
 func handleAlternativeDecision(ctx context.Context, runtime *Runtime, state commandFlowState, decision Decision) (stepResult, error) {
@@ -335,7 +390,8 @@ func handleAlternativeDecision(ctx context.Context, runtime *Runtime, state comm
 		proposal,
 	)
 	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceAlternative, selected.Command)
-	return stepResult{state: resetForNewProposal(state, proposal, newSession)}, nil
+	previous := state.proposal
+	return stepResult{state: resetForChangedProposal(state, proposal, newSession, "alternative", previous.Command, &previous)}, nil
 }
 
 func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state commandFlowState, classification *classifier.Result) (stepResult, error) {
@@ -355,7 +411,7 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 		Turns:     state.session.Turns,
 	}
 	convInput := llm.BuildSaferAlternativeConversationInput(base, state.proposal, *classification)
-	response, err := runtime.LLM.ContinueConversation(ctx, convInput)
+	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_safer_alternative"))
 	if err != nil {
 		return stepResult{}, apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 	}
@@ -364,7 +420,7 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 		return stepResult{}, err
 	}
 	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceSaferAlternative, i18n.T("ui.plain.followup.safer_alternative_label"))
-	return stepResult{state: applyContinuation(state, handled)}, nil
+	return stepResult{state: applyContinuation(state, handled, "alternative")}, nil
 }
 
 func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state commandFlowState, classification *classifier.Result) (stepResult, error) {
@@ -392,7 +448,10 @@ func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state command
 	if classification != nil {
 		convInput.LastClassificationResult = classification
 	}
-	response, err := runtime.LLM.ContinueConversation(ctx, convInput)
+	if state.session.LastExecutionResult != nil {
+		convInput.LastExecutionResult = executionResultForLLM(state.session.LastExecutionResult)
+	}
+	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
 		return stepResult{}, apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 	}
@@ -401,7 +460,7 @@ func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state command
 		return stepResult{}, err
 	}
 	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceFollowUp, followUp)
-	return stepResult{state: applyContinuation(state, handled)}, nil
+	return stepResult{state: applyContinuation(state, handled, "")}, nil
 }
 
 func handleContinuationResponse(runtime *Runtime, response llm.LLMResponse, sess session.Session, question string) (continuationResult, error) {
@@ -437,7 +496,7 @@ func handleContinuationResponse(runtime *Runtime, response llm.LLMResponse, sess
 	}
 }
 
-func applyContinuation(state commandFlowState, handled continuationResult) commandFlowState {
+func applyContinuation(state commandFlowState, handled continuationResult, changeKind string) commandFlowState {
 	if handled.kind == "answer" {
 		return commandFlowState{
 			proposal:      state.proposal,
@@ -445,6 +504,10 @@ func applyContinuation(state commandFlowState, handled continuationResult) comma
 			userEvidence:  append([]classifier.UserEvidence(nil), state.userEvidence...),
 			followUpNotes: append(append([]FollowUpNote{}, state.followUpNotes...), handled.note),
 		}
+	}
+	if changeKind == "alternative" {
+		previous := state.proposal
+		return resetForChangedProposal(state, handled.proposal, handled.session, changeKind, previous.Command, &previous)
 	}
 	return resetForNewProposal(state, handled.proposal, handled.session)
 }
@@ -456,6 +519,45 @@ func resetForNewProposal(state commandFlowState, proposal llm.CommandProposal, s
 		userEvidence:  append([]classifier.UserEvidence(nil), state.userEvidence...),
 		followUpNotes: append([]FollowUpNote(nil), state.followUpNotes...),
 	}
+}
+
+func resetForChangedProposal(state commandFlowState, proposal llm.CommandProposal, sess session.Session, kind, previousCommand string, returnProposal *llm.CommandProposal) commandFlowState {
+	reset := resetForNewProposal(state, proposal, sess)
+	reset.change = &CommandChange{Kind: kind, PreviousCommand: previousCommand}
+	reset.returnProposal = returnProposal
+	return reset
+}
+
+func executionSucceeded(result *executor.ExecutionResult) bool {
+	return result != nil && result.ExitCode != nil && *result.ExitCode == 0 && result.Signal == ""
+}
+
+func executionResultForLLM(result *executor.ExecutionResult) *llm.ExecutionResult {
+	if result == nil {
+		return nil
+	}
+	exitCode := -1
+	if result.ExitCode != nil {
+		exitCode = *result.ExitCode
+	}
+	started, startErr := time.Parse(time.RFC3339Nano, result.StartedAt)
+	ended, endErr := time.Parse(time.RFC3339Nano, result.EndedAt)
+	duration := int64(0)
+	if startErr == nil && endErr == nil {
+		duration = ended.Sub(started).Milliseconds()
+	}
+	return &llm.ExecutionResult{
+		ExitCode: exitCode, Signal: result.Signal,
+		StdoutPreview: result.StdoutPreview, StderrPreview: result.StderrPreview,
+		DurationMs: duration,
+	}
+}
+
+func continueConversation(ctx context.Context, runtime *Runtime, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
+	if runtime.Continue != nil {
+		return runtime.Continue(ctx, input, status)
+	}
+	return runtime.LLM.ContinueConversation(ctx, input)
 }
 
 func printRendered(output io.Writer, rendered string) {

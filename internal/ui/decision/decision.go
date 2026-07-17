@@ -12,19 +12,34 @@ type Choice struct {
 	Value ask.DecisionType
 }
 
-func Choices(result *classifier.Result, proposal *llm.CommandProposal) []Choice {
+type Options struct {
+	CanGoBack bool
+}
+
+func Choices(result *classifier.Result, proposal *llm.CommandProposal, options Options) []Choice {
 	suggestion := suggestionChoices(proposal)
 	verdict := classifier.VerdictAllow
 	if result != nil {
 		verdict = result.Verdict
 	}
+	if options.CanGoBack && verdict != classifier.VerdictError {
+		return []Choice{
+			{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun},
+			{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
+			{Label: i18n.T("ui.plain.decision.back"), Value: ask.DecisionBack},
+			{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
+		}
+	}
 	switch verdict {
 	case classifier.VerdictAllow:
 		return concat(
-			[]Choice{{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun}},
+			[]Choice{
+				{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun},
+				{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
+				{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
+			},
 			suggestion,
 			[]Choice{
-				{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
 				{Label: i18n.T("ui.plain.decision.follow_up"), Value: ask.DecisionFollowUp},
 				{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
 			},
@@ -32,21 +47,22 @@ func Choices(result *classifier.Result, proposal *llm.CommandProposal) []Choice 
 	case classifier.VerdictWarn:
 		return concat(
 			[]Choice{
-				{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
+				{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun},
 				{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
+				{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
 			},
 			suggestion,
 			[]Choice{
 				{Label: i18n.T("ui.plain.decision.follow_up"), Value: ask.DecisionFollowUp},
-				{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun},
 				{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
 			},
 		)
 	case classifier.VerdictBlock:
 		return concat(
 			[]Choice{
-				{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
+				{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun},
 				{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
+				{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
 			},
 			suggestion,
 			[]Choice{
@@ -62,6 +78,27 @@ func Choices(result *classifier.Result, proposal *llm.CommandProposal) []Choice 
 			{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
 		}
 	}
+}
+
+func DefaultIndex(result *classifier.Result, choices []Choice, options Options) int {
+	preferred := ask.DecisionRun
+	if result != nil {
+		switch result.Verdict {
+		case classifier.VerdictWarn, classifier.VerdictBlock:
+			preferred = ask.DecisionSaferAlternative
+			if options.CanGoBack {
+				preferred = ask.DecisionBack
+			}
+		case classifier.VerdictError:
+			preferred = ask.DecisionRetryClassification
+		}
+	}
+	for index, choice := range choices {
+		if choice.Value == preferred {
+			return index
+		}
+	}
+	return 0
 }
 
 func PlaceholderChoices(proposal *llm.CommandProposal) []Choice {

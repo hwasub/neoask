@@ -4,11 +4,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
+	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
@@ -35,10 +38,10 @@ func TestRenderProposalUsesSingleColumnDecisionSheet(t *testing.T) {
 	require.Contains(t, out, "neoask")
 	require.Contains(t, out, "❯ ls -la | sort")
 	require.Contains(t, out, i18n.T("ui.rich.verdict.allow"))
-	require.Contains(t, out, "Native ALLOW · LLM ALLOW · LLM Risk LOW · Auth MEDIUM")
+	require.Contains(t, out, "native allow · llm allow · auth medium")
 	require.NotContains(t, out, `ask "list files"`)
 	require.NotContains(t, out, "┌")
-	require.Less(t, strings.Index(out, "❯ ls -la"), strings.Index(out, "ALLOW"))
+	require.Less(t, strings.Index(out, "❯ ls -la"), strings.Index(out, i18n.T("ui.rich.verdict.allow")))
 }
 
 func TestRenderProposalWarnExplainsNativePrecedence(t *testing.T) {
@@ -52,17 +55,55 @@ func TestRenderProposalWarnExplainsNativePrecedence(t *testing.T) {
 	out := RenderProposal(120, "list files", sampleProposal(), result, nil, nil)
 
 	require.Contains(t, out, "▲ "+i18n.T("ui.rich.verdict.warn"))
-	require.Contains(t, out, "Native WARN · LLM ALLOW · LLM Risk LOW · Auth MEDIUM")
+	require.Contains(t, out, "native warn · llm allow · auth medium")
 	require.Contains(t, out, "find -exec invokes another command")
-	require.Contains(t, out, i18n.T("ui.rich.policy.native_precedence"))
+	require.NotContains(t, out, i18n.T("ui.rich.policy.native_precedence"))
+	require.Contains(t, RenderClassificationDetails(120, result), i18n.T("ui.rich.policy.native_precedence"))
 }
 
 func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 	result := richClassification(classifier.VerdictBlock, safety.SafetyCheckResult{Verdict: safety.VerdictBlock})
 	out := RenderProposal(100, "remove files", sampleProposal(), result, nil, nil)
 
-	require.Contains(t, out, "BLOCK")
-	require.Contains(t, out, i18n.T("ui.rich.label.block_notice"))
+	require.Contains(t, out, i18n.T("ui.rich.verdict.block"))
+	require.Contains(t, out, i18n.T("ui.rich.label.high_risk_confirmation"))
+}
+
+func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {
+	result := richClassification(classifier.VerdictWarn, safety.SafetyCheckResult{
+		Verdict:  safety.VerdictWarn,
+		Findings: []safety.SafetyFinding{{RuleID: "find_exec", Severity: safety.SeverityMedium, Message: "find -exec invokes du"}},
+	})
+	out := RenderDecisionSummary(72, result, false)
+
+	require.Contains(t, out, i18n.T("ui.rich.verdict.warn"))
+	require.Contains(t, out, "find -exec invokes du")
+	require.Contains(t, out, i18n.T("ui.rich.detail.hint"))
+	require.NotContains(t, out, "native warn")
+}
+
+func TestAlternativeAndEditPresentationsKeepTheNewCommandPrimary(t *testing.T) {
+	proposal := sampleProposal()
+	alternative := RenderProposalPreview(100, proposal, nil, nil, &ask.CommandChange{Kind: "alternative", PreviousCommand: "find . -exec du {} +"})
+	edited := RenderProposalPreview(100, proposal, nil, nil, &ask.CommandChange{Kind: "edit", PreviousCommand: "ls"})
+
+	require.Contains(t, alternative, i18n.T("ui.rich.label.original"))
+	require.Contains(t, alternative, "✕ find . -exec du {} +")
+	require.Contains(t, alternative, i18n.T("ui.rich.label.alternative"))
+	require.Contains(t, edited, "✎ Edited:")
+}
+
+func TestRenderExecutionResultShowsCompactOutcome(t *testing.T) {
+	start := time.Date(2026, 7, 17, 12, 0, 0, 0, time.UTC)
+	end := start.Add(1200 * time.Millisecond)
+	exitCode := 0
+	out := RenderExecutionResult(100, &executor.ExecutionResult{
+		ExitCode: &exitCode, StartedAt: start.Format(time.RFC3339Nano), EndedAt: end.Format(time.RFC3339Nano),
+	})
+
+	require.Contains(t, out, "●")
+	require.Contains(t, out, "Completed · exit code 0 · 1.2s")
+	require.NotContains(t, out, "Executed command")
 }
 
 func TestRenderProposalStaysWithinTerminalWidth(t *testing.T) {
@@ -81,14 +122,14 @@ func TestRenderProposalStaysWithinTerminalWidth(t *testing.T) {
 	}
 }
 
-func TestSummaryBoundsRationaleAndDetailsRevealIt(t *testing.T) {
+func TestAllowSummaryDefersRationaleToDetails(t *testing.T) {
 	result := richClassification(classifier.VerdictAllow, safety.SafetyCheckResult{Verdict: safety.VerdictAllow})
 	result.LLM.Rationale = strings.Repeat("read-only rationale ", 18) + "decisive ending"
 
 	summary := RenderDecisionSummary(100, result, false)
 	details := RenderClassificationDetails(100, result)
 
-	require.Contains(t, summary, "…")
+	require.NotContains(t, summary, "read-only rationale")
 	require.NotContains(t, summary, "decisive ending")
 	require.Contains(t, details, "decisive ending")
 	require.Contains(t, details, i18n.T("ui.rich.detail.llm"))

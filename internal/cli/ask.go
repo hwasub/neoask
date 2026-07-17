@@ -121,6 +121,11 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 			inner: commandClassifier, mode: uiMode,
 			stream: stderr, isTTY: isStderrTTY(),
 		},
+		Continue: func(ctx context.Context, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
+			return withStatus(ctx, uiMode, status, stderr, isStderrTTY(), func(ctx context.Context) (llm.LLMResponse, error) {
+				return backend.ContinueConversation(ctx, input)
+			})
+		},
 		Output:           stdout,
 		ErrorOutput:      stderr,
 		PromptIO:         promptIO,
@@ -129,6 +134,13 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		ProposalRenderer: proposalRenderer,
 		Renderer:         renderer,
 		AnswerRenderer:   answerRenderer,
+	}
+	if uiMode == ui.ModeRich {
+		rt.ExecutionRenderer = func(result *executor.ExecutionResult) string {
+			return rich.RenderExecutionResult(terminalWidth(), result)
+		}
+	} else {
+		rt.ExecutionRenderer = plain.RenderExecutionResult
 	}
 
 	input := llm.CommandGenerationInput{

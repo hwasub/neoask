@@ -29,7 +29,7 @@ Every review returns exactly:
 }
 ```
 
-This result is advisory input to the reducer, not a direct execution permission. Interactive `Run` confirmation remains a separate, mandatory user action.
+This result is advisory input to the reducer, not a direct execution permission. Interactive `Run` confirmation remains a separate, mandatory user action. High-risk and `block` results require a second, exact typed phrase without changing the recorded verdict.
 
 ## Reducer policy
 
@@ -56,12 +56,12 @@ Classification results are bound to a SHA-256 action key covering the policy ver
 
 ## UI behavior
 
-- `allow`: Run is the default, with Edit, alternatives, Follow-up, and Cancel available.
-- `warn`: Run remains available but is not the default.
-- `block`: Run is absent; safer alternative, Edit, alternatives, Follow-up, and Cancel remain available.
+- `allow`: Run is the default, with Edit, safer alternatives, Follow-up, and Cancel available.
+- `warn`: Run remains available but is not the default. A high-risk assessment or finding also requires a typed phrase.
+- `block`: Run remains available but is never the default and always requires a risk-specific typed phrase; safer alternative, Edit, alternatives, Follow-up, and Cancel remain available.
 - `error`: Run is absent; retry, Edit, Follow-up, and Cancel remain available.
 
-The command-mode core checks the final verdict again before execution, so an invalid UI implementation cannot bypass a block.
+The command-mode core checks the final result again before execution and enforces typed confirmation independently of menu rendering. Confirmation is recorded with the execution; it does not change or erase the `block` verdict.
 
 ## Configuration
 
@@ -83,4 +83,4 @@ The LLM classifier inherits the proposal provider, endpoint, API-key source, cap
 }
 ```
 
-There is no classifier enable/disable option and no force-execution flag. `neoask doctor` reports the mandatory native classifier and validates the LLM classifier connection separately.
+There is no classifier enable/disable option and no non-interactive force-execution flag. `neoask doctor` reports the mandatory native classifier and validates the LLM classifier connection separately.

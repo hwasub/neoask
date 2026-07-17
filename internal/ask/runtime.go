@@ -18,6 +18,11 @@ type FollowUpNote struct {
 	Answer   string
 }
 
+type CommandChange struct {
+	Kind            string
+	PreviousCommand string
+}
+
 // Runtime carries everything the state machine needs. Side effects are
 // reachable only through the function / interface fields; the state machine
 // itself imports nothing from internal/cli or internal/ui.
@@ -32,6 +37,7 @@ type Runtime struct {
 
 	LLM        llm.LLMBackend
 	Classifier classifier.CommandClassifier
+	Continue   func(ctx context.Context, input llm.ConversationInput, status string) (llm.LLMResponse, error)
 
 	Output      io.Writer
 	ErrorOutput io.Writer
@@ -43,7 +49,7 @@ type Runtime struct {
 
 	// ProposalRenderer renders a validated proposal before classification.
 	// Rich mode uses it for progressive disclosure; plain mode leaves it nil.
-	ProposalRenderer func(proposal *llm.CommandProposal, followUpNotes []FollowUpNote) string
+	ProposalRenderer func(proposal *llm.CommandProposal, followUpNotes []FollowUpNote, change *CommandChange) string
 
 	// Renderer turns a proposal+safety+followUpNotes triple into the selected
 	// UI's static proposal banner. Required.
@@ -51,4 +57,6 @@ type Runtime struct {
 
 	// AnswerRenderer renders an AnswerResponse for answer-mode runs.
 	AnswerRenderer func(answer *llm.AnswerResponse) string
+
+	ExecutionRenderer func(result *executor.ExecutionResult) string
 }

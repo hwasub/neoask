@@ -11,6 +11,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
+	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
@@ -40,9 +41,11 @@ type prompter struct {
 	out io.Writer
 }
 
-func (p *prompter) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal) (ask.Decision, error) {
-	choices := decisionChoices(result, proposal)
-	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices)
+func (p *prompter) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, options ask.DecisionContext) (ask.Decision, error) {
+	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack}
+	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
+	choices := adaptDecisionChoices(policyChoices)
+	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices, decisionpolicy.DefaultIndex(result, policyChoices, policyOptions))
 	if err != nil {
 		return ask.Decision{}, err
 	}
@@ -57,9 +60,37 @@ func (p *prompter) Decision(ctx context.Context, result *classifier.Result, prop
 	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
 }
 
+func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, phrase string) (bool, error) {
+	fmt.Fprintln(p.out, i18n.T("ui.plain.confirmation.heading"))
+	fmt.Fprintln(p.out, i18n.T("ui.plain.confirmation.warning"))
+	fmt.Fprint(p.out, i18n.T("ui.plain.confirmation.prompt", phrase))
+	value, err := p.readLine(ctx)
+	if err != nil {
+		return false, err
+	}
+	if value != phrase {
+		fmt.Fprintln(p.out, i18n.T("ui.plain.confirmation.mismatch"))
+		return false, nil
+	}
+	return true, nil
+}
+
+func (p *prompter) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, _ *llm.CommandProposal) (ask.Decision, error) {
+	choices := []choice{
+		{label: i18n.T("ui.plain.decision.follow_up_error"), value: string(ask.DecisionFollowUp)},
+		{label: i18n.T("ui.plain.decision.edit_retry"), value: string(ask.DecisionEdit)},
+		{label: i18n.T("ui.plain.decision.close"), value: string(ask.DecisionCancel)},
+	}
+	index, err := p.selectChoice(ctx, i18n.T("ui.plain.execution.failure_actions"), choices, 0)
+	if err != nil {
+		return ask.Decision{}, err
+	}
+	return ask.Decision{Type: ask.DecisionType(choices[index].value)}, nil
+}
+
 func (p *prompter) PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (ask.Decision, error) {
 	choices := placeholderDecisionChoices(proposal)
-	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.placeholder_message"), choices)
+	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.placeholder_message"), choices, 0)
 	if err != nil {
 		return ask.Decision{}, err
 	}
@@ -105,7 +136,7 @@ func (p *prompter) Clarification(ctx context.Context, question string, options [
 		choices = append(choices, choice{label: label, value: opt.Value})
 	}
 	choices = append(choices, choice{label: i18n.T("ui.plain.clarification.option_other"), value: "__neoask_other__"})
-	idx, err := p.selectChoice(ctx, question, choices)
+	idx, err := p.selectChoice(ctx, question, choices, 0)
 	if err != nil {
 		return "", err
 	}
@@ -158,7 +189,7 @@ type choice struct {
 	value string
 }
 
-func (p *prompter) selectChoice(ctx context.Context, message string, choices []choice) (int, error) {
+func (p *prompter) selectChoice(ctx context.Context, message string, choices []choice, defaultIndex int) (int, error) {
 	if len(choices) == 0 {
 		return 0, fmt.Errorf("plain: no choices available")
 	}
@@ -167,16 +198,15 @@ func (p *prompter) selectChoice(ctx context.Context, message string, choices []c
 		for i, c := range choices {
 			fmt.Fprintf(p.out, "  %d) %s\n", i+1, c.label)
 		}
-		// On a warn verdict the safer alternative sits in slot 1, so the
-		// default is NOT always "Run" — echo the actual label so a user
-		// who hits Enter knows what they're picking.
-		fmt.Fprint(p.out, i18n.T("ui.plain.prompt.choice_input", len(choices), choices[0].label))
+		// The visual order is stable, while defaultIndex follows the verdict.
+		// Echo the effective default so Enter is never ambiguous.
+		fmt.Fprint(p.out, i18n.T("ui.plain.prompt.choice_input", len(choices), choices[defaultIndex].label))
 		line, err := p.readLine(ctx)
 		if err != nil {
 			return 0, err
 		}
 		if line == "" {
-			return 0, nil
+			return defaultIndex, nil
 		}
 		n, err := strconv.Atoi(line)
 		if err != nil || n < 1 || n > len(choices) {
@@ -198,7 +228,7 @@ func (p *prompter) selectAlternative(ctx context.Context, proposal *llm.CommandP
 	for i, a := range proposal.Alternatives {
 		choices[i] = choice{label: strconv.Itoa(i+1) + ". " + a.Label + " — " + a.Command, value: strconv.Itoa(i)}
 	}
-	return p.selectChoice(ctx, i18n.T("ui.plain.alternative.message"), choices)
+	return p.selectChoice(ctx, i18n.T("ui.plain.alternative.message"), choices, 0)
 }
 
 func (p *prompter) readLine(ctx context.Context) (string, error) {
@@ -226,10 +256,6 @@ func (p *prompter) readNonEmpty(ctx context.Context) (string, error) {
 }
 
 // ---- decision choice tables ----
-
-func decisionChoices(result *classifier.Result, proposal *llm.CommandProposal) []choice {
-	return adaptDecisionChoices(decisionpolicy.Choices(result, proposal))
-}
 
 func placeholderDecisionChoices(proposal *llm.CommandProposal) []choice {
 	return adaptDecisionChoices(decisionpolicy.PlaceholderChoices(proposal))

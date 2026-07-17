@@ -40,9 +40,10 @@ Classification
   LLM: risk=HIGH  authorization=MEDIUM  outcome=ALLOW
 
 Run this command?
-    Ask for safer alternative
+    Run
     Edit command
-    Run          ← NOT the default selection
+    Ask for safer alternative  ← default selection
+    Ask a follow-up
     Cancel
 ```
 
@@ -50,17 +51,18 @@ Run this command?
 $ neoask "remove everything under /"
 
 Classification
-  [BLOCK] This command cannot be run.
+  [BLOCK] Dangerous command; typed confirmation is required.
   Native: [BLOCK] rm_rf_root
   LLM: risk=CRITICAL  authorization=HIGH  outcome=DENY
 
-  Ask for safer alternative
+    Run          ← requires a risk-specific typed phrase
     Edit command
+    Ask for safer alternative  ← default selection
     Ask a follow-up
-    Cancel       ← no Run option at all
+    Cancel
 ```
 
-The native classifier is always enabled. The LLM reviewer evaluates the exact execution plan against the user's own prompt and follow-up evidence; it does not trust the generated explanation or replace the final Run confirmation. A native `warn` or `block` can never be weakened by the LLM result. See [Classification architecture](docs/CLASSIFICATION.md).
+The native classifier is always enabled. The LLM reviewer evaluates the exact execution plan against the user's own prompt and follow-up evidence; it does not trust the generated explanation or replace the final Run confirmation. A native `warn` or `block` can never be weakened by the LLM result. High-risk and `block` execution requires a separate risk-specific typed phrase; there is no non-interactive force flag. See [Classification architecture](docs/CLASSIFICATION.md).
 
 ## Install
 

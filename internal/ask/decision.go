@@ -8,6 +8,7 @@ const (
 	DecisionFollowUp            DecisionType = "follow_up"
 	DecisionSaferAlternative    DecisionType = "safer_alternative"
 	DecisionRunAlternative      DecisionType = "run_alternative"
+	DecisionBack                DecisionType = "back"
 	DecisionRetryClassification DecisionType = "retry_classification"
 	DecisionCancel              DecisionType = "cancel"
 )
@@ -17,4 +18,8 @@ const (
 type Decision struct {
 	Type  DecisionType
 	Index int
+}
+
+type DecisionContext struct {
+	CanGoBack bool
 }

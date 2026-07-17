@@ -39,7 +39,7 @@ type BuildOptions struct {
 type Built struct {
 	Rich             *PromptIO
 	Plain            ask.PromptIO
-	ProposalRenderer func(*llm.CommandProposal, []FollowUpNote) string
+	ProposalRenderer func(*llm.CommandProposal, []FollowUpNote, *ask.CommandChange) string
 	Renderer         func(*llm.CommandProposal, *classifier.Result, []FollowUpNote) string
 	AnswerRenderer   func(*llm.AnswerResponse) string
 	Mode             string // "rich" | "plain"
@@ -55,14 +55,14 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 		return buildPlainFallback(opts)
 	}
 	pio := New(opts.Stdin, opts.Stderr, opts.Width)
-	proposalRenderer := func(proposal *llm.CommandProposal, notes []FollowUpNote) string {
-		return RenderProposalPreview(opts.Width, proposal, opts.StdinCtx, notes)
+	proposalRenderer := func(proposal *llm.CommandProposal, notes []FollowUpNote, change *ask.CommandChange) string {
+		return RenderProposalPreview(opts.Width, proposal, opts.StdinCtx, notes, change)
 	}
 	bannerRenderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
 		if result == nil {
 			return RenderProposal(opts.Width, "", proposal, nil, opts.StdinCtx, notes)
 		}
-		return RenderDecisionSummary(opts.Width, result, false)
+		return ""
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		// Answer mode is short-lived; for rich mode we render once to

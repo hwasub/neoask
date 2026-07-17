@@ -34,6 +34,12 @@ type StdinPreview struct {
 	ContentPreview string `json:"contentPreview"`
 }
 
+type ExecutionConfirmation struct {
+	Required     bool   `json:"required"`
+	Acknowledged bool   `json:"acknowledged"`
+	Method       string `json:"method,omitempty"`
+}
+
 // Entry is one persisted history row. Proposal, answer, classification, and
 // execution carry typed payloads; redaction runs in Append.
 type Entry struct {
@@ -48,6 +54,7 @@ type Entry struct {
 	Answer             *llm.AnswerResponse       `json:"answer,omitempty"`
 	Classification     *classifier.Result        `json:"classification,omitempty"`
 	Execution          *executor.ExecutionResult `json:"execution,omitempty"`
+	Confirmation       *ExecutionConfirmation    `json:"confirmation,omitempty"`
 	Decision           Decision                  `json:"decision"`
 	Provider           string                    `json:"provider"`
 	Model              string                    `json:"model"`
