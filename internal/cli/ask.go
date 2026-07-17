@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/executor"
@@ -61,8 +62,13 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	reviewerBackend, err := llm.CreateLLMBackend(config.ClassifierModel(cfg), llm.RegistryOptions{Env: llm.OSEnv()})
+	if err != nil {
+		return err
+	}
 
 	safetyEngine := safety.CreateSafetyEngine(safety.SafetyRegistryOptions{})
+	commandClassifier := classifier.NewEngine(safetyEngine, reviewerBackend)
 
 	stdinCtx, err := runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: isStdinTTY()})
 	if err != nil {
@@ -104,15 +110,18 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	promptIO, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
 
 	rt := &ask.Runtime{
-		Request:        request,
-		Options:        options,
-		Config:         cfg,
-		ResponseMode:   mode,
-		Cwd:            cwd,
-		Context:        rctx,
-		Stdin:          stdinCtx,
-		LLM:            backend,
-		Safety:         safetyEngine,
+		Request:      request,
+		Options:      options,
+		Config:       cfg,
+		ResponseMode: mode,
+		Cwd:          cwd,
+		Context:      rctx,
+		Stdin:        stdinCtx,
+		LLM:          backend,
+		Classifier: &statusCommandClassifier{
+			inner: commandClassifier, mode: uiMode, request: request,
+			stream: stderr, isTTY: isStderrTTY(),
+		},
 		Output:         stdout,
 		ErrorOutput:    stderr,
 		PromptIO:       promptIO,
@@ -151,6 +160,26 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		return apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
 	}
 	return ask.RunCommandMode(ctx, rt, proposal)
+}
+
+type statusCommandClassifier struct {
+	inner   classifier.CommandClassifier
+	mode    ui.Mode
+	request string
+	stream  io.Writer
+	isTTY   bool
+}
+
+func (s *statusCommandClassifier) ClassifyCommand(ctx context.Context, input classifier.ReviewInput) classifier.Result {
+	var completed classifier.Result
+	result, err := withStatus(ctx, s.mode, s.request, plain.CheckingClassificationLabel(), s.stream, s.isTTY, func(ctx context.Context) (classifier.Result, error) {
+		completed = s.inner.ClassifyCommand(ctx, input)
+		return completed, nil
+	})
+	if err != nil && completed.ActionKey != "" {
+		return completed
+	}
+	return result
 }
 
 func validateAskFlags(options ask.AskCliOptions) error {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
 )
@@ -148,6 +149,12 @@ func (a *AnthropicAdapter) ContinueConversation(ctx context.Context, input llm.C
 		},
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
+}
+
+func (a *AnthropicAdapter) ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error) {
+	messages := llm.BuildClassificationMessages(input)
+	return requestAndValidateAnthropic(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment,
+		"Anthropic returned an invalid classifier assessment after one repair retry.")
 }
 
 // ValidateConfig probes the API with a single-token request.

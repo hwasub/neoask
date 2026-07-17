@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
 )
@@ -120,6 +121,12 @@ func (a *OpenAIAdapter) ContinueConversation(ctx context.Context, input llm.Conv
 		},
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
+}
+
+func (a *OpenAIAdapter) ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error) {
+	messages := llm.BuildClassificationMessages(input)
+	return requestAndValidateOpenAI(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment,
+		"OpenAI returned an invalid classifier assessment after one repair retry.")
 }
 
 // ValidateConfig probes the API with a single-token request.

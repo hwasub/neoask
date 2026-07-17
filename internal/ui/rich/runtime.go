@@ -4,8 +4,8 @@ import (
 	"io"
 
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
@@ -24,8 +24,8 @@ type BuildOptions struct {
 
 	// Request and Stdin (LLM) are forwarded into the PromptIO so the banner
 	// shows the original request from the first prompt onwards.
-	Request   string
-	StdinCtx  *llm.StdinContext
+	Request  string
+	StdinCtx *llm.StdinContext
 }
 
 // Built bundles the constructed PromptIO + matching renderers.
@@ -43,7 +43,7 @@ type BuildOptions struct {
 type Built struct {
 	Rich           *PromptIO
 	Plain          ask.PromptIO
-	Renderer       func(*llm.CommandProposal, *safety.SafetyCheckResult, []FollowUpNote) string
+	Renderer       func(*llm.CommandProposal, *classifier.Result, []FollowUpNote) string
 	AnswerRenderer func(*llm.AnswerResponse) string
 	Mode           string // "rich" | "plain"
 }
@@ -61,7 +61,7 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 	pio.SetRequest(opts.Request, opts.StdinCtx)
 	// Track the latest banner state so subsequent prompts can render the
 	// proposal+safety pane as their header.
-	bannerRenderer := func(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, notes []FollowUpNote) string {
+	bannerRenderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
 		pio.updateBanner(proposal, result, notes)
 		return "" // rich UI emits banners through the program, not stdout
 	}
@@ -81,7 +81,7 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 
 func buildPlainFallback(opts BuildOptions) Built {
 	plainIO := plain.New(opts.Stdin, opts.Stderr)
-	bannerRenderer := func(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, notes []FollowUpNote) string {
+	bannerRenderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
 		return plain.RenderProposal(proposal, result, opts.StdinCtx, notes)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {

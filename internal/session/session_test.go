@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
@@ -29,24 +30,29 @@ func TestSS2SummarizeAssistantTurnTruncates(t *testing.T) {
 	assert.Equal(t, "assistant", turn.Role)
 }
 
-// SS3: redact applied to lastSafetyResult.
-func TestSS3RecordSafetyRedacts(t *testing.T) {
+// SS3: redact applied to the combined classification result.
+func TestSS3RecordClassificationRedacts(t *testing.T) {
 	s := CreateSession()
-	r := safety.SafetyCheckResult{
-		Verdict: safety.VerdictWarn,
-		Source:  "stub",
-		Findings: []safety.SafetyFinding{{
-			RuleID:   "rule",
-			Severity: safety.SeverityHigh,
-			Title:    "title sk-abcdefghijklmnop123",
-			Message:  "msg sk-abcdefghijklmnop123",
-		}},
+	r := classifier.Result{
+		Verdict: classifier.VerdictWarn,
+		Native: safety.SafetyCheckResult{
+			Verdict: safety.VerdictWarn,
+			Source:  "stub",
+			Findings: []safety.SafetyFinding{{
+				RuleID: "rule", Severity: safety.SeverityHigh,
+				Title: "title sk-abcdefghijklmnop123", Message: "msg sk-abcdefghijklmnop123",
+			}},
+		},
+		LLM:      &classifier.Assessment{RiskLevel: classifier.RiskMedium, Authorization: classifier.AuthorizationMedium, Outcome: classifier.OutcomeAllow, Rationale: "why sk-abcdefghijklmnop123"},
+		LLMError: "error sk-abcdefghijklmnop123",
 	}
-	s = RecordSafety(s, r)
-	require.NotNil(t, s.LastSafetyResult)
-	require.Len(t, s.LastSafetyResult.Findings, 1)
-	assert.NotContains(t, s.LastSafetyResult.Findings[0].Title, "sk-abcdefghijklmnop123")
-	assert.NotContains(t, s.LastSafetyResult.Findings[0].Message, "sk-abcdefghijklmnop123")
+	s = RecordClassification(s, r)
+	require.NotNil(t, s.LastClassificationResult)
+	require.Len(t, s.LastClassificationResult.Native.Findings, 1)
+	assert.NotContains(t, s.LastClassificationResult.Native.Findings[0].Title, "sk-abcdefghijklmnop123")
+	assert.NotContains(t, s.LastClassificationResult.Native.Findings[0].Message, "sk-abcdefghijklmnop123")
+	assert.NotContains(t, s.LastClassificationResult.LLM.Rationale, "sk-abcdefghijklmnop123")
+	assert.NotContains(t, s.LastClassificationResult.LLMError, "sk-abcdefghijklmnop123")
 }
 
 // RecordExecution sanitizes preview fields and truncates them.

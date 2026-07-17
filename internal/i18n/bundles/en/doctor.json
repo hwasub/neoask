@@ -12,8 +12,13 @@
   "doctor.line.llm_skipped": "LLM network validation: skipped (offline)",
   "doctor.line.llm_ok": "LLM network validation: ok - %s",
   "doctor.line.llm_failed": "LLM network validation: failed - %s",
+  "doctor.line.classifier_model": "LLM classifier: %s / %s (mandatory)",
+  "doctor.line.classifier_skipped": "LLM classifier network validation: skipped (offline)",
+  "doctor.line.classifier_ok": "LLM classifier network validation: ok - %s",
+  "doctor.line.classifier_failed": "LLM classifier network validation: failed - %s",
   "doctor.line.native_rule_count": "Native safety rules: %d",
   "doctor.line.native_smoke": "Native safety smoke: %s",
   "doctor.line.safety_engine": "Safety engine: %s",
+  "doctor.line.native_mandatory": "Native classifier: enabled (mandatory)",
   "doctor.line.version": "Version: %s"
 }

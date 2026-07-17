@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
@@ -20,7 +21,10 @@ import (
 // ----- fakes -----
 
 type stubLLM struct {
-	queue []llm.LLMResponse
+	queue        []llm.LLMResponse
+	reviewQueue  []classifier.Assessment
+	reviewErrors []error
+	reviewInputs []classifier.ReviewInput
 }
 
 func (s *stubLLM) Provider() llm.Provider { return llm.ProviderOpenAI }
@@ -38,6 +42,25 @@ func (s *stubLLM) ContinueConversation(ctx context.Context, input llm.Conversati
 	r := s.queue[0]
 	s.queue = s.queue[1:]
 	return r, nil
+}
+func (s *stubLLM) ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error) {
+	s.reviewInputs = append(s.reviewInputs, input)
+	if len(s.reviewErrors) > 0 {
+		err := s.reviewErrors[0]
+		s.reviewErrors = s.reviewErrors[1:]
+		if err != nil {
+			return classifier.Assessment{}, err
+		}
+	}
+	if len(s.reviewQueue) > 0 {
+		assessment := s.reviewQueue[0]
+		s.reviewQueue = s.reviewQueue[1:]
+		return assessment, nil
+	}
+	return classifier.Assessment{
+		RiskLevel: classifier.RiskLow, Authorization: classifier.AuthorizationMedium,
+		Outcome: classifier.OutcomeAllow, Rationale: "read-only test command",
+	}, nil
 }
 func (s *stubLLM) ValidateConfig(ctx context.Context, cfg config.ModelConfig) (llm.ModelValidationResult, error) {
 	return llm.ModelValidationResult{OK: true}, nil
@@ -77,7 +100,7 @@ type stubPromptIO struct {
 	clarifications           []string
 	placeholderValueMaps     []map[string]string
 	followUps                []string
-	lastDecisionResult       *safety.SafetyCheckResult
+	lastDecisionResult       *classifier.Result
 	lastDecisionProposal     *llm.CommandProposal
 	decisionCalls            int
 	placeholderDecisionCalls int
@@ -87,7 +110,7 @@ type stubPromptIO struct {
 	followUpCalls            int
 }
 
-func (s *stubPromptIO) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (Decision, error) {
+func (s *stubPromptIO) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal) (Decision, error) {
 	s.decisionCalls++
 	s.lastDecisionResult = result
 	s.lastDecisionProposal = proposal
@@ -174,11 +197,11 @@ func newHarness() *harness {
 		Cwd:          "/tmp/test",
 		Context:      llm.RuntimeContext{OS: platform.OSLinux, Shell: platform.ShellZsh},
 		LLM:          h.llm,
-		Safety:       h.safety,
+		Classifier:   classifier.NewEngine(h.safety, h.llm),
 		Output:       &h.output,
 		ErrorOutput:  &h.output,
 		PromptIO:     h.prompt,
-		Renderer: func(p *llm.CommandProposal, r *safety.SafetyCheckResult, _ []FollowUpNote) string {
+		Renderer: func(p *llm.CommandProposal, r *classifier.Result, _ []FollowUpNote) string {
 			return "[render]"
 		},
 		AppendHistory: func(e history.Entry) error {
@@ -219,6 +242,10 @@ func TestFL1AllowRun(t *testing.T) {
 	assert.Equal(t, history.DecisionRan, h.history[0].Decision)
 	assert.Equal(t, "linux", h.history[0].OS)
 	assert.Equal(t, "zsh", h.history[0].Shell)
+	require.NotNil(t, h.history[0].Classification)
+	assert.Equal(t, classifier.VerdictAllow, h.history[0].Classification.Verdict)
+	assert.NotEmpty(t, h.history[0].Classification.ActionKey)
+	assert.Equal(t, h.runtime.Config.LLM.Model, h.history[0].ClassifierModel)
 }
 
 func TestRunCommandModeNormalizesInitialExecutionPlan(t *testing.T) {
@@ -282,6 +309,11 @@ func TestFL4EditRechecksSafety(t *testing.T) {
 	assert.GreaterOrEqual(t, h.safety.calls, 2)
 	require.Len(t, h.executions, 1)
 	assert.Equal(t, "ls -la", h.executions[0].Command)
+	require.Len(t, h.llm.reviewInputs, 2)
+	assert.Equal(t, classifier.EvidenceEdit, h.llm.reviewInputs[1].UserEvidence[1].Source)
+	assert.Equal(t, "ls -la", h.llm.reviewInputs[1].Action.Command)
+	assert.Equal(t, "ls", h.llm.reviewInputs[1].Action.Program)
+	assert.Equal(t, []string{"-la"}, h.llm.reviewInputs[1].Action.Args)
 }
 
 // FL5: run_alternative → re-checks safety, executes alternative.
@@ -305,6 +337,8 @@ func TestFL5RunAlternative(t *testing.T) {
 	require.GreaterOrEqual(t, h.safety.calls, 2)
 	require.Len(t, h.executions, 1)
 	assert.Equal(t, "rm -rf -- foo", h.executions[0].Command)
+	require.Len(t, h.llm.reviewInputs, 2)
+	assert.Equal(t, classifier.EvidenceAlternative, h.llm.reviewInputs[1].UserEvidence[1].Source)
 }
 
 // FL6: safer_alternative → calls llm.continueConversation with safer prompt.
@@ -402,6 +436,8 @@ func TestFL9ClarificationCallsContinuation(t *testing.T) {
 	require.Len(t, h.executions, 1)
 	assert.Equal(t, "ls /this", h.executions[0].Command)
 	assert.Equal(t, 1, h.prompt.clarificationCalls)
+	require.Len(t, h.llm.reviewInputs, 1)
+	assert.Equal(t, classifier.EvidenceClarification, h.llm.reviewInputs[0].UserEvidence[1].Source)
 }
 
 // FL10/11: placeholder unresolved → placeholder decision flow → values substituted.
@@ -417,6 +453,8 @@ func TestFL10FL11PlaceholderFlow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, h.executions, 1)
 	assert.Equal(t, "echo world", h.executions[0].Command)
+	require.Len(t, h.llm.reviewInputs, 1)
+	assert.Equal(t, classifier.EvidencePlaceholder, h.llm.reviewInputs[0].UserEvidence[1].Source)
 }
 
 // FL12: dry-run → no execute, history records cancelled.
@@ -445,15 +483,15 @@ func TestFL13Cancel(t *testing.T) {
 	assert.Equal(t, history.DecisionCancelled, h.history[0].Decision)
 }
 
-// FL14: retry_safety → activeSafety cleared, re-checked.
-func TestFL14RetrySafetyRechecks(t *testing.T) {
+// FL14: retry classification clears the cached result and runs both checks again.
+func TestFL14RetryClassificationRechecks(t *testing.T) {
 	h := newHarness()
 	h.safety.queue = []safety.SafetyCheckResult{
 		{Verdict: safety.VerdictError, Source: "stub"},
 		{Verdict: safety.VerdictAllow, Source: "stub"},
 	}
 	h.prompt.decisions = []scriptedDecision{
-		{decision: Decision{Type: DecisionRetrySafety}},
+		{decision: Decision{Type: DecisionRetryClassification}},
 		{decision: Decision{Type: DecisionRun}},
 	}
 
@@ -463,17 +501,65 @@ func TestFL14RetrySafetyRechecks(t *testing.T) {
 	require.Len(t, h.executions, 1)
 }
 
-// FL15: ensureSafety memoization — same command not re-checked.
-func TestFL15SafetyMemoizationSameCommand(t *testing.T) {
-	// We trigger memoization by having the user pick "follow_up" producing
-	// an answer (state mutates without changing command). After the answer
-	// returns, the next iteration should NOT call safety again because the
-	// command hasn't changed.
+func TestLLMClassifierBlockPreventsExecution(t *testing.T) {
 	h := newHarness()
-	// Provide enough safety responses but verify call count stays at 1.
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.llm.reviewQueue = []classifier.Assessment{{
+		RiskLevel: classifier.RiskHigh, Authorization: classifier.AuthorizationUnknown,
+		Outcome: classifier.OutcomeAllow, Rationale: "high-impact command without authorization",
+	}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionCancel}}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("sudo chmod -R 777 /"))
+	require.NoError(t, err)
+	require.Empty(t, h.executions)
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.DecisionBlocked, h.history[0].Decision)
+	require.NotNil(t, h.prompt.lastDecisionResult)
+	assert.Equal(t, classifier.VerdictBlock, h.prompt.lastDecisionResult.Verdict)
+}
+
+func TestRunDecisionCannotBypassClassifierBlock(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	h.llm.reviewQueue = []classifier.Assessment{{
+		RiskLevel: classifier.RiskCritical, Authorization: classifier.AuthorizationHigh,
+		Outcome: classifier.OutcomeDeny, Rationale: "critical destructive impact",
+	}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "does not permit execution")
+	require.Empty(t, h.executions)
+}
+
+func TestLLMClassifierErrorRetriesWithoutExecution(t *testing.T) {
+	h := newHarness()
 	h.safety.queue = []safety.SafetyCheckResult{
 		{Verdict: safety.VerdictAllow, Source: "stub"},
-		{Verdict: safety.VerdictAllow, Source: "stub"}, // would only be consumed if safety.CheckCommand re-runs
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+	}
+	h.llm.reviewErrors = []error{errors.New("reviewer unavailable"), nil}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionRetryClassification}},
+		{decision: Decision{Type: DecisionRun}},
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, h.safety.calls)
+	require.Len(t, h.llm.reviewInputs, 2)
+	require.Len(t, h.executions, 1)
+}
+
+// FL15: user evidence changes invalidate classification even if the command
+// itself is unchanged.
+func TestFL15FollowUpEvidenceReclassifiesSameCommand(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{
+		{Verdict: safety.VerdictAllow, Source: "stub"},
+		{Verdict: safety.VerdictAllow, Source: "stub"},
 	}
 	h.prompt.decisions = []scriptedDecision{
 		{decision: Decision{Type: DecisionFollowUp}},
@@ -487,11 +573,13 @@ func TestFL15SafetyMemoizationSameCommand(t *testing.T) {
 
 	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
 	require.NoError(t, err)
-	// Safety should be called exactly once (memoized for the unchanged command).
-	assert.Equal(t, 1, h.safety.calls)
+	assert.Equal(t, 2, h.safety.calls)
+	require.Len(t, h.llm.reviewInputs, 2)
+	require.Len(t, h.llm.reviewInputs[1].UserEvidence, 2)
+	assert.Equal(t, classifier.EvidenceFollowUp, h.llm.reviewInputs[1].UserEvidence[1].Source)
 }
 
-// FL16: ensureSafety re-runs after edit.
+// FL16: classification re-runs after edit.
 func TestFL16SafetyRerunsAfterEdit(t *testing.T) {
 	h := newHarness()
 	h.safety.queue = []safety.SafetyCheckResult{

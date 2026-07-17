@@ -15,9 +15,9 @@ import (
 	"io"
 
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/ui/plain"
 	"github.com/hwasub/neoask/internal/ui/rich"
 )
@@ -40,6 +40,7 @@ type SelectOptions struct {
 	StdinCtx    *llm.StdinContext
 }
 
+
 // Mode is the selected UI mode.
 type Mode string
 
@@ -55,7 +56,7 @@ const (
 // implementation is used.
 func SelectPromptIO(opts SelectOptions) (
 	ask.PromptIO,
-	func(*llm.CommandProposal, *safety.SafetyCheckResult, []ask.FollowUpNote) string,
+	func(*llm.CommandProposal, *classifier.Result, []ask.FollowUpNote) string,
 	func(*llm.AnswerResponse) string,
 	Mode,
 ) {
@@ -81,12 +82,12 @@ func SelectPromptIO(opts SelectOptions) (
 
 func buildPlain(opts SelectOptions) (
 	ask.PromptIO,
-	func(*llm.CommandProposal, *safety.SafetyCheckResult, []ask.FollowUpNote) string,
+	func(*llm.CommandProposal, *classifier.Result, []ask.FollowUpNote) string,
 	func(*llm.AnswerResponse) string,
 	Mode,
 ) {
 	plainIO := plain.New(opts.Stdin, opts.Stderr)
-	renderer := func(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, notes []ask.FollowUpNote) string {
+	renderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []ask.FollowUpNote) string {
 		return plain.RenderProposal(proposal, result, opts.StdinCtx, notes)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
@@ -124,4 +125,3 @@ func useRichUI(opts SelectOptions) bool {
 	}
 	return opts.UI.Mode == "rich" || opts.Rich || opts.UI.Mode == "auto" || opts.UI.Mode == ""
 }
-

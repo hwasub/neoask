@@ -20,7 +20,7 @@ var allDecisionTypes = []ask.DecisionType{
 	ask.DecisionFollowUp,
 	ask.DecisionSaferAlternative,
 	ask.DecisionRunAlternative,
-	ask.DecisionRetrySafety,
+	ask.DecisionRetryClassification,
 	ask.DecisionCancel,
 }
 

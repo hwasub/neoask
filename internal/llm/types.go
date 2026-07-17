@@ -10,9 +10,9 @@ import (
 	"context"
 	"os"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/platform"
-	"github.com/hwasub/neoask/internal/safety"
 )
 
 // ResponseMode is the requested top-level shape from the provider.
@@ -94,8 +94,8 @@ type ExecutionResult struct {
 	StdoutPreview  string `json:"stdoutPreview"`
 	StderrPreview  string `json:"stderrPreview"`
 	DurationMs     int64  `json:"durationMs"`
-	StdoutTruncated bool  `json:"stdoutTruncated,omitempty"`
-	StderrTruncated bool  `json:"stderrTruncated,omitempty"`
+	StdoutTruncated bool   `json:"stdoutTruncated,omitempty"`
+	StderrTruncated bool   `json:"stderrTruncated,omitempty"`
 }
 
 type CommandGenerationInput struct {
@@ -114,17 +114,17 @@ type CommandGenerationInput struct {
 // "command", "answer", or "auto" (the "auto" sentinel is represented as the
 // empty string when absent).
 type ConversationInput struct {
-	SessionID           string                    `json:"sessionId"`
-	UserMessage         string                    `json:"userMessage"`
-	ResponseMode        string                    `json:"responseMode,omitempty"`
-	Cwd                 string                    `json:"cwd"`
-	OS                  platform.OS               `json:"os"`
-	Shell               platform.Shell            `json:"shell"`
-	Context             RuntimeContext            `json:"context"`
-	Turns               []ConversationTurn        `json:"turns"`
-	LastProposal        *CommandProposal          `json:"lastProposal,omitempty"`
-	LastSafetyResult    *safety.SafetyCheckResult `json:"lastSafetyResult,omitempty"`
-	LastExecutionResult *ExecutionResult          `json:"lastExecutionResult,omitempty"`
+	SessionID                string             `json:"sessionId"`
+	UserMessage              string             `json:"userMessage"`
+	ResponseMode             string             `json:"responseMode,omitempty"`
+	Cwd                      string             `json:"cwd"`
+	OS                       platform.OS        `json:"os"`
+	Shell                    platform.Shell     `json:"shell"`
+	Context                  RuntimeContext     `json:"context"`
+	Turns                    []ConversationTurn `json:"turns"`
+	LastProposal             *CommandProposal   `json:"lastProposal,omitempty"`
+	LastClassificationResult *classifier.Result `json:"lastClassificationResult,omitempty"`
+	LastExecutionResult      *ExecutionResult   `json:"lastExecutionResult,omitempty"`
 }
 
 type ModelValidationResult struct {
@@ -147,6 +147,7 @@ type LLMBackend interface {
 	GenerateCommandProposal(ctx context.Context, input CommandGenerationInput) (CommandProposal, error)
 	GenerateAnswer(ctx context.Context, input CommandGenerationInput) (AnswerResponse, error)
 	ContinueConversation(ctx context.Context, input ConversationInput) (LLMResponse, error)
+	ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error)
 	ValidateConfig(ctx context.Context, cfg config.ModelConfig) (ModelValidationResult, error)
 	// ListModels is optional — adapters that cannot enumerate models return an
 	// empty slice and a nil error.

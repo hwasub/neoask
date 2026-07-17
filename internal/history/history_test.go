@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
 )
 
 func TestNewIDIsUnique(t *testing.T) {
@@ -85,6 +87,13 @@ func TestRedactsSecretsInPromptAndProposal(t *testing.T) {
 		Decision:     DecisionRan,
 		Provider:     "openai",
 		Model:        "m",
+		Classification: &classifier.Result{
+			Verdict: classifier.VerdictWarn,
+			Native: safety.SafetyCheckResult{Verdict: safety.VerdictWarn, Findings: []safety.SafetyFinding{{
+				RuleID: "secret", Severity: safety.SeverityHigh, Title: "sk-abcdefghijklmnop123", Message: "sk-abcdefghijklmnop123",
+			}}},
+			LLM: &classifier.Assessment{RiskLevel: classifier.RiskMedium, Authorization: classifier.AuthorizationMedium, Outcome: classifier.OutcomeAllow, Rationale: "sk-abcdefghijklmnop123"},
+		},
 	}
 	require.NoError(t, Append(path, e))
 
@@ -94,6 +103,10 @@ func TestRedactsSecretsInPromptAndProposal(t *testing.T) {
 	assert.NotContains(t, got[0].UserPrompt, "sk-abcdefghijklmnop123")
 	require.NotNil(t, got[0].Proposal)
 	b, err := json.Marshal(got[0].Proposal)
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "sk-abcdefghijklmnop123")
+	require.NotNil(t, got[0].Classification)
+	b, err = json.Marshal(got[0].Classification)
 	require.NoError(t, err)
 	assert.NotContains(t, string(b), "sk-abcdefghijklmnop123")
 }

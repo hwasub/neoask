@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/paths"
@@ -42,6 +43,11 @@ type ModelConfig struct {
 type SafetyConfig struct {
 }
 
+type ClassifierConfig struct {
+	Model     string `json:"model,omitempty"`
+	TimeoutMs int    `json:"timeoutMs,omitempty"`
+}
+
 type ContextConfig struct {
 	Enabled               bool `json:"enabled"`
 	IncludeGit            bool `json:"includeGit"`
@@ -68,21 +74,23 @@ type UIConfig struct {
 }
 
 type Config struct {
-	LLM     ModelConfig   `json:"llm"`
-	Safety  SafetyConfig  `json:"safety"`
-	Context ContextConfig `json:"context"`
-	Stdin   StdinConfig   `json:"stdin"`
-	History HistoryConfig `json:"history"`
-	UI      UIConfig      `json:"ui"`
+	LLM        ModelConfig      `json:"llm"`
+	Classifier ClassifierConfig `json:"classifier"`
+	Safety     SafetyConfig     `json:"safety"`
+	Context    ContextConfig    `json:"context"`
+	Stdin      StdinConfig      `json:"stdin"`
+	History    HistoryConfig    `json:"history"`
+	UI         UIConfig         `json:"ui"`
 }
 
 type rawConfig struct {
-	LLM     *json.RawMessage `json:"llm,omitempty"`
-	Safety  *json.RawMessage `json:"safety,omitempty"`
-	Context *json.RawMessage `json:"context,omitempty"`
-	Stdin   *json.RawMessage `json:"stdin,omitempty"`
-	History *json.RawMessage `json:"history,omitempty"`
-	UI      *json.RawMessage `json:"ui,omitempty"`
+	LLM        *json.RawMessage `json:"llm,omitempty"`
+	Classifier *json.RawMessage `json:"classifier,omitempty"`
+	Safety     *json.RawMessage `json:"safety,omitempty"`
+	Context    *json.RawMessage `json:"context,omitempty"`
+	Stdin      *json.RawMessage `json:"stdin,omitempty"`
+	History    *json.RawMessage `json:"history,omitempty"`
+	UI         *json.RawMessage `json:"ui,omitempty"`
 	// Reject unknown top-level keys via DisallowUnknownFields.
 }
 
@@ -98,12 +106,13 @@ type rawModelConfig struct {
 
 func Default() Config {
 	return Config{
-		LLM:     defaultModel(DefaultProvider),
-		Safety:  defaultSafety(),
-		Context: defaultContext(),
-		Stdin:   defaultStdin(),
-		History: defaultHistory(),
-		UI:      defaultUI(),
+		LLM:        defaultModel(DefaultProvider),
+		Classifier: ClassifierConfig{},
+		Safety:     defaultSafety(),
+		Context:    defaultContext(),
+		Stdin:      defaultStdin(),
+		History:    defaultHistory(),
+		UI:         defaultUI(),
 	}
 }
 
@@ -280,6 +289,9 @@ func parse(data []byte) (Config, error) {
 		provider = *rawModel.Provider
 	}
 	cfg.LLM = applyModelDefaults(provider, rawModel)
+	if err := mergeSection(raw.Classifier, &cfg.Classifier); err != nil {
+		return Config{}, err
+	}
 
 	if err := mergeSection(raw.Safety, &cfg.Safety); err != nil {
 		return Config{}, err
@@ -387,6 +399,12 @@ func validate(cfg Config) error {
 	if cfg.LLM.TimeoutMs < 1000 || cfg.LLM.TimeoutMs > 120000 {
 		return apperrors.Schema("error.config.validation_failed", "")
 	}
+	if cfg.Classifier.TimeoutMs != 0 && (cfg.Classifier.TimeoutMs < 1000 || cfg.Classifier.TimeoutMs > 120000) {
+		return apperrors.Schema("error.config.validation_failed", "")
+	}
+	if cfg.Classifier.Model != "" && strings.TrimSpace(cfg.Classifier.Model) == "" {
+		return apperrors.Schema("error.config.validation_failed", "")
+	}
 	if cfg.Stdin.MaxBytes <= 0 || cfg.Stdin.MaxBytes > 1024*1024 {
 		return apperrors.Schema("error.config.validation_failed", "")
 	}
@@ -415,6 +433,17 @@ func validate(cfg Config) error {
 func MergeModel(cfg Config, model ModelConfig) Config {
 	cfg.LLM = model
 	return cfg
+}
+
+func ClassifierModel(cfg Config) ModelConfig {
+	model := cfg.LLM
+	if cfg.Classifier.Model != "" {
+		model.Model = cfg.Classifier.Model
+	}
+	if cfg.Classifier.TimeoutMs != 0 {
+		model.TimeoutMs = cfg.Classifier.TimeoutMs
+	}
+	return model
 }
 
 func strPtr(s string) *string {

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
@@ -38,6 +39,9 @@ func (f *fakeBackend) GenerateAnswer(_ context.Context, _ llm.CommandGenerationI
 }
 func (f *fakeBackend) ContinueConversation(_ context.Context, _ llm.ConversationInput) (llm.LLMResponse, error) {
 	return llm.LLMResponse{}, nil
+}
+func (f *fakeBackend) ReviewCommand(_ context.Context, _ classifier.ReviewInput) (classifier.Assessment, error) {
+	return classifier.Assessment{}, nil
 }
 func (f *fakeBackend) ValidateConfig(_ context.Context, _ config.ModelConfig) (llm.ModelValidationResult, error) {
 	if f.err != nil {
@@ -65,6 +69,8 @@ func TestDoctor_DC1_OfflineNoConfig(t *testing.T) {
 	out := stdout.String()
 	assert.Contains(t, out, "Config: defaults")
 	assert.Contains(t, out, "skipped (offline)")
+	assert.Contains(t, out, "LLM classifier:")
+	assert.Contains(t, out, "Native classifier: enabled (mandatory)")
 }
 
 func TestDoctor_DC2_OfflineWithValidConfig(t *testing.T) {
@@ -101,6 +107,7 @@ func TestDoctor_DC3_OnlineBadAPIKey(t *testing.T) {
 	require.NoError(t, err)
 	out := stdout.String()
 	assert.Contains(t, out, "LLM network validation: failed")
+	assert.Contains(t, out, "LLM classifier network validation: failed")
 	assert.Contains(t, out, "OPENROUTER_API_KEY")
 }
 

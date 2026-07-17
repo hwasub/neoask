@@ -8,12 +8,12 @@ Coding guide for any agent (human or AI) working on **neoask**. This file is sel
 
 ## 1. What this project is
 
-neoask is a Go terminal assistant that turns a natural-language request into one shell command, runs that command through the built-in native safety engine, and executes it only after the user explicitly confirms.
+neoask is a Go terminal assistant that turns a natural-language request into one shell command, classifies the exact action with both the built-in native engine and a prompt-aware LLM reviewer, and executes it only after deterministic policy allows the option and the user explicitly confirms.
 
 The product loop is fixed:
 
 ```
-propose → fill missing values if needed → safety check → confirm → execute → record
+propose → fill missing values if needed → classify → combine → confirm → execute → record
 ```
 
 If a change doesn't serve that loop, it is out of scope.
@@ -22,12 +22,12 @@ If a change doesn't serve that loop, it is out of scope.
 
 1. **Command first.** The primary output is one executable command, not a tutorial.
 2. **No silent execution.** Every model-generated command needs an explicit user confirmation.
-3. **The LLM is not trusted for safety.** The model proposes; the safety layer judges. The proposal schema does not contain risk fields, and the system prompt forbids the model from emitting them.
-4. **Safety blocks execution.** A `block` verdict removes `Run` from the UI. There is no `--force` flag.
+3. **Proposal and review are separate LLM roles.** The proposal schema does not contain risk fields. A separate prompt-aware reviewer may assess risk and user authorization, but deterministic Go policy produces the final verdict and never lets an LLM weaken a native finding.
+4. **Classification blocks execution.** A combined `block` verdict removes `Run` from the UI. There is no `--force` flag.
 5. **Ambiguity is resolved with one question.** If the user's intent is under-specified, ask one clarifying question (with likely choices when possible). If only a concrete value is missing, use a `<PLACEHOLDER>` token instead of a clarification.
 6. **One-shot stays fast.** `ask "..."` may use a rich TTY UI but must not open a persistent agent workspace. Non-TTY / CI / `TERM=dumb` always falls back to plain output.
 7. **Minimal dependencies.** Go stdlib first. New third-party modules need a real reason.
-8. **Native safety is embedded.** Safety rules are deterministic Go code with fixtures under `internal/safety`; no external safety binary is downloaded, linked, or invoked.
+8. **Native safety is embedded and mandatory.** Safety rules are deterministic Go code with fixtures under `internal/safety`; no external safety binary is downloaded, linked, or invoked, and configuration cannot disable the native check.
 
 ---
 
@@ -75,7 +75,8 @@ These are locked. Do not relitigate without maintainer approval.
 cmd/neoask/                        # process entry; wires cli.Execute()
 internal/
   cli/        commands/            # cobra wiring + command implementations (side-effectful)
-  ask/                             # the propose → safety → confirm → execute flow
+  ask/                             # the propose → classify → confirm → execute flow
+  classifier/                      # LLM assessment schema + deterministic result reducer
   llm/        llm/adapters/        # provider-agnostic contract + per-provider HTTP adapters
   safety/                          # native command safety engine
   executor/                        # subprocess execution
@@ -90,9 +91,10 @@ internal/
 
 ### 4.2 Layering rules (non-negotiable)
 
-- `internal/{ask, llm, safety, executor, config, history, runctx, paths, redact, session, errors, i18n, platform, shell, version}` are **pure**: no `os.Exit`, no `fmt.Println` to stdout, no interactive prompts. Side effects live in `cmd/neoask/main.go`, `internal/cli/*`, `internal/commands/*`, `internal/ui/*`.
+- `internal/{ask, classifier, llm, safety, executor, config, history, runctx, paths, redact, session, errors, i18n, platform, shell, version}` are **pure**: no `os.Exit`, no `fmt.Println` to stdout, no interactive prompts. Side effects live in `cmd/neoask/main.go`, `internal/cli/*`, `internal/commands/*`, `internal/ui/*`.
 - `internal/llm` must not import `internal/cli`, `internal/ask`, or `internal/ui`.
 - `internal/safety` must not import an LLM adapter; the safety contract is independent of the provider.
+- `internal/classifier` may depend on the provider-neutral native safety contract but must not import `internal/llm/adapters`.
 - LLM provider details stay behind the `LLMBackend` interface. Core flow code never imports an `adapters/*` package directly; it goes through `internal/llm.NewBackend` / the registry.
 - Safety details stay behind the `SafetyEngine` interface. Core flow code does not inspect native rules directly.
 - All OS-specific path resolution lives in `internal/paths`. Don't hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
@@ -107,17 +109,19 @@ internal/
 
 ---
 
-## 5. The safety contract
+## 5. The classification and safety contract
 
 This is the most important section. Every change must satisfy all of it.
 
-- **Every** model-generated command goes through `safety.SafetyEngine.CheckCommand` before execution. There is no allowlist or shortcut.
-- **Edited, alternative, follow-up, and placeholder-resolved commands are re-checked.** Previous safety results are not reused.
+- **Every** concrete model-generated command goes through both `safety.SafetyEngine.CheckCommand` and the prompt-aware LLM reviewer before execution. There is no allowlist or shortcut.
+- **Edited, alternative, follow-up, placeholder-resolved, cwd-changed, and execution-plan-changed commands are re-classified.** Previous results are only reusable when the exact action fingerprint and user-evidence fingerprint still match.
 - A `block` verdict removes the `Run` option from the UI. There is no override flag.
 - A `warn` verdict keeps `Run` available but it is **not** the default selection.
-- The LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON Schema) does not contain risk fields, and the system prompt forbids the model from emitting them.
-- The native safety engine returns the final verdict directly. There is no secondary checker that can relax or override it.
-- Any safety check error is fail-closed: `Run` is not offered.
+- The proposal LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON Schema) does not contain risk fields, and the proposal system prompt forbids the model from emitting them.
+- The LLM reviewer returns `riskLevel`, `userAuthorization`, `outcome`, and `rationale` under a separately compiled schema. Its `allow` result is advisory; its `deny` result may only make the combined result stricter.
+- Deterministic Go policy combines the native and LLM results. Native `block` is final, native `warn` is a floor, and contradictory reviewer output fails closed.
+- `userAuthorization` describes evidence in the user's prompt or follow-up turns. It never replaces the explicit `Run` confirmation.
+- Any native check or required LLM review error is fail-closed: `Run` is not offered. A native `block` remains `block` even if the LLM review also errors.
 - All values that flow into history or stderr logs go through `internal/redact` first.
 
 ---
@@ -130,6 +134,7 @@ The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LL
 - All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when the SDK already enforces a schema* — provider-side schemas drift, and OpenAI-compatible servers may not honor them.
 - Validators are compiled once at startup (`sync.Once`) and reused; treat them as immutable.
 - Placeholder rules: `<PLACEHOLDER>` tokens never get safety-checked or executed until they're filled. Don't quote tokens in the proposed command — neoask quotes the entered values.
+- Classification rules: the LLM reviewer receives authoritative user turns plus the exact action. Model-generated explanations, tool output, and native findings are not authorization evidence.
 - Conversion rules at the union boundary: `GenerateCommandProposal` returns a bare `CommandProposal` (no `Kind`); the orchestrator wraps it as `LLMResponse{Kind: KindCommand, Command: &p}` only when storing it in a session slot. The model never has to emit `"kind": "command"`.
 
 ---
@@ -142,7 +147,8 @@ The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LL
 - `cmd/neoask/main.go` formats errors via `apperrors.FormatUserFacing(err)` and chooses the exit code; flow code returns errors and never calls `os.Exit`.
 - Retry policy:
   - LLM: retry once on transient network error; retry once on invalid structured output with a schema-repair instruction; never retry on auth errors.
-  - Safety: deterministic native checks return one final verdict or error; do not retry on `block` / `warn`.
+  - Native safety: deterministic native checks return one result or error; do not retry on `block` / `warn`.
+  - LLM review: use the LLM retry policy, including one schema-repair attempt; invalid output after repair fails closed.
   - Execution: never auto-retry.
 
 ---
@@ -163,6 +169,7 @@ The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LL
 - Defaults are produced by `config.Default()`; `config.Load(path)` returns `Default()` when the file is missing.
 - Decode user JSON with `json.Decoder.DisallowUnknownFields()` so typos surface as errors. Validate ranges (timeouts, sizes) and return typed errors from `internal/errors` on failure.
 - `StdinConfig` is a **top-level** key in the config file (sibling to `context`, not nested). The two have different size limits and different privacy rules.
+- `classifier` is a **top-level** config section. It inherits the proposal LLM provider, endpoint, API-key source, capabilities, model, and timeout; only `model` and `timeoutMs` may be overridden. It has no `enabled` field.
 - All path resolution lives in `internal/paths`:
   - macOS/Linux: `~/.config/neoask/config.json`, `~/.local/share/neoask/history.jsonl`.
   - Windows: `%APPDATA%\neoask\config.json`, `%LOCALAPPDATA%\neoask\history.jsonl`.
@@ -183,9 +190,9 @@ The selector lives in `internal/ui/runtime.go`. Plain mode is forced by **any** 
 Otherwise rich mode runs (bubbletea). The rich UI must:
 
 - Show visible progress immediately after `ask` starts, before any LLM response is available.
-- Render request, command, explanation, unresolved placeholders, alternatives, safety verdict, and findings in stable panels that adapt to terminal width.
+- Render request, command, explanation, unresolved placeholders, alternatives, native findings, LLM risk/authorization/rationale, and the combined verdict in stable panels that adapt to terminal width.
 - Visually distinguish `<PLACEHOLDER>` tokens from ordinary command text.
-- Keep `Run` as the default only for `allow`; non-default for `warn`; absent for `block`.
+- Keep `Run` as the default only for `allow`; non-default for `warn`; absent for `block` and `error`. Keep `Edit` and `Ask a follow-up` available for every nonterminal classification result.
 - Render answer mode without execution prompts.
 - Fall back to plain output if rich UI initialization fails.
 
@@ -198,6 +205,7 @@ Plain renderers live in `internal/ui/plain/`; rich renderers in `internal/ui/ric
 - Pure logic, schemas, parsers, and adapters must have unit tests. Tests live alongside the source (`foo.go` / `foo_test.go`).
 - Race detector is mandatory: `go test ./... -race`.
 - LLM integrations and safety boundaries are tested with hand-written mocks/fixtures. `stretchr/testify` is the only mocking helper; do not introduce another.
+- The deterministic combination policy must have a complete native × risk × authorization × outcome truth-table test, including LLM errors and contradictory output.
 - Fixtures live under `internal/<pkg>/testdata/`.
 - Every native safety rule must have at least one positive fixture and one near-miss negative fixture under `internal/safety/testdata/native/`. The native safety test suite must verify that the normalization pipeline preserves quoted strings, leaves `#` characters intact, and joins `\\\n` line continuations.
 - Hermetic tests: any test that reads env vars uses `llm.MapEnv{...}`; any test that writes files uses `t.TempDir()`. Don't mutate `$HOME` or the real config.

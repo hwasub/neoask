@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 )
 
@@ -40,7 +40,7 @@ type prompter struct {
 	out io.Writer
 }
 
-func (p *prompter) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (ask.Decision, error) {
+func (p *prompter) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal) (ask.Decision, error) {
 	choices := decisionChoices(result, proposal)
 	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices)
 	if err != nil {
@@ -227,7 +227,7 @@ func (p *prompter) readNonEmpty(ctx context.Context) (string, error) {
 
 // ---- decision choice tables ----
 
-func decisionChoices(result *safety.SafetyCheckResult, proposal *llm.CommandProposal) []choice {
+func decisionChoices(result *classifier.Result, proposal *llm.CommandProposal) []choice {
 	return adaptDecisionChoices(decisionpolicy.Choices(result, proposal))
 }
 

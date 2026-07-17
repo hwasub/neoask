@@ -1,6 +1,6 @@
 {
   "cli.root.short": "A terminal assistant that proposes, checks, confirms, executes, and records shell commands.",
-  "cli.root.long": "neoask turns natural-language requests into shell commands, runs them through the native safety checker, and executes only after explicit confirmation.",
+  "cli.root.long": "neoask turns natural-language requests into shell commands, combines mandatory native and LLM classification, and executes only after explicit confirmation.",
   "cli.root.help_when_no_request": "Provide a request as arguments, or use a subcommand. Run with --help for details.",
 
   "cli.flag.command": "force command proposal mode",

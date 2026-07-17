@@ -73,6 +73,8 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 		}
 	}
 	lines = append(lines, i18n.T("doctor.line.history_path", cfg.History.Path))
+	classifierModel := config.ClassifierModel(cfg)
+	lines = append(lines, i18n.T("doctor.line.classifier_model", classifierModel.Provider, classifierModel.Model))
 
 	// API key presence
 	switch {
@@ -92,6 +94,7 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 	// LLM connectivity probe
 	if opts.Offline {
 		lines = append(lines, i18n.T("doctor.line.llm_skipped"))
+		lines = append(lines, i18n.T("doctor.line.classifier_skipped"))
 	} else {
 		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		builder := opts.LLMBuilder
@@ -115,10 +118,28 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 			}
 		}
 		cancel()
+
+		classifierCtx, classifierCancel := context.WithTimeout(ctx, 5*time.Second)
+		classifierBackend, err := builder(classifierModel)
+		if err != nil {
+			lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(err.Error())))
+		} else {
+			res, err := classifierBackend.ValidateConfig(classifierCtx, classifierModel)
+			switch {
+			case err != nil:
+				lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(err.Error())))
+			case res.OK:
+				lines = append(lines, i18n.T("doctor.line.classifier_ok", res.Message))
+			default:
+				lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(res.Message)))
+			}
+		}
+		classifierCancel()
 	}
 
 	engine := safety.NewNativeSafetyEngine()
 	lines = append(lines, i18n.T("doctor.line.safety_engine", engine.Name()))
+	lines = append(lines, i18n.T("doctor.line.native_mandatory"))
 	lines = append(lines, i18n.T("doctor.line.native_rule_count", engine.RuleCount()))
 	smoke, err := engine.CheckCommand(ctx, "git status")
 	if err != nil {

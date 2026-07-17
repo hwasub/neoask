@@ -89,9 +89,9 @@ func AskingSaferAlternativeLabel() string {
 	return i18n.T("ui.plain.status.asking_safer_alternative")
 }
 
-// CheckingSafetyLabel returns the localized status label.
-func CheckingSafetyLabel() string {
-	return i18n.T("ui.plain.status.checking_safety")
+// CheckingClassificationLabel returns the localized status label.
+func CheckingClassificationLabel() string {
+	return i18n.T("ui.plain.status.checking_classification")
 }
 
 // ExecutingLabel returns the localized status label.

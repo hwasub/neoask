@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
@@ -23,7 +24,7 @@ func TestRenderProposalContainsCommandAndExplanation(t *testing.T) {
 		ExecutionMode: "argv",
 		Explanation:   "shows files",
 	}
-	r := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "stub"}
+	r := classificationResult(classifier.VerdictAllow, safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "stub"})
 	out := RenderProposal(p, r, nil, nil)
 	assert.Contains(t, out, "ls -la")
 	assert.Contains(t, out, "shows files")
@@ -32,12 +33,12 @@ func TestRenderProposalContainsCommandAndExplanation(t *testing.T) {
 	assert.Contains(t, out, i18n.T("ui.plain.safety.verdict.allow"))
 }
 
-// UI3: warn safety verdict snapshot.
+// UI3: warn classification verdict snapshot.
 func TestUI3WarnVerdict(t *testing.T) {
 	p := &llm.CommandProposal{Intent: "warn", Command: "rm x", ExecutionMode: "argv", Explanation: "warn case"}
-	r := &safety.SafetyCheckResult{Verdict: safety.VerdictWarn, Source: "stub", Findings: []safety.SafetyFinding{{
+	r := classificationResult(classifier.VerdictWarn, safety.SafetyCheckResult{Verdict: safety.VerdictWarn, Source: "stub", Findings: []safety.SafetyFinding{{
 		RuleID: "x", Severity: safety.SeverityMedium, Title: "T", Message: "M",
-	}}}
+	}}})
 	out := RenderProposal(p, r, nil, nil)
 	assert.Contains(t, out, i18n.T("ui.plain.safety.verdict.warn"))
 	assert.Contains(t, out, "1 finding")
@@ -45,15 +46,27 @@ func TestUI3WarnVerdict(t *testing.T) {
 	assert.Contains(t, out, "x - T")
 }
 
-// UI4: block safety verdict snapshot includes notice and verdict.
+// UI4: block classification verdict snapshot includes notice and verdict.
 func TestUI4BlockVerdict(t *testing.T) {
 	p := &llm.CommandProposal{Intent: "block", Command: "rm -rf /", ExecutionMode: "shell", Explanation: "block case"}
-	r := &safety.SafetyCheckResult{Verdict: safety.VerdictBlock, Source: "stub", Findings: []safety.SafetyFinding{{
+	r := classificationResult(classifier.VerdictBlock, safety.SafetyCheckResult{Verdict: safety.VerdictBlock, Source: "stub", Findings: []safety.SafetyFinding{{
 		RuleID: "rm_rf_root", Severity: safety.SeverityCritical, Title: "T", Message: "M",
-	}}}
+	}}})
 	out := RenderProposal(p, r, nil, nil)
 	assert.Contains(t, out, i18n.T("ui.plain.safety.verdict.block"))
 	assert.Contains(t, out, i18n.T("ui.plain.safety.block_notice"))
+}
+
+func classificationResult(verdict classifier.Verdict, native safety.SafetyCheckResult) *classifier.Result {
+	return &classifier.Result{
+		Verdict: verdict,
+		Native:  native,
+		LLM: &classifier.Assessment{
+			RiskLevel: classifier.RiskLow, Authorization: classifier.AuthorizationMedium,
+			Outcome: classifier.OutcomeAllow, Rationale: "read-only command",
+		},
+		ActionKey: "test", PolicyVersion: classifier.PolicyVersion,
+	}
 }
 
 // UI1: every visible string in plain UI source comes from the i18n bundle.

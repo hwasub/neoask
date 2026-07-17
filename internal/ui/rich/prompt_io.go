@@ -6,10 +6,10 @@ import (
 	"strconv"
 
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 	"github.com/hwasub/neoask/internal/ui/rich/screens"
 )
@@ -28,11 +28,11 @@ type PromptIO struct {
 	// Latest banner state, populated as Decision/PlaceholderDecision are
 	// invoked. Used to render the screen header inside follow-up prompts
 	// (Edit/Clarification/PlaceholderValues/FollowUp).
-	bannerRequest  string
-	bannerStdin    *llm.StdinContext
-	bannerProposal *llm.CommandProposal
-	bannerSafety   *safety.SafetyCheckResult
-	bannerNotes    []FollowUpNote
+	bannerRequest        string
+	bannerStdin          *llm.StdinContext
+	bannerProposal       *llm.CommandProposal
+	bannerClassification *classifier.Result
+	bannerNotes          []FollowUpNote
 }
 
 // New constructs a PromptIO.
@@ -52,9 +52,9 @@ func (p *PromptIO) SetRequest(request string, stdin *llm.StdinContext) {
 	p.bannerStdin = stdin
 }
 
-func (p *PromptIO) updateBanner(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, notes []FollowUpNote) {
+func (p *PromptIO) updateBanner(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) {
 	p.bannerProposal = proposal
-	p.bannerSafety = result
+	p.bannerClassification = result
 	p.bannerNotes = append(p.bannerNotes[:0:0], notes...)
 }
 
@@ -62,11 +62,11 @@ func (p *PromptIO) renderBanner() string {
 	if p.bannerProposal == nil {
 		return ""
 	}
-	return RenderProposal(p.width, p.bannerRequest, p.bannerProposal, p.bannerSafety, p.bannerStdin, p.bannerNotes)
+	return RenderProposal(p.width, p.bannerRequest, p.bannerProposal, p.bannerClassification, p.bannerStdin, p.bannerNotes)
 }
 
 // Decision implements ask.PromptIO.Decision.
-func (p *PromptIO) Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (ask.Decision, error) {
+func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal) (ask.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return ask.Decision{}, err
 	}
@@ -299,7 +299,7 @@ type choiceEntry struct {
 	value string
 }
 
-func decisionChoices(result *safety.SafetyCheckResult, proposal *llm.CommandProposal) []choiceEntry {
+func decisionChoices(result *classifier.Result, proposal *llm.CommandProposal) []choiceEntry {
 	return adaptDecisionChoices(decisionpolicy.Choices(result, proposal))
 }
 
@@ -331,7 +331,7 @@ func decisionHotkey(value string) string {
 		return "f"
 	case ask.DecisionSaferAlternative:
 		return "s"
-	case ask.DecisionRetrySafety:
+	case ask.DecisionRetryClassification:
 		return "t"
 	case ask.DecisionCancel:
 		return "q"

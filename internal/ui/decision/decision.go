@@ -2,9 +2,9 @@ package decision
 
 import (
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 )
 
 type Choice struct {
@@ -12,14 +12,14 @@ type Choice struct {
 	Value ask.DecisionType
 }
 
-func Choices(result *safety.SafetyCheckResult, proposal *llm.CommandProposal) []Choice {
+func Choices(result *classifier.Result, proposal *llm.CommandProposal) []Choice {
 	suggestion := suggestionChoices(proposal)
-	verdict := safety.VerdictAllow
+	verdict := classifier.VerdictAllow
 	if result != nil {
 		verdict = result.Verdict
 	}
 	switch verdict {
-	case safety.VerdictAllow:
+	case classifier.VerdictAllow:
 		return concat(
 			[]Choice{{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun}},
 			suggestion,
@@ -29,7 +29,7 @@ func Choices(result *safety.SafetyCheckResult, proposal *llm.CommandProposal) []
 				{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
 			},
 		)
-	case safety.VerdictWarn:
+	case classifier.VerdictWarn:
 		return concat(
 			[]Choice{
 				{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
@@ -37,19 +37,28 @@ func Choices(result *safety.SafetyCheckResult, proposal *llm.CommandProposal) []
 			},
 			suggestion,
 			[]Choice{
+				{Label: i18n.T("ui.plain.decision.follow_up"), Value: ask.DecisionFollowUp},
 				{Label: i18n.T("ui.plain.decision.run"), Value: ask.DecisionRun},
 				{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
 			},
 		)
-	case safety.VerdictBlock:
-		return []Choice{
-			{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
-			{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
-			{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
-		}
+	case classifier.VerdictBlock:
+		return concat(
+			[]Choice{
+				{Label: i18n.T("ui.plain.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
+				{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
+			},
+			suggestion,
+			[]Choice{
+				{Label: i18n.T("ui.plain.decision.follow_up"), Value: ask.DecisionFollowUp},
+				{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
+			},
+		)
 	default:
 		return []Choice{
-			{Label: i18n.T("ui.plain.decision.retry_safety"), Value: ask.DecisionRetrySafety},
+			{Label: i18n.T("ui.plain.decision.retry_classification"), Value: ask.DecisionRetryClassification},
+			{Label: i18n.T("ui.plain.decision.edit"), Value: ask.DecisionEdit},
+			{Label: i18n.T("ui.plain.decision.follow_up"), Value: ask.DecisionFollowUp},
 			{Label: i18n.T("ui.plain.decision.cancel"), Value: ask.DecisionCancel},
 		}
 	}

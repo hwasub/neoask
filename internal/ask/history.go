@@ -3,41 +3,45 @@ package ask
 import (
 	"time"
 
+	"github.com/hwasub/neoask/internal/classifier"
+	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/platform"
 	"github.com/hwasub/neoask/internal/redact"
-	"github.com/hwasub/neoask/internal/safety"
 )
 
 // historyValues is the variant payload shape per call to baseHistoryEntry.
 type historyValues struct {
-	Proposal  *llm.CommandProposal
-	Answer    *llm.AnswerResponse
-	Safety    *safety.SafetyCheckResult
-	Execution *executor.ExecutionResult
-	Decision  history.Decision
+	Proposal       *llm.CommandProposal
+	Answer         *llm.AnswerResponse
+	Classification *classifier.Result
+	Execution      *executor.ExecutionResult
+	Decision       history.Decision
 }
 
 func baseHistoryEntry(runtime *Runtime, mode llm.ResponseMode, values historyValues) history.Entry {
 	cfg := runtime.Config
 	entry := history.Entry{
-		ID:           history.NewID(time.Now()),
-		Timestamp:    time.Now().UTC().Format(time.RFC3339Nano),
-		CWD:          runtime.Cwd,
-		OS:           string(historyOS(runtime.Context.OS)),
-		Shell:        string(historyShell(runtime.Context.Shell)),
-		UserPrompt:   redact.Text(runtime.Request),
-		ResponseMode: string(mode),
-		Provider:     string(cfg.LLM.Provider),
-		Model:        cfg.LLM.Model,
-		Decision:     values.Decision,
-		Proposal:     values.Proposal,
-		Answer:       values.Answer,
-		Safety:       values.Safety,
-		Execution:    values.Execution,
+		ID:             history.NewID(time.Now()),
+		Timestamp:      time.Now().UTC().Format(time.RFC3339Nano),
+		CWD:            runtime.Cwd,
+		OS:             string(historyOS(runtime.Context.OS)),
+		Shell:          string(historyShell(runtime.Context.Shell)),
+		UserPrompt:     redact.Text(runtime.Request),
+		ResponseMode:   string(mode),
+		Provider:       string(cfg.LLM.Provider),
+		Model:          cfg.LLM.Model,
+		Decision:       values.Decision,
+		Proposal:       values.Proposal,
+		Answer:         values.Answer,
+		Classification: values.Classification,
+		Execution:      values.Execution,
 	}
+	classifierModel := config.ClassifierModel(cfg)
+	entry.ClassifierProvider = string(classifierModel.Provider)
+	entry.ClassifierModel = classifierModel.Model
 	if runtime.Stdin.Present {
 		entry.StdinPreview = &history.StdinPreview{
 			Bytes:          runtime.Stdin.Bytes,

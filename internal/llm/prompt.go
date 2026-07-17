@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/safety"
@@ -92,15 +93,15 @@ func BuildConversationMessages(input ConversationInput) []PromptMessage {
 	}
 
 	contextPayload := map[string]any{
-		"cwd":                 input.Cwd,
-		"os":                  input.OS,
-		"osVersion":           input.Context.OSVersion,
-		"arch":                input.Context.Arch,
-		"shell":               input.Shell,
-		"runtimeContext":      input.Context,
-		"lastProposal":        input.LastProposal,
-		"lastSafetyResult":    input.LastSafetyResult,
-		"lastExecutionResult": input.LastExecutionResult,
+		"cwd":                      input.Cwd,
+		"os":                       input.OS,
+		"osVersion":                input.Context.OSVersion,
+		"arch":                     input.Context.Arch,
+		"shell":                    input.Shell,
+		"runtimeContext":           input.Context,
+		"lastProposal":             input.LastProposal,
+		"lastClassificationResult": input.LastClassificationResult,
+		"lastExecutionResult":      input.LastExecutionResult,
 	}
 
 	contextJSON, err := json.MarshalIndent(contextPayload, "", "  ")
@@ -131,36 +132,35 @@ func SaferAlternativeUserMessage() string {
 }
 
 // BuildSaferAlternativeConversationInput copies base and overrides
-// userMessage / lastProposal / lastSafetyResult / responseMode.
+// userMessage / lastProposal / lastClassificationResult / responseMode.
 func BuildSaferAlternativeConversationInput(
 	base ConversationInput,
 	lastProposal CommandProposal,
-	lastSafetyResult safety.SafetyCheckResult,
+	lastClassificationResult classifier.Result,
 ) ConversationInput {
 	base.UserMessage = SaferAlternativeUserMessage()
 	base.ResponseMode = string(ModeCommand)
 	base.LastProposal = &lastProposal
-	summary := SummarizeSafetyForPrompt(lastSafetyResult)
-	base.LastSafetyResult = &summary
+	summary := SummarizeClassificationForPrompt(lastClassificationResult)
+	base.LastClassificationResult = &summary
 	return base
 }
 
-// SummarizeSafetyForPrompt reduces findings to the four-field core, truncates
-// messages at 300 UTF-8 bytes, and preserves verdict / source.
-func SummarizeSafetyForPrompt(result safety.SafetyCheckResult) safety.SafetyCheckResult {
-	out := safety.SafetyCheckResult{
-		Verdict: result.Verdict,
-		Source:  result.Source,
+func SummarizeClassificationForPrompt(result classifier.Result) classifier.Result {
+	out := result
+	out.Native.Findings = append([]safety.SafetyFinding(nil), result.Native.Findings...)
+	for index := range out.Native.Findings {
+		out.Native.Findings[index].Title = redact.TruncateUTF8(redact.Text(out.Native.Findings[index].Title), 300)
+		out.Native.Findings[index].Message = redact.TruncateUTF8(redact.Text(out.Native.Findings[index].Message), 300)
+		out.Native.Findings[index].Remediation = ""
 	}
-	out.Findings = make([]safety.SafetyFinding, 0, len(result.Findings))
-	for _, finding := range result.Findings {
-		out.Findings = append(out.Findings, safety.SafetyFinding{
-			RuleID:   finding.RuleID,
-			Severity: finding.Severity,
-			Title:    finding.Title,
-			Message:  redact.TruncateUTF8(finding.Message, 300),
-		})
+	if result.LLM != nil {
+		assessment := *result.LLM
+		assessment.Rationale = redact.TruncateUTF8(redact.Text(assessment.Rationale), 300)
+		out.LLM = &assessment
 	}
+	out.NativeError = redact.TruncateUTF8(redact.Text(out.NativeError), 300)
+	out.LLMError = redact.TruncateUTF8(redact.Text(out.LLMError), 300)
 	return out
 }
 

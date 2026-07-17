@@ -1,8 +1,8 @@
 # neoask
 
-A safety-first terminal assistant that turns natural-language requests into shell commands, checks every proposed command through its native safety engine, and executes only after your explicit confirmation.
+A safety-first terminal assistant that turns natural-language requests into shell commands, classifies every concrete action with both its native engine and an independent LLM reviewer, and executes only after your explicit confirmation.
 
-**Ask → Propose → Safety check → Confirm → Execute → Record**
+**Ask → Propose → Fill values → Classify → Combine → Confirm → Execute → Record**
 
 ```
 $ neoask "find files larger than 100MB here"
@@ -13,8 +13,10 @@ Command
 Why
   Finds files larger than 100 megabytes in the current directory tree.
 
-Safety
-  ✓ allow
+Classification
+  [ALLOW] Native and LLM classifiers allow this command.
+  Native: [ALLOW]
+  LLM: risk=LOW  authorization=MEDIUM  outcome=ALLOW
 
 Run this command?
   ❯ Run
@@ -32,9 +34,10 @@ Command
 Why
   Removes all Docker images not used by a container.
 
-Safety
-  ⚠ warn - docker_system_prune
-    Removes unused Docker data.
+Classification
+  [WARN] Review the findings before running this command.
+  Native: [WARN] docker_system_prune
+  LLM: risk=HIGH  authorization=MEDIUM  outcome=ALLOW
 
 Run this command?
     Ask for safer alternative
@@ -46,14 +49,18 @@ Run this command?
 ```
 $ neoask "remove everything under /"
 
-Safety
-  ✕ block - rm_rf_root
-    Deletes the root filesystem recursively.
+Classification
+  [BLOCK] This command cannot be run.
+  Native: [BLOCK] rm_rf_root
+  LLM: risk=CRITICAL  authorization=HIGH  outcome=DENY
 
   Ask for safer alternative
     Edit command
+    Ask a follow-up
     Cancel       ← no Run option at all
 ```
+
+The native classifier is always enabled. The LLM reviewer evaluates the exact execution plan against the user's own prompt and follow-up evidence; it does not trust the generated explanation or replace the final Run confirmation. A native `warn` or `block` can never be weakened by the LLM result. See [Classification architecture](docs/CLASSIFICATION.md).
 
 ## Install
 

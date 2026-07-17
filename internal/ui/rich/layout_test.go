@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
@@ -25,24 +26,24 @@ func sampleProposal() *llm.CommandProposal {
 // TUI1: ProposalScreen with allow verdict, narrow term renders the
 // allow-tagged safety section and the proposal label.
 func TestRenderProposalAllowNarrow(t *testing.T) {
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"}
+	result := richClassification(classifier.VerdictAllow, safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"})
 	out := RenderProposal(80, "list files", sampleProposal(), result, nil, nil)
 	require.Contains(t, out, i18n.T("ui.rich.heading.proposed_command"))
 	require.Contains(t, out, "ls -la")
 	require.Contains(t, out, "ALLOW")
-	require.Contains(t, out, i18n.T("ui.rich.heading.safety"))
+	require.Contains(t, out, i18n.T("ui.rich.heading.classification"))
 }
 
 // TUI2: ProposalScreen with warn verdict, wide term puts proposal and
 // safety side-by-side.
 func TestRenderProposalWarnWide(t *testing.T) {
-	result := &safety.SafetyCheckResult{
+	result := richClassification(classifier.VerdictWarn, safety.SafetyCheckResult{
 		Verdict: safety.VerdictWarn,
 		Source:  "native",
 		Findings: []safety.SafetyFinding{
 			{RuleID: "sudo", Severity: safety.SeverityMedium, Title: "sudo", Message: "elevated"},
 		},
-	}
+	})
 	out := RenderProposal(120, "wat", sampleProposal(), result, nil, nil)
 	require.Contains(t, out, "WARN")
 	require.Contains(t, out, "sudo")
@@ -50,10 +51,10 @@ func TestRenderProposalWarnWide(t *testing.T) {
 
 // TUI3: ProposalScreen with block verdict surfaces the block notice.
 func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
-	result := &safety.SafetyCheckResult{
+	result := richClassification(classifier.VerdictBlock, safety.SafetyCheckResult{
 		Verdict: safety.VerdictBlock,
 		Source:  "native",
-	}
+	})
 	out := RenderProposal(120, "rm -rf /", sampleProposal(), result, nil, nil)
 	require.Contains(t, out, "BLOCK")
 	require.Contains(t, out, i18n.T("ui.rich.label.block_notice"))
@@ -61,17 +62,17 @@ func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 
 // TUI15: width=80 should produce a column layout (proposal pane stacked
 // above the safety pane). Detect by inspecting that the proposal heading
-// appears on a different line than "BLOCK"/safety verdict, with significant
+// appears on a different line than "BLOCK"/classification verdict, with significant
 // vertical space between.
 func TestLayoutWidth80IsColumn(t *testing.T) {
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"}
+	result := richClassification(classifier.VerdictAllow, safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"})
 	out := RenderProposal(80, "x", sampleProposal(), result, nil, nil)
 	lines := strings.Split(out, "\n")
 	heading := lineIndexContaining(lines, i18n.T("ui.rich.heading.proposed_command"))
 	verdict := lineIndexContaining(lines, "ALLOW")
 	require.NotEqual(t, -1, heading)
 	require.NotEqual(t, -1, verdict)
-	// Column layout: safety verdict appears on a later line than the
+	// Column layout: classification verdict appears on a later line than the
 	// proposal heading by more than the safety panel height (>= ~5 lines).
 	// Practically: heading < verdict is enough; detect column by the gap.
 	require.Less(t, heading, verdict)
@@ -81,7 +82,7 @@ func TestLayoutWidth80IsColumn(t *testing.T) {
 // TUI16: width=120 should produce a row layout. Detect by checking that
 // "ALLOW" appears on roughly the same line as "Proposed command".
 func TestLayoutWidth120IsRow(t *testing.T) {
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"}
+	result := richClassification(classifier.VerdictAllow, safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "native"})
 	out := RenderProposal(120, "x", sampleProposal(), result, nil, nil)
 	lines := strings.Split(out, "\n")
 	heading := lineIndexContaining(lines, i18n.T("ui.rich.heading.proposed_command"))
@@ -95,6 +96,17 @@ func TestLayoutWidth120IsRow(t *testing.T) {
 		delta = -delta
 	}
 	require.LessOrEqual(t, delta, 4)
+}
+
+func richClassification(verdict classifier.Verdict, native safety.SafetyCheckResult) *classifier.Result {
+	return &classifier.Result{
+		Verdict: verdict,
+		Native:  native,
+		LLM: &classifier.Assessment{
+			RiskLevel: classifier.RiskLow, Authorization: classifier.AuthorizationMedium,
+			Outcome: classifier.OutcomeAllow, Rationale: "read-only command",
+		},
+	}
 }
 
 func lineIndexContaining(lines []string, needle string) int {

@@ -3,8 +3,8 @@ package ask
 import (
 	"context"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 )
 
 // PromptIO is the human-input contract for the ask state machine.
@@ -12,11 +12,10 @@ import (
 // Implementations live under internal/ui/plain (S4) and internal/ui/rich (S5).
 // The state machine never imports either — it only sees this interface.
 type PromptIO interface {
-	// Decision asks the user what to do given a safety result. `safety` may be
-	// nil when called from the placeholder-mode flow.
-	Decision(ctx context.Context, result *safety.SafetyCheckResult, proposal *llm.CommandProposal) (Decision, error)
+	// Decision asks the user what to do given a combined classification.
+	Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal) (Decision, error)
 
-	// PlaceholderDecision is invoked before the safety check when the proposal
+	// PlaceholderDecision is invoked before classification when the proposal
 	// has unresolved placeholder tokens.
 	PlaceholderDecision(ctx context.Context, proposal *llm.CommandProposal) (Decision, error)
 

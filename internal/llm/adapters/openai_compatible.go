@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
 )
@@ -21,6 +22,7 @@ const (
 	proposeCommandTool   = "propose_command"
 	answerResponseTool   = "answer_response"
 	continueResponseTool = "continue_response"
+	classifyCommandTool  = "classify_command"
 )
 
 // providerOutput is the assembled output of a single provider request. It is
@@ -135,6 +137,12 @@ func (a *OpenAICompatibleAdapter) ContinueConversation(ctx context.Context, inpu
 		SummarizeOutput:      summarizeProviderOutput,
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
+}
+
+func (a *OpenAICompatibleAdapter) ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error) {
+	messages := llm.BuildClassificationMessages(input)
+	return requestAndValidateOpenAICompatible(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment,
+		"OpenAI-compatible provider returned an invalid classifier assessment after one repair retry.")
 }
 
 // ValidateConfig probes the provider with a minimal request and reports OK
@@ -453,6 +461,8 @@ func toolDescription(name string) string {
 		return "Return one AnswerResponse for the user's answer-mode request."
 	case continueResponseTool:
 		return "Return one CommandProposal or AnswerResponse for the current conversation turn without a kind field."
+	case classifyCommandTool:
+		return "Return one risk and user-authorization assessment for the exact proposed command."
 	default:
 		return "Return one CommandProposal for the user's command-mode request."
 	}
@@ -464,6 +474,8 @@ func toolSchemaJSON(name string) []byte {
 		return llm.AnswerResponseJSONSchema()
 	case continueResponseTool:
 		return llm.LLMResponseJSONSchema()
+	case classifyCommandTool:
+		return classifier.AssessmentJSONSchema()
 	default:
 		return llm.CommandProposalJSONSchema()
 	}

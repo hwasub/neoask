@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/llm"
@@ -77,6 +78,32 @@ func validAnswerResponseJSON() string {
 	}
 	b, _ := json.Marshal(payload)
 	return string(b)
+}
+
+func validClassifierAssessmentJSON() string {
+	payload := map[string]any{
+		"riskLevel":         "low",
+		"userAuthorization": "medium",
+		"outcome":           "allow",
+		"rationale":         "The command reads file metadata in the requested scope.",
+	}
+	b, _ := json.Marshal(payload)
+	return string(b)
+}
+
+func classifierInput() classifier.ReviewInput {
+	return classifier.ReviewInput{
+		UserEvidence: []classifier.UserEvidence{{Source: classifier.EvidencePrompt, Content: "find files larger than 100MB here"}},
+		Action: classifier.Action{
+			Command:       "find . -size +100M",
+			ExecutionMode: "argv",
+			Program:       "find",
+			Args:          []string{".", "-size", "+100M"},
+			CWD:           "/tmp/work",
+			OS:            "darwin",
+			Shell:         "zsh",
+		},
+	}
 }
 
 // AD1 — Anthropic adapter: tool-call response mapped to CommandProposal.
@@ -494,6 +521,83 @@ func TestAdapterAD12_OpenAISchemaRepair(t *testing.T) {
 	// about a missing `command` field, so the message should mention it.
 	assert.Contains(t, typed.Error(), "Schema details:")
 	assert.Contains(t, typed.Error(), "command")
+}
+
+func TestAnthropicReviewCommandUsesClassifierTool(t *testing.T) {
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+		choice, ok := body["tool_choice"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "classify_command", choice["name"])
+		return newJSONResponse(http.StatusOK, map[string]any{
+			"content": []map[string]any{{
+				"type":  "tool_use",
+				"name":  "classify_command",
+				"input": json.RawMessage(validClassifierAssessmentJSON()),
+			}},
+		}), nil
+	})
+	cfg := config.ModelConfig{
+		Provider: config.ProviderAnthropic, Model: "claude-opus-4-7",
+		APIKeyEnv: sptr("ANTHROPIC_API_KEY"), TimeoutMs: 30000,
+		Capabilities: config.ProviderCapabilities{ToolUse: true},
+	}
+	adapter, err := adapters.NewAnthropicAdapter(cfg, adapters.AnthropicOptions{
+		Env: llm.MapEnv{"ANTHROPIC_API_KEY": "sk-ant-test123456789"}, Client: newFakeClient(rt),
+	})
+	require.NoError(t, err)
+
+	got, err := adapter.ReviewCommand(context.Background(), classifierInput())
+	require.NoError(t, err)
+	assert.Equal(t, classifier.RiskLow, got.RiskLevel)
+}
+
+func TestOpenAICompatibleReviewCommandUsesClassifierSchema(t *testing.T) {
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+		responseFormat, ok := body["response_format"].(map[string]any)
+		require.True(t, ok)
+		jsonSchema, ok := responseFormat["json_schema"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "classify_command", jsonSchema["name"])
+		return newJSONResponse(http.StatusOK, map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": validClassifierAssessmentJSON()}}},
+		}), nil
+	})
+	cfg := config.ModelConfig{
+		Provider: config.ProviderOpenAICompatible, Model: "test-model",
+		APIKeyEnv: sptr("TEST_API_KEY"), BaseURL: sptr("https://example.test/v1"), TimeoutMs: 30000,
+		Capabilities: config.ProviderCapabilities{StructuredOutput: true},
+	}
+	adapter, err := adapters.NewOpenAICompatibleAdapter(cfg, adapters.OpenAICompatibleOptions{
+		Env: llm.MapEnv{"TEST_API_KEY": "test-token-123456789"}, Client: newFakeClient(rt),
+	})
+	require.NoError(t, err)
+
+	got, err := adapter.ReviewCommand(context.Background(), classifierInput())
+	require.NoError(t, err)
+	assert.Equal(t, classifier.AuthorizationMedium, got.Authorization)
+}
+
+func TestOpenAIReviewCommandUsesClassifierSchema(t *testing.T) {
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		assert.Equal(t, "/v1/responses", req.URL.Path)
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+		textConfig, ok := body["text"].(map[string]any)
+		require.True(t, ok)
+		format, ok := textConfig["format"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "classify_command", format["name"])
+		return newJSONResponse(http.StatusOK, map[string]any{"output_text": validClassifierAssessmentJSON()}), nil
+	})
+	adapter := mustNewOpenAI(t, rt, true)
+
+	got, err := adapter.ReviewCommand(context.Background(), classifierInput())
+	require.NoError(t, err)
+	assert.Equal(t, classifier.OutcomeAllow, got.Outcome)
 }
 
 // --- helpers ---

@@ -4,15 +4,15 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/shell"
 )
 
 // RenderProposal renders a proposal in plain (non-styled) form. Sections are
 // Input, Command, Why, Values required, Follow-up answers, Alternatives, Safety.
-func RenderProposal(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, stdin *llm.StdinContext, followUpNotes []FollowUpNote) string {
+func RenderProposal(proposal *llm.CommandProposal, result *classifier.Result, stdin *llm.StdinContext, followUpNotes []FollowUpNote) string {
 	lines := []string{}
 
 	if stdin != nil && stdin.Present {
@@ -68,14 +68,14 @@ func RenderProposal(proposal *llm.CommandProposal, result *safety.SafetyCheckRes
 	if result == nil {
 		lines = append(lines, renderPendingSafety())
 	} else {
-		lines = append(lines, RenderSafety(*result))
+		lines = append(lines, RenderClassification(*result))
 	}
 	return strings.Join(lines, "\n")
 }
 
 func renderPendingSafety() string {
 	return strings.Join([]string{
-		i18n.T("ui.plain.section.safety"),
+		i18n.T("ui.plain.section.classification"),
 		Indent(i18n.T("ui.plain.proposal.pending_label")+" "+i18n.T("ui.plain.proposal.pending_message"), 2),
 	}, "\n")
 }
@@ -107,4 +107,3 @@ func stdinSummary(stdin *llm.StdinContext) string {
 	}
 	return i18n.T("ui.plain.proposal.stdin_summary", FormatBytes(stdin.Bytes)) + suffix
 }
-

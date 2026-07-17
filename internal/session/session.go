@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
@@ -19,11 +20,11 @@ const turnContentTruncationBytes = 12000
 const previewTruncationBytes = 8192
 
 type Session struct {
-	ID                  string
-	Turns               []llm.ConversationTurn
-	LastProposal        *llm.CommandProposal
-	LastSafetyResult    *safety.SafetyCheckResult
-	LastExecutionResult *executor.ExecutionResult
+	ID                       string
+	Turns                    []llm.ConversationTurn
+	LastProposal             *llm.CommandProposal
+	LastClassificationResult *classifier.Result
+	LastExecutionResult      *executor.ExecutionResult
 }
 
 // CreateSession returns an empty session with a fresh UUID.
@@ -49,10 +50,10 @@ func RecordProposal(s Session, proposal llm.CommandProposal) Session {
 	return s
 }
 
-// RecordSafety stores a redacted copy of the latest safety result.
-func RecordSafety(s Session, result safety.SafetyCheckResult) Session {
-	redacted := redactSafety(result)
-	s.LastSafetyResult = &redacted
+// RecordClassification stores a redacted copy of the latest combined result.
+func RecordClassification(s Session, result classifier.Result) Session {
+	redacted := redactClassification(result)
+	s.LastClassificationResult = &redacted
 	return s
 }
 
@@ -66,10 +67,10 @@ func RecordExecution(s Session, result executor.ExecutionResult) Session {
 
 // SummarizeAssistantTurnInput is the values bundle for SummarizeAssistantTurn.
 type SummarizeAssistantTurnInput struct {
-	Proposal  *llm.CommandProposal
-	Safety    *safety.SafetyCheckResult
-	Execution *executor.ExecutionResult
-	Answer    *llm.AnswerResponse
+	Proposal       *llm.CommandProposal
+	Classification *classifier.Result
+	Execution      *executor.ExecutionResult
+	Answer         *llm.AnswerResponse
 }
 
 // SummarizeAssistantTurn JSON-encodes the values into an assistant turn,
@@ -79,8 +80,8 @@ func SummarizeAssistantTurn(values SummarizeAssistantTurnInput) llm.Conversation
 	if values.Proposal != nil {
 		payload["proposal"] = values.Proposal
 	}
-	if values.Safety != nil {
-		payload["safety"] = values.Safety
+	if values.Classification != nil {
+		payload["classification"] = values.Classification
 	}
 	if values.Execution != nil {
 		payload["execution"] = sanitizeExecution(*values.Execution)
@@ -149,6 +150,19 @@ func redactSafety(r safety.SafetyCheckResult) safety.SafetyCheckResult {
 			}
 		}
 		out.Findings = findings
+	}
+	return out
+}
+
+func redactClassification(result classifier.Result) classifier.Result {
+	out := result
+	out.Native = redactSafety(result.Native)
+	out.NativeError = redact.Text(result.NativeError)
+	out.LLMError = redact.Text(result.LLMError)
+	if result.LLM != nil {
+		assessment := *result.LLM
+		assessment.Rationale = redact.Text(assessment.Rationale)
+		out.LLM = &assessment
 	}
 	return out
 }

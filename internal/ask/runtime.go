@@ -4,11 +4,11 @@ import (
 	"context"
 	"io"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 )
 
 // FollowUpNote is held in the ask package so the state machine doesn't have
@@ -30,8 +30,8 @@ type Runtime struct {
 	Context      llm.RuntimeContext
 	Stdin        llm.StdinContext
 
-	LLM    llm.LLMBackend
-	Safety safety.SafetyEngine
+	LLM        llm.LLMBackend
+	Classifier classifier.CommandClassifier
 
 	Output      io.Writer
 	ErrorOutput io.Writer
@@ -43,7 +43,7 @@ type Runtime struct {
 
 	// Renderer turns a proposal+safety+followUpNotes triple into a string for
 	// the plain UI banner. Required.
-	Renderer func(proposal *llm.CommandProposal, result *safety.SafetyCheckResult, followUpNotes []FollowUpNote) string
+	Renderer func(proposal *llm.CommandProposal, result *classifier.Result, followUpNotes []FollowUpNote) string
 
 	// AnswerRenderer renders an AnswerResponse for answer-mode runs.
 	AnswerRenderer func(answer *llm.AnswerResponse) string

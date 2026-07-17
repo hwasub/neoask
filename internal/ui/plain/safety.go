@@ -3,9 +3,59 @@ package plain
 import (
 	"strings"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/safety"
 )
+
+func RenderClassification(result classifier.Result) string {
+	lines := []string{
+		i18n.T("ui.plain.section.classification"),
+		Indent(classifierVerdictBadge(result.Verdict)+" "+classificationSummary(result.Verdict), 2),
+		Indent(i18n.T("ui.plain.classification.native", verdictBadge(result.Native.Verdict), result.Native.Source), 2),
+		Indent(SummarizeSafety(result.Native), 4),
+	}
+	for _, finding := range result.Native.Findings {
+		lines = append(lines, Indent(renderFinding(finding), 4))
+	}
+	if result.NativeError != "" {
+		lines = append(lines, Indent(i18n.T("ui.plain.classification.error", renderClassificationText(result.NativeError)), 4))
+	}
+	if result.LLM != nil {
+		lines = append(lines,
+			Indent(i18n.T("ui.plain.classification.llm", strings.ToUpper(string(result.LLM.RiskLevel)), strings.ToUpper(string(result.LLM.Authorization)), strings.ToUpper(string(result.LLM.Outcome))), 2),
+			Indent(renderClassificationText(result.LLM.Rationale), 4),
+		)
+	} else {
+		lines = append(lines, Indent(i18n.T("ui.plain.classification.llm_unavailable"), 2))
+	}
+	if result.LLMError != "" {
+		lines = append(lines, Indent(i18n.T("ui.plain.classification.error", renderClassificationText(result.LLMError)), 4))
+	}
+	for _, finding := range result.PolicyFindings {
+		lines = append(lines, Indent(i18n.T("ui.plain.classification.policy_finding", finding.Code), 2))
+	}
+	if result.Verdict == classifier.VerdictBlock {
+		lines = append(lines, "", Indent(i18n.T("ui.plain.safety.block_notice"), 2))
+	}
+	if result.Verdict == classifier.VerdictError {
+		lines = append(lines, "", Indent(i18n.T("ui.plain.classification.error_notice"), 2))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func classificationSummary(verdict classifier.Verdict) string {
+	return i18n.T("ui.plain.classification.summary." + string(verdict))
+}
+
+func classifierVerdictBadge(verdict classifier.Verdict) string {
+	return i18n.T("ui.plain.safety.verdict." + string(verdict))
+}
+
+func renderClassificationText(value string) string {
+	return redact.TruncateUTF8(redact.Text(value), 1000)
+}
 
 // RenderSafety renders a safety result without ANSI styling. Verdict badges
 // are bracketed plain-text labels.

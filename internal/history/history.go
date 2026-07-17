@@ -11,10 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
-	"github.com/hwasub/neoask/internal/safety"
 )
 
 type Decision string
@@ -34,24 +34,26 @@ type StdinPreview struct {
 	ContentPreview string `json:"contentPreview"`
 }
 
-// Entry is one persisted history row. Proposal / Answer / Safety / Execution
-// carry typed payloads; redaction runs in Append.
+// Entry is one persisted history row. Proposal, answer, classification, and
+// execution carry typed payloads; redaction runs in Append.
 type Entry struct {
-	ID           string                    `json:"id"`
-	Timestamp    string                    `json:"timestamp"`
-	CWD          string                    `json:"cwd"`
-	OS           string                    `json:"os"`
-	Shell        string                    `json:"shell"`
-	UserPrompt   string                    `json:"userPrompt"`
-	ResponseMode string                    `json:"responseMode"`
-	Proposal     *llm.CommandProposal      `json:"proposal,omitempty"`
-	Answer       *llm.AnswerResponse       `json:"answer,omitempty"`
-	Safety       *safety.SafetyCheckResult `json:"safety,omitempty"`
-	Execution    *executor.ExecutionResult `json:"execution,omitempty"`
-	Decision     Decision                  `json:"decision"`
-	Provider     string                    `json:"provider"`
-	Model        string                    `json:"model"`
-	StdinPreview *StdinPreview             `json:"stdinPreview,omitempty"`
+	ID                 string                    `json:"id"`
+	Timestamp          string                    `json:"timestamp"`
+	CWD                string                    `json:"cwd"`
+	OS                 string                    `json:"os"`
+	Shell              string                    `json:"shell"`
+	UserPrompt         string                    `json:"userPrompt"`
+	ResponseMode       string                    `json:"responseMode"`
+	Proposal           *llm.CommandProposal      `json:"proposal,omitempty"`
+	Answer             *llm.AnswerResponse       `json:"answer,omitempty"`
+	Classification     *classifier.Result        `json:"classification,omitempty"`
+	Execution          *executor.ExecutionResult `json:"execution,omitempty"`
+	Decision           Decision                  `json:"decision"`
+	Provider           string                    `json:"provider"`
+	Model              string                    `json:"model"`
+	ClassifierProvider string                    `json:"classifierProvider,omitempty"`
+	ClassifierModel    string                    `json:"classifierModel,omitempty"`
+	StdinPreview       *StdinPreview             `json:"stdinPreview,omitempty"`
 }
 
 func NewID(now time.Time) string {
@@ -140,16 +142,16 @@ func redactEntry(e Entry) (Entry, error) {
 		}
 		e.Answer = &out
 	}
-	if e.Safety != nil {
-		v, err := redactValue(e.Safety)
+	if e.Classification != nil {
+		v, err := redactValue(e.Classification)
 		if err != nil {
 			return e, err
 		}
-		var out safety.SafetyCheckResult
+		var out classifier.Result
 		if err := json.Unmarshal(v, &out); err != nil {
 			return e, err
 		}
-		e.Safety = &out
+		e.Classification = &out
 	}
 	if e.Execution != nil {
 		v, err := redactValue(e.Execution)

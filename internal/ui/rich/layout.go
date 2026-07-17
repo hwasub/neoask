@@ -8,9 +8,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/ask"
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/shell"
 	"github.com/hwasub/neoask/internal/version"
 )
@@ -119,13 +120,13 @@ func RenderProposal(
 	width int,
 	request string,
 	proposal *llm.CommandProposal,
-	result *safety.SafetyCheckResult,
+	result *classifier.Result,
 	stdin *llm.StdinContext,
 	notes []FollowUpNote,
 ) string {
 	layout := computeProposalLayout(width)
 	leftPane := buildProposalPane(proposal, notes, layout.leftWidth)
-	rightPane := buildSafetyPane(result, hasUnresolvedPlaceholders(proposal))
+	rightPane := buildClassificationPane(result, hasUnresolvedPlaceholders(proposal))
 	body := joinPanes(leftPane, rightPane, layout.horizontal)
 
 	parts := []string{RenderHeader(), RenderRequest(request)}
@@ -199,15 +200,15 @@ func buildProposalPane(proposal *llm.CommandProposal, notes []FollowUpNote, widt
 	return pane.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
 
-func buildSafetyPane(result *safety.SafetyCheckResult, placeholdersPending bool) string {
+func buildClassificationPane(result *classifier.Result, placeholdersPending bool) string {
 	if result == nil && !placeholdersPending {
 		return ""
 	}
-	heading := defaultStyles.Heading.Render(i18n.T("ui.rich.heading.safety"))
+	heading := defaultStyles.Heading.Render(i18n.T("ui.rich.heading.classification"))
 	if result == nil {
 		body := []string{
 			heading,
-			i18n.T("ui.rich.label.safety_pending"),
+			i18n.T("ui.rich.label.classification_pending"),
 			defaultStyles.Muted.Render(i18n.T("ui.rich.label.fill_required_first")),
 		}
 		return defaultStyles.SafetyPane.Render(lipgloss.JoinVertical(lipgloss.Left, body...))
@@ -219,22 +220,47 @@ func buildSafetyPane(result *safety.SafetyCheckResult, placeholdersPending bool)
 	lines := []string{heading,
 		i18n.T("ui.rich.label.result") + " " + verdictBadge,
 	}
-	if len(result.Findings) == 0 {
+	lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.native"))+" "+strings.ToUpper(string(result.Native.Verdict)))
+	if len(result.Native.Findings) == 0 {
 		lines = append(lines, i18n.T("ui.rich.label.no_issues"))
-	} else if len(result.Findings) == 1 {
-		lines = append(lines, i18n.T("ui.rich.label.findings_one", len(result.Findings)))
+	} else if len(result.Native.Findings) == 1 {
+		lines = append(lines, i18n.T("ui.rich.label.findings_one", len(result.Native.Findings)))
 	} else {
-		lines = append(lines, i18n.T("ui.rich.label.findings_many", len(result.Findings)))
+		lines = append(lines, i18n.T("ui.rich.label.findings_many", len(result.Native.Findings)))
 	}
-	for _, f := range result.Findings {
+	for _, f := range result.Native.Findings {
 		ruleStyle := lipgloss.NewStyle().Foreground(severityColor(string(f.Severity)))
 		lines = append(lines, "", ruleStyle.Render(f.RuleID), defaultStyles.Muted.Render(f.Message))
 	}
-	if result.Source != "" {
-		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.source")), result.Source)
+	if result.Native.Source != "" {
+		lines = append(lines, defaultStyles.Muted.Render(i18n.T("ui.rich.label.source")+" "+result.Native.Source))
 	}
-	if result.Verdict == safety.VerdictBlock {
+	if result.NativeError != "" {
+		lines = append(lines, defaultStyles.Muted.Render(renderClassificationText(result.NativeError)))
+	}
+	if result.LLM != nil {
+		lines = append(lines,
+			"",
+			defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.llm")),
+			i18n.T("ui.rich.label.risk")+" "+strings.ToUpper(string(result.LLM.RiskLevel)),
+			i18n.T("ui.rich.label.authorization")+" "+strings.ToUpper(string(result.LLM.Authorization)),
+			i18n.T("ui.rich.label.outcome")+" "+strings.ToUpper(string(result.LLM.Outcome)),
+			defaultStyles.Muted.Render(renderClassificationText(result.LLM.Rationale)),
+		)
+	} else {
+		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.llm")), i18n.T("ui.rich.label.unavailable"))
+	}
+	if result.LLMError != "" {
+		lines = append(lines, defaultStyles.Muted.Render(renderClassificationText(result.LLMError)))
+	}
+	for _, finding := range result.PolicyFindings {
+		lines = append(lines, defaultStyles.Muted.Render(i18n.T("ui.rich.label.policy")+" "+finding.Code))
+	}
+	if result.Verdict == classifier.VerdictBlock {
 		lines = append(lines, lipgloss.NewStyle().Foreground(colorBlock).Render(i18n.T("ui.rich.label.block_notice")))
+	}
+	if result.Verdict == classifier.VerdictError {
+		lines = append(lines, lipgloss.NewStyle().Foreground(colorBlock).Render(i18n.T("ui.rich.label.classification_error")))
 	}
 	return defaultStyles.SafetyPane.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
@@ -276,4 +302,8 @@ func formatBytes(b int) string {
 		return strconv.FormatFloat(float64(b)/1024.0, 'f', 1, 64) + " KB"
 	}
 	return strconv.FormatFloat(float64(b)/(1024.0*1024.0), 'f', 1, 64) + " MB"
+}
+
+func renderClassificationText(value string) string {
+	return redact.TruncateUTF8(redact.Text(value), 1000)
 }

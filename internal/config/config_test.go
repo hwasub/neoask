@@ -14,6 +14,7 @@ func TestDefaultIsValid(t *testing.T) {
 	assert.Equal(t, "auto", cfg.UI.Mode)
 	assert.True(t, cfg.History.Enabled)
 	assert.NotEmpty(t, cfg.History.Path)
+	assert.Equal(t, cfg.LLM, ClassifierModel(cfg))
 }
 
 func TestParseEmptyDataReturnsDefault(t *testing.T) {
@@ -57,6 +58,29 @@ func TestParseValidatesUIMode(t *testing.T) {
 
 func TestParseValidatesTimeoutBounds(t *testing.T) {
 	_, err := parse([]byte(`{"llm":{"timeoutMs":50}}`))
+	require.Error(t, err)
+}
+
+func TestClassifierOverridesModelAndTimeoutOnly(t *testing.T) {
+	cfg, err := parse([]byte(`{
+		"llm":{"provider":"openai-compatible","model":"generator","baseUrl":"https://example.test/v1","apiKeyEnv":"TEST_KEY"},
+		"classifier":{"model":"reviewer","timeoutMs":45000}
+	}`))
+	require.NoError(t, err)
+	model := ClassifierModel(cfg)
+	assert.Equal(t, "reviewer", model.Model)
+	assert.Equal(t, 45000, model.TimeoutMs)
+	assert.Equal(t, cfg.LLM.Provider, model.Provider)
+	assert.Equal(t, cfg.LLM.BaseURL, model.BaseURL)
+	assert.Equal(t, cfg.LLM.APIKeyEnv, model.APIKeyEnv)
+}
+
+func TestClassifierCannotBeDisabledOrUseInvalidTimeout(t *testing.T) {
+	_, err := parse([]byte(`{"classifier":{"enabled":false}}`))
+	require.Error(t, err)
+	_, err = parse([]byte(`{"classifier":{"timeoutMs":50}}`))
+	require.Error(t, err)
+	_, err = parse([]byte(`{"classifier":{"model":"   "}}`))
 	require.Error(t, err)
 }
 

@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/llm"
-	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
@@ -25,7 +25,7 @@ func TestDecisionPromptEchoesWarnDefaultLabel(t *testing.T) {
 	proposal := &llm.CommandProposal{
 		Intent: "remove", Command: "rm -rf foo", ExecutionMode: "argv", Explanation: "x",
 	}
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictWarn, Source: "stub"}
+	result := &classifier.Result{Verdict: classifier.VerdictWarn}
 
 	_, err := p.Decision(context.Background(), result, proposal)
 	require.NoError(t, err)
@@ -69,7 +69,7 @@ func TestDecisionPromptEchoesAllowDefaultLabel(t *testing.T) {
 	proposal := &llm.CommandProposal{
 		Intent: "list", Command: "ls", ExecutionMode: "argv", Explanation: "x",
 	}
-	result := &safety.SafetyCheckResult{Verdict: safety.VerdictAllow, Source: "stub"}
+	result := &classifier.Result{Verdict: classifier.VerdictAllow}
 
 	_, err := p.Decision(context.Background(), result, proposal)
 	require.NoError(t, err)
