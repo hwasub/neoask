@@ -281,3 +281,12 @@ A change is complete when **all** of:
 5. Known important issues are either fixed in this change or filed as follow-ups.
 
 If any of these is missing, the change is partial — say so in the PR description.
+
+---
+
+## Cursor Cloud specific instructions
+
+- **Go toolchain.** `go.mod` pins `go 1.26`. Cloud VMs must have Go 1.26+ as the active `go` (installed at `/usr/local/go`, symlinked into `/usr/local/bin`). Do **not** rely on `GOTOOLCHAIN=auto` bootstrapping from an older Go: an old bootstrap (e.g. go1.22) fails to resolve the bare `go1.26` toolchain name with `toolchain not available`, even though the network is reachable. If you must fetch on the fly, use a fully-qualified version, e.g. `GOTOOLCHAIN=go1.26.0 go build ...`.
+- **Standard commands** live in the `Makefile` and §13: `make build` (host binary → `dist/neoask`), `make test` (`go test ./... -race`), `make vet`, `make smoke`, and `./scripts/smoke.sh dist/neoask` for a fuller offline smoke.
+- **No services/DB/network needed for dev.** neoask is a single static CLI binary; the native safety engine is embedded. `go test`, `go vet`, `make build`, `make smoke`, `neoask safety check ...`, and `neoask doctor --offline` all run fully offline (LLM calls are mocked in tests).
+- **Full `ask` flow needs an LLM key.** A true end-to-end `neoask ask "..."` (proposal + reviewer) requires a reachable provider and API key — default is OpenRouter via `OPENROUTER_API_KEY` (optionally `OPENROUTER_API_MODEL`). Without a key, exercise the core offline: `neoask safety check '<cmd>'` (a `block`/`error` verdict exits 1) and `neoask doctor --offline`.
