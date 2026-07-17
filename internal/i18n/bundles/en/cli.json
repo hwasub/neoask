@@ -20,6 +20,7 @@
   "cli.flag.grep": "case-insensitive substring filter on the user prompt",
 
   "cli.cmd.ask.short": "Run the one-shot ask flow",
+  "cli.cmd.onboard.short": "Configure neoask for first use or repair invalid config",
   "cli.cmd.model.short": "Configure LLM provider and model",
   "cli.cmd.config.short": "Show or manage config",
   "cli.cmd.config.show.short": "Show effective config",

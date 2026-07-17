@@ -37,9 +37,9 @@ func RunConfigPath(opts ConfigOptions, stdout io.Writer) error {
 
 // RunConfigShow prints the effective config (with API key redacted).
 func RunConfigShow(opts ConfigOptions, stdout, stderr io.Writer) error {
+	_ = stderr
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
 		return err
 	}
 	display := redactConfigForDisplay(cfg)
@@ -50,16 +50,14 @@ func RunConfigShow(opts ConfigOptions, stdout, stderr io.Writer) error {
 
 // RunConfigGet prints the value of a single dotted key.
 func RunConfigGet(opts ConfigOptions, key string, stdout, stderr io.Writer) error {
+	_ = stderr
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
 		return err
 	}
 	value, ok := lookupConfigKey(cfg, key)
 	if !ok {
-		e := apperrors.Config("config.error.unknown_key", key)
-		fmt.Fprintln(stderr, e.Error())
-		return e
+		return apperrors.Config("config.error.unknown_key", key)
 	}
 	if isAPIKeyKey(key) {
 		// Never echo a stored API key, even to stdout.
@@ -78,20 +76,18 @@ func RunConfigGet(opts ConfigOptions, key string, stdout, stderr io.Writer) erro
 // RunConfigSet writes a new value for the given dotted key. The full config is
 // re-validated against the schema before persistence.
 func RunConfigSet(opts ConfigOptions, key, rawValue string, stdout, stderr io.Writer) error {
+	_ = stderr
 	if isAPIKeyKey(key) {
-		// Security: never persist API keys to disk via the CLI.
-		e := apperrors.Config("config.error.api_key_inline_forbidden")
-		fmt.Fprintln(stderr, e.Error())
-		return e
+		// Command arguments can leak through shell history. The interactive
+		// onboard/model prompt is the only CLI path for storing a literal key.
+		return apperrors.Config("config.error.api_key_inline_forbidden")
 	}
 	configPath := configPathOr(opts.ConfigPath)
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
 		return err
 	}
 	if err := setConfigKey(&cfg, key, rawValue); err != nil {
-		fmt.Fprintln(stderr, err.Error())
 		return err
 	}
 	// Round-trip via JSON so that the schema validator catches the new value.
@@ -111,11 +107,9 @@ func RunConfigSet(opts ConfigOptions, key, rawValue string, stdout, stderr io.Wr
 	revalidated, err := config.Load(tmpPath)
 	_ = os.Remove(tmpPath)
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
 		return err
 	}
 	if err := config.Save(configPath, revalidated); err != nil {
-		fmt.Fprintln(stderr, err.Error())
 		return err
 	}
 	fmt.Fprintln(stdout, i18n.T("config.set.persisted", key, rawValue, configPath))
@@ -124,6 +118,7 @@ func RunConfigSet(opts ConfigOptions, key, rawValue string, stdout, stderr io.Wr
 
 // RunConfigReset deletes the config file (so subsequent loads return defaults).
 func RunConfigReset(opts ConfigOptions, stdout, stderr io.Writer) error {
+	_ = stderr
 	configPath := configPathOr(opts.ConfigPath)
 	err := os.Remove(configPath)
 	if err != nil {
@@ -131,7 +126,6 @@ func RunConfigReset(opts ConfigOptions, stdout, stderr io.Writer) error {
 			fmt.Fprintln(stdout, i18n.T("config.reset.no_file", configPath))
 			return nil
 		}
-		fmt.Fprintln(stderr, err.Error())
 		return err
 	}
 	fmt.Fprintln(stdout, i18n.T("config.reset.removed", configPath))

@@ -5,8 +5,9 @@
   "model.prompt.provider_openai_compatible": "OpenAI-compatible",
   "model.prompt.model": "Model:",
   "model.prompt.base_url": "Base URL:",
-  "model.prompt.api_key_env": "API key environment variable:",
-  "model.prompt.validate": "Validate connection now? [y/N]:",
+  "model.prompt.api_key": "API key (input hidden):",
+  "model.prompt.api_key_keep": "API key (input hidden; leave blank to keep the current key):",
+  "model.prompt.validate": "Validate connection now?",
   "model.error.invalid_provider": "Unknown provider: %s",
   "model.error.invalid_choice": "Invalid choice; using default.",
   "model.error.input_required": "A non-empty value is required.",
@@ -14,5 +15,12 @@
   "model.validate_skipped": "Validation skipped.",
   "model.validate_ok": "Validation ok: %s",
   "model.validate_failed": "Validation failed: %s",
-  "model.non_interactive_default": "Non-interactive mode: using provider defaults."
+  "model.non_interactive_default": "Non-interactive mode: using provider defaults.",
+  "model.invalid_config_backed_up": "Backed up the invalid config to %s.",
+  "model.error.api_key_required": "An API key is required.",
+  "model.error.api_key_read_failed": "Unable to read the API key from the terminal.",
+  "model.error.backup_failed": "Unable to back up the invalid config: %s",
+  "model.error.save_failed": "Unable to save model configuration: %s",
+  "onboard.welcome": "Welcome to neoask. Let's configure the model used for proposals and classification.",
+  "onboard.complete": "Onboarding complete. Try `neoask ask \"find files larger than 100MB here\"`."
 }

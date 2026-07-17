@@ -3,8 +3,11 @@ package commands
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/hwasub/neoask/internal/config"
@@ -23,6 +26,8 @@ type ModelOptions struct {
 	Provider string
 	// Stdin overrides os.Stdin (so tests can feed prompts).
 	Stdin io.Reader
+	// ReadSecret reads a hidden API key from an interactive terminal.
+	ReadSecret func() (string, error)
 	// Validate, when true, runs ValidateConfig() on the new backend before save.
 	Validate bool
 	// LLMBuilder allows tests to inject a fake backend.
@@ -31,11 +36,16 @@ type ModelOptions struct {
 
 // RunModel runs the model setup wizard.
 func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) error {
+	_ = stderr
 	configPath := configPathOr(opts.ConfigPath)
 	cfg, err := config.Load(configPath)
+	invalidConfig := false
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
-		return err
+		if _, readErr := os.ReadFile(configPath); readErr != nil {
+			return err
+		}
+		cfg = config.Default()
+		invalidConfig = true
 	}
 
 	var provider config.LLMProvider
@@ -48,9 +58,7 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 	switch provider {
 	case config.ProviderOpenAI, config.ProviderAnthropic, config.ProviderOpenAICompatible:
 	default:
-		e := apperrors.Config("model.error.invalid_provider", string(provider))
-		fmt.Fprintln(stderr, e.Error())
-		return e
+		return apperrors.Config("model.error.invalid_provider", string(provider))
 	}
 
 	var newModel config.ModelConfig
@@ -70,13 +78,11 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 			scanner := bufio.NewScanner(stdin)
 			pickedProvider, err := promptProvider(scanner, stdout, provider)
 			if err != nil {
-				fmt.Fprintln(stderr, err.Error())
 				return err
 			}
 			provider = pickedProvider
-			newModel, err = promptDetails(scanner, stdout, stderr, cfg.LLM, provider)
+			newModel, err = promptDetails(scanner, stdout, cfg.LLM, provider, opts.ReadSecret)
 			if err != nil {
-				fmt.Fprintln(stderr, err.Error())
 				return err
 			}
 			validate = promptYesNo(scanner, stdout, i18n.T("model.prompt.validate"), false)
@@ -95,18 +101,14 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 		}
 		backend, err := builder(newModel)
 		if err != nil {
-			fmt.Fprintln(stderr, i18n.T("model.validate_failed", redact.Text(err.Error())))
-			return err
+			return apperrors.Config("model.validate_failed", redact.Text(err.Error())).WithCause(err)
 		}
 		res, err := backend.ValidateConfig(ctx, newModel)
 		if err != nil {
-			fmt.Fprintln(stderr, i18n.T("model.validate_failed", redact.Text(err.Error())))
-			return err
+			return apperrors.Config("model.validate_failed", redact.Text(err.Error())).WithCause(err)
 		}
 		if !res.OK {
-			e := apperrors.Config("model.validate_failed", redact.Text(res.Message))
-			fmt.Fprintln(stderr, e.Error())
-			return e
+			return apperrors.Config("model.validate_failed", redact.Text(res.Message))
 		}
 		fmt.Fprintln(stdout, i18n.T("model.validate_ok", res.Message))
 	} else {
@@ -114,12 +116,60 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 	}
 
 	merged := config.MergeModel(cfg, newModel)
+	if invalidConfig {
+		backupPath, err := backupInvalidConfig(configPath)
+		if err != nil {
+			return apperrors.Config("model.error.backup_failed", configPath).WithCause(err)
+		}
+		fmt.Fprintln(stdout, i18n.T("model.invalid_config_backed_up", backupPath))
+	}
 	if err := config.Save(configPath, merged); err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return err
+		return apperrors.Config("model.error.save_failed", configPath).WithCause(err)
 	}
 	fmt.Fprintln(stdout, i18n.T("model.saved", string(provider)))
 	return nil
+}
+
+// RunOnboard configures a provider through the recoverable model wizard.
+func RunOnboard(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) error {
+	fmt.Fprintln(stdout, i18n.T("onboard.welcome"))
+	if err := RunModel(ctx, opts, stdout, stderr); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, i18n.T("onboard.complete"))
+	return nil
+}
+
+func backupInvalidConfig(configPath string) (string, error) {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return "", err
+	}
+	for index := 0; ; index++ {
+		backupPath := configPath + ".bak"
+		if index > 0 {
+			backupPath += "." + strconv.Itoa(index)
+		}
+		file, err := os.OpenFile(backupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, writeErr := file.Write(data)
+		closeErr := file.Close()
+		if writeErr != nil {
+			return "", writeErr
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+		if err := os.Chmod(backupPath, 0o600); err != nil {
+			return "", err
+		}
+		return backupPath, nil
+	}
 }
 
 func applyProviderDefaults(provider config.LLMProvider, current config.ModelConfig) config.ModelConfig {
@@ -151,6 +201,12 @@ func applyProviderDefaults(provider config.LLMProvider, current config.ModelConf
 		if current.TimeoutMs != 0 {
 			out.TimeoutMs = current.TimeoutMs
 		}
+		if current.APIKey != nil && *current.APIKey != "" {
+			key := *current.APIKey
+			out.APIKey = &key
+			emptyEnv := ""
+			out.APIKeyEnv = &emptyEnv
+		}
 	}
 	return out
 }
@@ -179,22 +235,26 @@ func promptProvider(scanner *bufio.Scanner, stdout io.Writer, current config.LLM
 	}
 }
 
-func promptDetails(scanner *bufio.Scanner, stdout, _ io.Writer, current config.ModelConfig, provider config.LLMProvider) (config.ModelConfig, error) {
-	defaults := llm.GetProviderDefaults(llm.ProviderFromConfig(provider), llm.OSEnv())
+func promptDetails(
+	scanner *bufio.Scanner,
+	stdout io.Writer,
+	current config.ModelConfig,
+	provider config.LLMProvider,
+	readSecret func() (string, error),
+) (config.ModelConfig, error) {
 	out := applyProviderDefaults(provider, current)
 
 	out.Model = promptString(scanner, stdout, i18n.T("model.prompt.model"), out.Model)
 
-	// API key env name only — never persisted as inline value.
-	envName := defaults.APIKeyEnv
-	if out.APIKeyEnv != nil {
-		envName = *out.APIKeyEnv
+	key, entered, err := promptAPIKey(scanner, stdout, out.APIKey, readSecret)
+	if err != nil {
+		return config.ModelConfig{}, err
 	}
-	envName = promptString(scanner, stdout, i18n.T("model.prompt.api_key_env"), envName)
-	if envName == "" {
-		envName = defaults.APIKeyEnv
+	if entered {
+		out.APIKey = &key
+		emptyEnv := ""
+		out.APIKeyEnv = &emptyEnv
 	}
-	out.APIKeyEnv = &envName
 
 	// Base URL only meaningful for openai-compatible.
 	if provider == config.ProviderOpenAICompatible {
@@ -208,6 +268,42 @@ func promptDetails(scanner *bufio.Scanner, stdout, _ io.Writer, current config.M
 		}
 	}
 	return out, nil
+}
+
+func promptAPIKey(
+	scanner *bufio.Scanner,
+	stdout io.Writer,
+	current *string,
+	readSecret func() (string, error),
+) (string, bool, error) {
+	label := i18n.T("model.prompt.api_key")
+	if current != nil && *current != "" {
+		label = i18n.T("model.prompt.api_key_keep")
+	}
+	fmt.Fprint(stdout, label+" ")
+
+	var value string
+	if readSecret != nil {
+		secret, err := readSecret()
+		fmt.Fprintln(stdout)
+		if err != nil {
+			return "", false, apperrors.Config("model.error.api_key_read_failed").WithCause(err)
+		}
+		value = strings.TrimSpace(secret)
+	} else {
+		if !scanner.Scan() {
+			return "", false, nil
+		}
+		value = strings.TrimSpace(scanner.Text())
+	}
+
+	if value != "" {
+		return value, true, nil
+	}
+	if current != nil && *current != "" {
+		return *current, false, nil
+	}
+	return "", false, apperrors.Config("model.error.api_key_required")
 }
 
 func promptString(scanner *bufio.Scanner, stdout io.Writer, label, def string) string {

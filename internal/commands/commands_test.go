@@ -16,6 +16,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
+	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
@@ -152,7 +153,8 @@ func TestConfig_CFG2_GetUnknownKey(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := RunConfigGet(ConfigOptions{ConfigPath: cfgPath}, "nonsense.key", &stdout, &stderr)
 	require.Error(t, err)
-	assert.Contains(t, stderr.String(), "Unknown config key")
+	assert.Empty(t, stderr.String())
+	assert.Contains(t, apperrors.FormatUserFacing(err), "Unknown config key")
 }
 
 func TestConfig_CFG3_SetValidValuePersisted(t *testing.T) {
@@ -214,7 +216,8 @@ func TestConfig_APIKeySetIsForbidden(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "llm.apiKey", "sk-secret", &stdout, &stderr)
 	require.Error(t, err)
-	assert.Contains(t, stderr.String(), "Refusing to write API key")
+	assert.Empty(t, stderr.String())
+	assert.Contains(t, apperrors.FormatUserFacing(err), "shell history")
 }
 
 // --- History (HS1-HS4) ---
@@ -389,8 +392,8 @@ func TestModel_MD1_Interactive_WritesConfig(t *testing.T) {
 	cfgPath := filepath.Join(tmp, "config.json")
 	require.NoError(t, config.Save(cfgPath, config.Default()))
 
-	// Feed: provider=2 (anthropic), model=claude-x, env name=ANTHROPIC_API_KEY (default)
-	stdin := strings.NewReader("2\nclaude-test\n\n")
+	// Feed: provider=2 (anthropic), model, API key, skip validation.
+	stdin := strings.NewReader("2\nclaude-test\nsk-ant-direct\nn\n")
 	var stdout, stderr bytes.Buffer
 	err := RunModel(context.Background(), ModelOptions{
 		ConfigPath: cfgPath,
@@ -402,6 +405,14 @@ func TestModel_MD1_Interactive_WritesConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, config.ProviderAnthropic, loaded.LLM.Provider)
 	assert.Equal(t, "claude-test", loaded.LLM.Model)
+	require.NotNil(t, loaded.LLM.APIKey)
+	assert.Equal(t, "sk-ant-direct", *loaded.LLM.APIKey)
+	require.NotNil(t, loaded.LLM.APIKeyEnv)
+	assert.Empty(t, *loaded.LLM.APIKeyEnv)
+	assert.NotContains(t, stdout.String(), "sk-ant-direct")
+	info, err := os.Stat(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
 func TestModel_MD2_NonInteractiveUsesDefaults(t *testing.T) {
@@ -433,7 +444,91 @@ func TestModel_MD3_InvalidProvider(t *testing.T) {
 		Provider:   "myllm",
 	}, &stdout, &stderr)
 	require.Error(t, err)
-	assert.Contains(t, stderr.String(), "Unknown provider")
+	assert.Empty(t, stderr.String())
+	assert.Contains(t, apperrors.FormatUserFacing(err), "Unknown provider")
+}
+
+func TestModelRecoversInvalidConfigWithBackup(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	legacy := []byte(`{"llm":{"provider":"openai-compatible","model":"old"},"execution":{"confirmBeforeExecute":true}}`)
+	require.NoError(t, os.WriteFile(cfgPath, legacy, 0o600))
+
+	stdin := strings.NewReader("\nreviewer-model\ndirect-secret\nhttps://litellm.example/v1\nn\n")
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunModel(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+	}, &stdout, &stderr))
+
+	backup, err := os.ReadFile(cfgPath + ".bak")
+	require.NoError(t, err)
+	assert.Equal(t, legacy, backup)
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, "reviewer-model", loaded.LLM.Model)
+	require.NotNil(t, loaded.LLM.APIKey)
+	assert.Equal(t, "direct-secret", *loaded.LLM.APIKey)
+	require.NotNil(t, loaded.LLM.APIKeyEnv)
+	assert.Empty(t, *loaded.LLM.APIKeyEnv)
+	assert.Contains(t, stdout.String(), cfgPath+".bak")
+	assert.NotContains(t, stdout.String(), "direct-secret")
+	assert.Empty(t, stderr.String())
+}
+
+func TestOnboardUsesHiddenSecretReader(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	stdin := strings.NewReader("1\ngpt-test\nn\n")
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunOnboard(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+		ReadSecret: func() (string, error) {
+			return "hidden-direct-key", nil
+		},
+	}, &stdout, &stderr))
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.LLM.APIKey)
+	assert.Equal(t, "hidden-direct-key", *loaded.LLM.APIKey)
+	assert.NotContains(t, stdout.String(), "hidden-direct-key")
+	assert.Contains(t, stdout.String(), "Onboarding complete")
+	assert.Empty(t, stderr.String())
+}
+
+func TestOnboardRequiresAPIKeyOnInteractiveInput(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	err := RunOnboard(context.Background(), ModelOptions{
+		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
+		Stdin:      strings.NewReader("1\ngpt-test\n"),
+		ReadSecret: func() (string, error) {
+			return "", nil
+		},
+	}, &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, apperrors.FormatUserFacing(err), "API key is required")
+	assert.Empty(t, stderr.String())
+}
+
+func TestOnboardLeavesInvalidConfigUntouchedWhenSetupFails(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	legacy := []byte(`{"execution":{"confirmBeforeExecute":true}}`)
+	require.NoError(t, os.WriteFile(cfgPath, legacy, 0o600))
+	var stdout, stderr bytes.Buffer
+	err := RunOnboard(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      strings.NewReader("1\ngpt-test\n"),
+		ReadSecret: func() (string, error) {
+			return "", nil
+		},
+	}, &stdout, &stderr)
+	require.Error(t, err)
+	current, readErr := os.ReadFile(cfgPath)
+	require.NoError(t, readErr)
+	assert.Equal(t, legacy, current)
+	_, backupErr := os.Stat(cfgPath + ".bak")
+	assert.True(t, os.IsNotExist(backupErr))
 }
 
 // --- Safety ---

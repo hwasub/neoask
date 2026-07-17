@@ -12,7 +12,7 @@ import (
 
 func TestRootSubcommandsRegistered(t *testing.T) {
 	root := buildRoot(io.Discard, io.Discard)
-	expected := []string{"ask", "model", "config", "history", "safety", "doctor", "version"}
+	expected := []string{"ask", "onboard", "model", "config", "history", "safety", "doctor", "version"}
 	for _, name := range expected {
 		t.Run(name, func(t *testing.T) {
 			cmd, _, err := root.Find([]string{name})
@@ -85,19 +85,21 @@ func TestRootInheritsAskFlags(t *testing.T) {
 
 func TestModelFlagsPresent(t *testing.T) {
 	root := buildRoot(io.Discard, io.Discard)
-	model, _, err := root.Find([]string{"model"})
-	require.NoError(t, err)
-
-	cases := map[string]string{
-		"non-interactive": "bool",
-		"provider":        "string",
-		"validate":        "bool",
-	}
-	for name, kind := range cases {
-		t.Run(name, func(t *testing.T) {
-			f := model.Flags().Lookup(name)
-			require.NotNil(t, f)
-			assert.Equal(t, kind, f.Value.Type())
+	for _, command := range []string{"model", "onboard"} {
+		command := command
+		t.Run(command, func(t *testing.T) {
+			model, _, err := root.Find([]string{command})
+			require.NoError(t, err)
+			cases := map[string]string{
+				"non-interactive": "bool",
+				"provider":        "string",
+				"validate":        "bool",
+			}
+			for name, kind := range cases {
+				f := model.Flags().Lookup(name)
+				require.NotNil(t, f)
+				assert.Equal(t, kind, f.Value.Type())
+			}
 		})
 	}
 }

@@ -39,6 +39,7 @@ func buildRoot(stdout, stderr io.Writer) *cobra.Command {
 	}
 
 	root.AddCommand(buildAskCommand(stdout, stderr))
+	root.AddCommand(buildOnboardCommand(stdout, stderr))
 	root.AddCommand(buildModelCommand(stdout, stderr))
 	root.AddCommand(buildConfigCommand(stdout, stderr))
 	root.AddCommand(buildHistoryCommand(stdout, stderr))

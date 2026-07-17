@@ -2,7 +2,7 @@
   "error.config.invalid_json": "Config file is not valid JSON: %s",
   "error.config.read_failed": "Unable to read config file: %s",
   "error.config.validation_failed": "Config file failed validation: %s",
-  "error.next_step.config": "Run `neoask model` to configure a provider.",
+  "error.next_step.config": "Run `neoask onboard` to repair or configure neoask.",
   "error.next_step.schema": "Run `neoask --verbose` to inspect the provider response, or `neoask model` to reconfigure.",
   "error.next_step.safety": "Run `neoask safety status` to inspect the native safety engine.",
   "error.next_step.execution": "Inspect the command output above and adjust the proposal with `Edit command`.",

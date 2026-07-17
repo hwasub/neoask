@@ -241,7 +241,7 @@ func Load(configPath string) (Config, error) {
 		if errors.As(err, &syntaxErr) {
 			return Config{}, apperrors.Config("error.config.invalid_json", configPath).WithCause(err)
 		}
-		return Config{}, apperrors.Schema("error.config.validation_failed", configPath).WithCause(err)
+		return Config{}, apperrors.Config("error.config.validation_failed", configPath).WithCause(err)
 	}
 	return cfg, nil
 }
@@ -267,7 +267,7 @@ func Save(configPath string, cfg Config) error {
 
 func parse(data []byte) (Config, error) {
 	if len(data) == 0 {
-		return Default(), nil
+		return Config{}, errors.New("config file is empty")
 	}
 	var raw rawConfig
 	dec := json.NewDecoder(bytes.NewReader(data))

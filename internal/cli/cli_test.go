@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/hwasub/neoask/internal/ask"
+	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,6 +38,7 @@ func TestSubcommandStubsExecuteWithoutError(t *testing.T) {
 	// until S6.
 	subs := [][]string{
 		{"model"},
+		{"onboard"},
 		{"config"},
 		{"config", "show"},
 		{"history"},
@@ -52,6 +56,24 @@ func TestSubcommandStubsExecuteWithoutError(t *testing.T) {
 			require.NoError(t, root.Execute())
 		})
 	}
+}
+
+func TestInvalidConfigErrorIsReturnedWithoutDuplicateRendering(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configPath := filepath.Join(home, ".config", "neoask", "config.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0o700))
+	require.NoError(t, os.WriteFile(configPath, []byte(`{"execution":{"confirmBeforeExecute":true}}`), 0o600))
+
+	var stdout, stderr bytes.Buffer
+	root := buildRoot(&stdout, &stderr)
+	root.SetArgs([]string{"config"})
+	err := root.Execute()
+	require.Error(t, err)
+	assert.Empty(t, stderr.String())
+	formatted := apperrors.FormatUserFacing(err)
+	assert.Equal(t, 1, strings.Count(formatted, "Config file failed validation"))
+	assert.Contains(t, formatted, "neoask onboard")
 }
 
 func TestHelpFlagOnSubcommand(t *testing.T) {

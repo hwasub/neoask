@@ -5,7 +5,7 @@
   "config.error.unknown_key": "Unknown config key: %s",
   "config.error.read_only_key": "Config key cannot be set directly: %s",
   "config.error.invalid_value": "Invalid value for %s: %s",
-  "config.error.api_key_inline_forbidden": "Refusing to write API key into config; set apiKeyEnv to an environment variable name instead.",
+  "config.error.api_key_inline_forbidden": "Refusing to accept an API key as a command argument because shell history may expose it; run `neoask onboard` or `neoask model` instead.",
 
   "shell.placeholder_prompt": "Value for %s",
   "shell.proposal.edited_explanation": "Edited command for %s.",

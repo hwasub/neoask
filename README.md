@@ -77,6 +77,23 @@ curl -fsSL https://raw.githubusercontent.com/hwasub/neoask/main/install.sh | sh
 iwr -useb https://raw.githubusercontent.com/hwasub/neoask/main/install.ps1 | iex
 ```
 
+## First-time setup
+
+Run the onboarding wizard before the first request:
+
+```sh
+neoask onboard
+```
+
+The wizard asks for the provider, model, API key, and an OpenAI-compatible
+base URL when applicable. API-key input is hidden on an interactive terminal,
+and the resulting config is written with `0600` permissions. If an existing
+config is invalid, neoask backs it up before saving the replacement.
+
+`neoask model` opens the same recoverable provider wizard for later changes.
+Passing a key through `neoask config set` is intentionally unsupported because
+command arguments can be retained in shell history.
+
 ## Build from source
 
 neoask is written in Go (1.26+). Clone and run:

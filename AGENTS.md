@@ -61,7 +61,7 @@ LLM HTTP is hand-rolled because OpenAI-compatible servers (OpenRouter, vLLM, lla
 
 These are locked. Do not relitigate without maintainer approval.
 
-- **Default LLM provider:** `openai-compatible` pointed at OpenRouter. Read `OPENROUTER_API_KEY` and (optionally) `OPENROUTER_API_MODEL` from the environment / `.env`. `BaseURL = https://openrouter.ai/api/v1`.
+- **Default LLM provider:** `openai-compatible` pointed at OpenRouter. Environment-based setup reads `OPENROUTER_API_KEY` and (optionally) `OPENROUTER_API_MODEL`. Interactive `onboard` / `model` setup accepts a hidden API-key prompt and may persist the key in the 0600 config file. `BaseURL = https://openrouter.ai/api/v1`.
 - **License:** Apache-2.0 for neoask.
 - **Distribution names:** the six release binaries (`neoask-darwin-arm64`, `neoask-darwin-x64`, `neoask-linux-x64`, `neoask-linux-arm64`, `neoask-linux-x64-musl`, `neoask-windows-x64.exe`) are pinned because `install.sh` / `install.ps1` resolve them by exact filename.
 
@@ -99,6 +99,7 @@ internal/
 - Safety details stay behind the `SafetyEngine` interface. Core flow code does not inspect native rules directly.
 - All OS-specific path resolution lives in `internal/paths`. Don't hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
 - All config reads go through `internal/config.Load`, which validates JSON and applies defaults.
+- `neoask onboard` is the first-run and config-recovery path. It accepts API keys through a no-echo TTY prompt, never through command arguments, and backs up a readable invalid config before replacement.
 
 ### 4.3 Side-effect boundaries
 

@@ -1,11 +1,14 @@
 package config
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	apperrors "github.com/hwasub/neoask/internal/errors"
 )
 
 func TestDefaultIsValid(t *testing.T) {
@@ -17,10 +20,9 @@ func TestDefaultIsValid(t *testing.T) {
 	assert.Equal(t, cfg.LLM, ClassifierModel(cfg))
 }
 
-func TestParseEmptyDataReturnsDefault(t *testing.T) {
-	cfg, err := parse([]byte{})
-	require.NoError(t, err)
-	assert.Equal(t, Default().UI, cfg.UI)
+func TestParseRejectsEmptyData(t *testing.T) {
+	_, err := parse([]byte{})
+	require.Error(t, err)
 }
 
 func TestParseMinimalLLMOverrides(t *testing.T) {
@@ -107,6 +109,20 @@ func TestLoadInvalidJSONReturnsConfigError(t *testing.T) {
 	require.NoError(t, writeFile(path, []byte("not json")))
 	_, err := Load(path)
 	require.Error(t, err)
+	var appErr *apperrors.Error
+	require.True(t, errors.As(err, &appErr))
+	assert.Equal(t, apperrors.KindConfig, appErr.Kind())
+}
+
+func TestLoadInvalidSchemaReturnsConfigError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, writeFile(path, []byte(`{"execution":{"confirmBeforeExecute":true}}`)))
+	_, err := Load(path)
+	require.Error(t, err)
+	var appErr *apperrors.Error
+	require.True(t, errors.As(err, &appErr))
+	assert.Equal(t, apperrors.KindConfig, appErr.Kind())
+	assert.Contains(t, apperrors.FormatUserFacing(err), "neoask onboard")
 }
 
 func TestMergeModelReplaces(t *testing.T) {
