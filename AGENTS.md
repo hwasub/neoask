@@ -283,3 +283,14 @@ If any of these is missing, the change is partial — say so in the PR descripti
 - **Standard commands** live in the `Makefile` and §13: `make build` (host binary → `dist/neoask`), `make test` (`go test ./... -race`), `make vet`, `make smoke`, and `./scripts/smoke.sh dist/neoask` for a fuller offline smoke.
 - **No services/DB/network needed for dev.** neoask is a single static CLI binary; the native safety engine is embedded. `go test`, `go vet`, `make build`, `make smoke`, `neoask safety check ...`, and `neoask doctor --offline` all run fully offline (LLM calls are mocked in tests).
 - **Full `ask` flow needs an LLM key.** A true end-to-end `neoask ask "..."` (proposal + reviewer) requires a reachable provider and API key — default is OpenRouter via `OPENROUTER_API_KEY` (optionally `OPENROUTER_API_MODEL`). Without a key, exercise the core offline: `neoask safety check '<cmd>'` (a `block`/`error` verdict exits 1) and `neoask doctor --offline`.
+- **Cloud LLM secrets.** The cloud environment provides `LLM_TOKEN` (API key), `LLM_MODEL`, and `LLM_ENDPOINT` (OpenAI-compatible base URL) as env vars. Configure neoask to use them with:
+
+  ```bash
+  ./dist/neoask config set llm.provider openai-compatible
+  ./dist/neoask config set llm.baseUrl "$LLM_ENDPOINT"
+  ./dist/neoask config set llm.model "$LLM_MODEL"
+  ./dist/neoask config set llm.apiKeyEnv LLM_TOKEN
+  ```
+
+  The config persists at `~/.config/neoask/config.json` (0600); if it is already present from a previous session, `neoask doctor` should report `LLM network validation: ok` without reconfiguring. The API key is never written to the config — it is read from the `LLM_TOKEN` env var at runtime via `apiKeyEnv`.
+- **Non-TTY testing gotchas.** When stdin is not a TTY, `ask` waits to read piped stdin as context and appears to hang; pass `--no-stdin` or redirect `< /dev/null`. In plain (non-TTY) mode the confirmation menu reads a number from stdin, so `echo 1 | ./dist/neoask --no-stdin "..."` selects Run and executes, `echo 5 | ...` cancels. Answer mode: `./dist/neoask --answer --no-stdin "..."`.
