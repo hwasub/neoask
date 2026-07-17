@@ -11,10 +11,11 @@ import (
 
 func TestWithStatusRunsRunner(t *testing.T) {
 	var out bytes.Buffer
-	got, err := WithStatus(context.Background(), "list files", "Asking model", &out, func(context.Context) (int, error) {
+	got, err := WithStatus(context.Background(), "Asking model", &out, func(context.Context) (int, error) {
 		return 42, nil
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 42, got)
 	assert.Contains(t, out.String(), "Asking model")
+	assert.NotContains(t, out.String(), "neoask")
 }

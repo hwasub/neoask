@@ -17,52 +17,17 @@ import (
 // PromptIO is the rich (bubbletea) implementation of ask.PromptIO.
 //
 // It is constructed by BuildRichPromptIO. Each method spins up a short-lived
-// tea.Program for that prompt, captures the result, and returns. The latest
-// proposal/safety/notes are remembered so subsequent prompts can render the
-// full proposal banner inside the prompt screen.
+// tea.Program for the interactive controls, captures the result, and returns.
+// Static proposal output is rendered separately so it is not redrawn on every
+// key press.
 type PromptIO struct {
-	in    io.Reader
-	out   io.Writer
-	width int
-
-	// Latest banner state, populated as Decision/PlaceholderDecision are
-	// invoked. Used to render the screen header inside follow-up prompts
-	// (Edit/Clarification/PlaceholderValues/FollowUp).
-	bannerRequest        string
-	bannerStdin          *llm.StdinContext
-	bannerProposal       *llm.CommandProposal
-	bannerClassification *classifier.Result
-	bannerNotes          []FollowUpNote
+	in  io.Reader
+	out io.Writer
 }
 
 // New constructs a PromptIO.
-//
-// `width` is the terminal width; 0 means "auto-detect inside the program".
-func New(in io.Reader, out io.Writer, width int) *PromptIO {
-	if width <= 0 {
-		width = 100
-	}
-	return &PromptIO{in: in, out: out, width: width}
-}
-
-// SetRequest is called by the runtime wiring once the request is known so the
-// banner shows it from the first prompt onwards.
-func (p *PromptIO) SetRequest(request string, stdin *llm.StdinContext) {
-	p.bannerRequest = request
-	p.bannerStdin = stdin
-}
-
-func (p *PromptIO) updateBanner(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) {
-	p.bannerProposal = proposal
-	p.bannerClassification = result
-	p.bannerNotes = append(p.bannerNotes[:0:0], notes...)
-}
-
-func (p *PromptIO) renderBanner() string {
-	if p.bannerProposal == nil {
-		return ""
-	}
-	return RenderProposal(p.width, p.bannerRequest, p.bannerProposal, p.bannerClassification, p.bannerStdin, p.bannerNotes)
+func New(in io.Reader, out io.Writer) *PromptIO {
+	return &PromptIO{in: in, out: out}
 }
 
 // Decision implements ask.PromptIO.Decision.
@@ -70,8 +35,6 @@ func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, prop
 	if err := ctx.Err(); err != nil {
 		return ask.Decision{}, err
 	}
-	notes := p.bannerNotes
-	p.updateBanner(proposal, result, notes)
 	choices := decisionChoices(result, proposal)
 	return p.runDecision(i18n.T("ui.rich.prompt.decision_title"), choices, proposal)
 }
@@ -81,8 +44,6 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 	if err := ctx.Err(); err != nil {
 		return ask.Decision{}, err
 	}
-	notes := p.bannerNotes
-	p.updateBanner(proposal, nil, notes)
 	choices := placeholderDecisionChoices(proposal)
 	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal)
 }
@@ -92,7 +53,7 @@ func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *ll
 	for i, c := range choices {
 		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value)}
 	}
-	model := screens.NewChoiceModel(p.renderBanner(), title, view)
+	model := screens.NewChoiceModel("", title, view)
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
 		return ask.Decision{}, err
@@ -127,7 +88,7 @@ func (p *PromptIO) selectAlternative(proposal *llm.CommandProposal) (int, error)
 			Hotkey: strconv.Itoa(i + 1),
 		}
 	}
-	model := screens.NewChoiceModel(p.renderBanner(), i18n.T("ui.rich.prompt.alternative_title"), view)
+	model := screens.NewChoiceModel("", i18n.T("ui.rich.prompt.alternative_title"), view)
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
 		return 0, err
@@ -145,7 +106,7 @@ func (p *PromptIO) Edit(ctx context.Context, current string) (string, error) {
 		return "", err
 	}
 	model := screens.NewTextInputModel(
-		p.renderBanner(),
+		"",
 		i18n.T("ui.rich.prompt.edit_title"),
 		i18n.T("ui.rich.prompt.edit_description"),
 		current,
@@ -173,7 +134,7 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 	}
 	if len(options) == 0 {
 		model := screens.NewTextInputModel(
-			p.renderBanner(),
+			"",
 			question,
 			"",
 			"",
@@ -204,7 +165,7 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 		Value:  otherSentinel,
 		Hotkey: strconv.Itoa(len(options) + 1),
 	})
-	model := screens.NewChoiceModel(p.renderBanner(), question, view)
+	model := screens.NewChoiceModel("", question, view)
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
 		return "", err
@@ -216,7 +177,7 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 	chosen := view[cm.SelectedIndex()]
 	if chosen.Value == otherSentinel {
 		freeModel := screens.NewTextInputModel(
-			p.renderBanner(),
+			"",
 			i18n.T("ui.plain.clarification.option_other"),
 			"",
 			"",
@@ -253,7 +214,7 @@ func (p *PromptIO) PlaceholderValues(ctx context.Context, placeholders []llm.Com
 		}
 		fields[i] = screens.PlaceholderField{Name: ph.Name, Description: desc, Default: def}
 	}
-	model := screens.NewPlaceholderFormModel(p.renderBanner(), fields)
+	model := screens.NewPlaceholderFormModel("", fields)
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
 		return nil, err
@@ -271,7 +232,7 @@ func (p *PromptIO) FollowUp(ctx context.Context) (string, error) {
 		return "", err
 	}
 	model := screens.NewTextInputModel(
-		p.renderBanner(),
+		"",
 		i18n.T("ui.rich.prompt.follow_up_title"),
 		"",
 		"",

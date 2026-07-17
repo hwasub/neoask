@@ -47,18 +47,21 @@ func unresolvedPlaceholders(proposal *llm.CommandProposal) []llm.CommandPlacehol
 // FollowUpNote is an alias of ask.FollowUpNote.
 type FollowUpNote = ask.FollowUpNote
 
-// WidthThreshold is the cutoff above which the proposal/safety panes lay
-// out side-by-side.
-const WidthThreshold = 96
+const (
+	// WidthThreshold is the cutoff above which the proposal/classification
+	// panes lay out side-by-side.
+	WidthThreshold          = 110
+	classificationPaneWidth = 40
+)
 
-// frameWidth clamps the usable frame width to [60, 120] and reserves 2 cols.
+// frameWidth clamps the usable frame width to [60, 140] and reserves 2 cols.
 func frameWidth(termWidth int) int {
 	w := termWidth - 2
 	if w < 60 {
 		w = 60
 	}
-	if w > 120 {
-		w = 120
+	if w > 140 {
+		w = 140
 	}
 	return w
 }
@@ -101,16 +104,25 @@ type proposalLayout struct {
 	horizontal bool
 }
 
+func contentWidth(total int, style lipgloss.Style) int {
+	width := total - style.GetHorizontalFrameSize()
+	if width < 1 {
+		return 1
+	}
+	return width
+}
+
 // computeProposalLayout selects pane widths and orientation. The right pane
-// is fixed at 34 cols when present; the left fills the rest minus padding.
+// stays wide enough for classification labels; the left fills the remainder.
 func computeProposalLayout(termWidth int) proposalLayout {
 	fw := frameWidth(termWidth)
 	wide := termWidth >= WidthThreshold
-	const rightPaneWidth = 34
-	leftWidth := fw - 4
+	bodyWidth := contentWidth(fw, defaultStyles.Frame)
+	leftTotalWidth := bodyWidth
 	if wide {
-		leftWidth = fw - rightPaneWidth - 6
+		leftTotalWidth -= classificationPaneWidth + 2
 	}
+	leftWidth := contentWidth(leftTotalWidth, defaultStyles.Panel)
 	return proposalLayout{frameWidth: fw, leftWidth: leftWidth, horizontal: wide}
 }
 
@@ -137,7 +149,7 @@ func RenderProposal(
 	}
 	parts = append(parts, "", body)
 
-	return defaultStyles.Frame.Width(layout.frameWidth).
+	return defaultStyles.Frame.Width(contentWidth(layout.frameWidth, defaultStyles.Frame)).
 		Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
 }
 
@@ -159,7 +171,7 @@ func buildProposalPane(proposal *llm.CommandProposal, notes []FollowUpNote, widt
 	lines = append(lines,
 		defaultStyles.Heading.Render(i18n.T("ui.rich.heading.proposed_command")),
 		"",
-		defaultStyles.Panel.Render(RenderCommand(proposal.Command)),
+		defaultStyles.CommandBlock.Width(contentWidth(width, defaultStyles.CommandBlock)).Render(RenderCommand(proposal.Command)),
 		"",
 		defaultStyles.Heading.Render(i18n.T("ui.rich.heading.explanation")),
 		proposal.Explanation,
@@ -211,18 +223,16 @@ func buildClassificationPane(result *classifier.Result, placeholdersPending bool
 			i18n.T("ui.rich.label.classification_pending"),
 			defaultStyles.Muted.Render(i18n.T("ui.rich.label.fill_required_first")),
 		}
-		return defaultStyles.SafetyPane.Render(lipgloss.JoinVertical(lipgloss.Left, body...))
+		return defaultStyles.SafetyPane.Width(contentWidth(classificationPaneWidth, defaultStyles.SafetyPane)).Render(lipgloss.JoinVertical(lipgloss.Left, body...))
 	}
 
 	verdictStr := string(result.Verdict)
 	verdictBadge := lipgloss.NewStyle().Foreground(verdictColor(verdictStr)).Bold(true).
 		Render(strings.ToUpper(verdictStr))
-	lines := []string{heading,
-		i18n.T("ui.rich.label.result") + " " + verdictBadge,
-	}
-	lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.native"))+" "+strings.ToUpper(string(result.Native.Verdict)))
+	lines := []string{heading + "  " + verdictBadge}
+	lines = append(lines, defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.native"))+"  "+strings.ToUpper(string(result.Native.Verdict)))
 	if len(result.Native.Findings) == 0 {
-		lines = append(lines, i18n.T("ui.rich.label.no_issues"))
+		lines[len(lines)-1] += defaultStyles.Muted.Render(" · " + i18n.T("ui.rich.label.no_issues"))
 	} else if len(result.Native.Findings) == 1 {
 		lines = append(lines, i18n.T("ui.rich.label.findings_one", len(result.Native.Findings)))
 	} else {
@@ -230,9 +240,9 @@ func buildClassificationPane(result *classifier.Result, placeholdersPending bool
 	}
 	for _, f := range result.Native.Findings {
 		ruleStyle := lipgloss.NewStyle().Foreground(severityColor(string(f.Severity)))
-		lines = append(lines, "", ruleStyle.Render(f.RuleID), defaultStyles.Muted.Render(f.Message))
+		lines = append(lines, ruleStyle.Render(f.RuleID), defaultStyles.Muted.Render(f.Message))
 	}
-	if result.Native.Source != "" {
+	if result.Native.Source != "" && result.Native.Source != "native" {
 		lines = append(lines, defaultStyles.Muted.Render(i18n.T("ui.rich.label.source")+" "+result.Native.Source))
 	}
 	if result.NativeError != "" {
@@ -240,15 +250,13 @@ func buildClassificationPane(result *classifier.Result, placeholdersPending bool
 	}
 	if result.LLM != nil {
 		lines = append(lines,
-			"",
-			defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.llm")),
-			i18n.T("ui.rich.label.risk")+" "+strings.ToUpper(string(result.LLM.RiskLevel)),
+			defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.llm"))+"  "+strings.ToUpper(string(result.LLM.Outcome))+
+				defaultStyles.Muted.Render(" · "+i18n.T("ui.rich.label.risk")+" "+strings.ToUpper(string(result.LLM.RiskLevel))),
 			i18n.T("ui.rich.label.authorization")+" "+strings.ToUpper(string(result.LLM.Authorization)),
-			i18n.T("ui.rich.label.outcome")+" "+strings.ToUpper(string(result.LLM.Outcome)),
 			defaultStyles.Muted.Render(renderClassificationText(result.LLM.Rationale)),
 		)
 	} else {
-		lines = append(lines, "", defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.llm")), i18n.T("ui.rich.label.unavailable"))
+		lines = append(lines, defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.label.llm"))+"  "+i18n.T("ui.rich.label.unavailable"))
 	}
 	if result.LLMError != "" {
 		lines = append(lines, defaultStyles.Muted.Render(renderClassificationText(result.LLMError)))
@@ -262,7 +270,7 @@ func buildClassificationPane(result *classifier.Result, placeholdersPending bool
 	if result.Verdict == classifier.VerdictError {
 		lines = append(lines, lipgloss.NewStyle().Foreground(colorBlock).Render(i18n.T("ui.rich.label.classification_error")))
 	}
-	return defaultStyles.SafetyPane.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	return defaultStyles.SafetyPane.Width(contentWidth(classificationPaneWidth, defaultStyles.SafetyPane)).Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
 
 // RenderAnswer is the rich analogue of plain.RenderAnswer. flow.go invokes
@@ -290,7 +298,7 @@ func RenderAnswer(width int, answer *llm.AnswerResponse) string {
 			parts = append(parts, lipgloss.NewStyle().Foreground(colorWarn).Render("  "+w))
 		}
 	}
-	return defaultStyles.Frame.Width(fw).Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+	return defaultStyles.Frame.Width(contentWidth(fw, defaultStyles.Frame)).Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
 }
 
 // formatBytes is duplicated from plain.FormatBytes to avoid an import cycle.
@@ -305,5 +313,10 @@ func formatBytes(b int) string {
 }
 
 func renderClassificationText(value string) string {
-	return redact.TruncateUTF8(redact.Text(value), 1000)
+	const maxBytes = 160
+	value = redact.Text(value)
+	if len(value) <= maxBytes {
+		return value
+	}
+	return strings.TrimSpace(redact.TruncateUTF8(value, maxBytes-len("…"))) + "…"
 }

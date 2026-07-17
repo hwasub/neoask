@@ -41,8 +41,8 @@ type Runtime struct {
 	AppendHistory func(entry history.Entry) error
 	Execute       func(ctx context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error)
 
-	// Renderer turns a proposal+safety+followUpNotes triple into a string for
-	// the plain UI banner. Required.
+	// Renderer turns a proposal+safety+followUpNotes triple into the selected
+	// UI's static proposal banner. Required.
 	Renderer func(proposal *llm.CommandProposal, result *classifier.Result, followUpNotes []FollowUpNote) string
 
 	// AnswerRenderer renders an AnswerResponse for answer-mode runs.

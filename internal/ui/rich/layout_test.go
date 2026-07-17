@@ -1,9 +1,11 @@
 package rich
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/require"
 
 	"github.com/hwasub/neoask/internal/classifier"
@@ -96,6 +98,43 @@ func TestLayoutWidth120IsRow(t *testing.T) {
 		delta = -delta
 	}
 	require.LessOrEqual(t, delta, 4)
+}
+
+func TestWideLayoutFitsInsideFrameContent(t *testing.T) {
+	layout := computeProposalLayout(120)
+	frameContentWidth := contentWidth(layout.frameWidth, defaultStyles.Frame)
+	leftTotalWidth := layout.leftWidth + defaultStyles.Panel.GetHorizontalFrameSize()
+
+	require.True(t, layout.horizontal)
+	require.Equal(t, frameContentWidth, leftTotalWidth+2+classificationPaneWidth)
+}
+
+func TestRenderProposalStaysWithinTerminalWidth(t *testing.T) {
+	proposal := sampleProposal()
+	proposal.Explanation = strings.Repeat("현재 폴더를 안전하게 확인합니다. ", 8)
+	result := richClassification(classifier.VerdictAllow, safety.SafetyCheckResult{
+		Verdict: safety.VerdictAllow,
+		Source:  "native",
+	})
+	result.LLM.Rationale = strings.Repeat("This is a read-only command with no destructive side effects. ", 20)
+
+	for _, width := range []int{80, 120, 160} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			out := RenderProposal(width, "현재 폴더의 파일목록보기", proposal, result, nil, nil)
+			for _, line := range strings.Split(out, "\n") {
+				require.LessOrEqual(t, lipgloss.Width(line), width)
+			}
+		})
+	}
+}
+
+func TestRenderClassificationRationaleIsBounded(t *testing.T) {
+	result := richClassification(classifier.VerdictAllow, safety.SafetyCheckResult{Verdict: safety.VerdictAllow})
+	result.LLM.Rationale = strings.Repeat("long rationale ", 100)
+
+	out := RenderProposal(120, "list files", sampleProposal(), result, nil, nil)
+	require.NotContains(t, out, strings.Repeat("long rationale ", 20))
+	require.Contains(t, out, "…")
 }
 
 func richClassification(verdict classifier.Verdict, native safety.SafetyCheckResult) *classifier.Result {

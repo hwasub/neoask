@@ -18,19 +18,20 @@ var (
 
 // styles bundles the named lipgloss styles used across screens.
 type styles struct {
-	Header     lipgloss.Style
-	HeaderTag  lipgloss.Style
-	Muted      lipgloss.Style
-	Heading    lipgloss.Style
-	Command    lipgloss.Style
-	Token      lipgloss.Style
-	Frame      lipgloss.Style
-	Panel      lipgloss.Style
-	SafetyPane lipgloss.Style
-	HotkeyTag  lipgloss.Style
-	Cursor     lipgloss.Style
-	HelpLine   lipgloss.Style
-	Error      lipgloss.Style
+	Header       lipgloss.Style
+	HeaderTag    lipgloss.Style
+	Muted        lipgloss.Style
+	Heading      lipgloss.Style
+	Command      lipgloss.Style
+	CommandBlock lipgloss.Style
+	Token        lipgloss.Style
+	Frame        lipgloss.Style
+	Panel        lipgloss.Style
+	SafetyPane   lipgloss.Style
+	HotkeyTag    lipgloss.Style
+	Cursor       lipgloss.Style
+	HelpLine     lipgloss.Style
+	Error        lipgloss.Style
 }
 
 // defaultStyles constructs the canonical style palette. Held as a package
@@ -41,7 +42,12 @@ var defaultStyles = styles{
 	Muted:     lipgloss.NewStyle().Foreground(colorMuted),
 	Heading:   lipgloss.NewStyle().Foreground(colorWhite).Bold(true),
 	Command:   lipgloss.NewStyle().Foreground(colorPrimary),
-	Token:     lipgloss.NewStyle().Foreground(colorAccent).Bold(true),
+	CommandBlock: lipgloss.NewStyle().
+		BorderStyle(lipgloss.ThickBorder()).
+		BorderForeground(colorPrimary).
+		BorderLeft(true).
+		PaddingLeft(1),
+	Token: lipgloss.NewStyle().Foreground(colorAccent).Bold(true),
 	Frame: lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
 		BorderForeground(colorMuted).
@@ -53,8 +59,7 @@ var defaultStyles = styles{
 	SafetyPane: lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
 		BorderForeground(colorMuted).
-		Padding(0, 1).
-		Width(34),
+		Padding(0, 1),
 	HotkeyTag: lipgloss.NewStyle().Foreground(colorAccent),
 	Cursor:    lipgloss.NewStyle().Foreground(colorPrimary),
 	HelpLine:  lipgloss.NewStyle().Foreground(colorMuted),

@@ -119,7 +119,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		Stdin:        stdinCtx,
 		LLM:          backend,
 		Classifier: &statusCommandClassifier{
-			inner: commandClassifier, mode: uiMode, request: request,
+			inner: commandClassifier, mode: uiMode,
 			stream: stderr, isTTY: isStderrTTY(),
 		},
 		Output:         stdout,
@@ -145,7 +145,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	}
 
 	if mode == llm.ModeAnswer {
-		ans, err := withStatus(ctx, uiMode, request, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.AnswerResponse, error) {
+		ans, err := withStatus(ctx, uiMode, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.AnswerResponse, error) {
 			return backend.GenerateAnswer(ctx, input)
 		})
 		if err != nil {
@@ -153,7 +153,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		}
 		return ask.RunAnswerMode(ctx, rt, ans)
 	}
-	proposal, err := withStatus(ctx, uiMode, request, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.CommandProposal, error) {
+	proposal, err := withStatus(ctx, uiMode, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.CommandProposal, error) {
 		return backend.GenerateCommandProposal(ctx, input)
 	})
 	if err != nil {
@@ -163,16 +163,15 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 }
 
 type statusCommandClassifier struct {
-	inner   classifier.CommandClassifier
-	mode    ui.Mode
-	request string
-	stream  io.Writer
-	isTTY   bool
+	inner  classifier.CommandClassifier
+	mode   ui.Mode
+	stream io.Writer
+	isTTY  bool
 }
 
 func (s *statusCommandClassifier) ClassifyCommand(ctx context.Context, input classifier.ReviewInput) classifier.Result {
 	var completed classifier.Result
-	result, err := withStatus(ctx, s.mode, s.request, plain.CheckingClassificationLabel(), s.stream, s.isTTY, func(ctx context.Context) (classifier.Result, error) {
+	result, err := withStatus(ctx, s.mode, plain.CheckingClassificationLabel(), s.stream, s.isTTY, func(ctx context.Context) (classifier.Result, error) {
 		completed = s.inner.ClassifyCommand(ctx, input)
 		return completed, nil
 	})
@@ -210,7 +209,6 @@ func effectiveStdinConfig(stdin config.StdinConfig, options ask.AskCliOptions) c
 func withStatus[T any](
 	ctx context.Context,
 	mode ui.Mode,
-	request string,
 	label string,
 	stream io.Writer,
 	isTTY bool,
@@ -220,7 +218,7 @@ func withStatus[T any](
 	case ui.ModePlain:
 		return plain.WithStatus(ctx, label, stream, isTTY, runner)
 	case ui.ModeRich:
-		return rich.WithStatus(ctx, request, label, stream, runner)
+		return rich.WithStatus(ctx, label, stream, runner)
 	default:
 		return runner(ctx)
 	}

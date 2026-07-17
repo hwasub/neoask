@@ -31,10 +31,9 @@ type BuildOptions struct {
 // Built bundles the constructed PromptIO + matching renderers.
 //
 // The renderers produce strings that internal/ask flow.go prints through
-// runtime.Output BEFORE each prompt is invoked. In rich mode we return
-// always-empty strings: the rich PromptIO renders the banner inside its own
-// program. The proposal/safety/notes are still threaded through to the
-// PromptIO for the screen header.
+// runtime.Output before each prompt is invoked. Rich prompts only redraw the
+// interactive controls, so the larger proposal banner remains stable in the
+// terminal scrollback.
 //
 // `Rich` is the *rich.PromptIO (which directly satisfies ask.PromptIO) when
 // Mode == "rich"; nil otherwise. `Plain` is the ask.PromptIO returned by
@@ -57,13 +56,9 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 	if !(opts.StdinIsTTY && opts.StdoutIsTTY && opts.StderrIsTTY) {
 		return buildPlainFallback(opts)
 	}
-	pio := New(opts.Stdin, opts.Stderr, opts.Width)
-	pio.SetRequest(opts.Request, opts.StdinCtx)
-	// Track the latest banner state so subsequent prompts can render the
-	// proposal+safety pane as their header.
+	pio := New(opts.Stdin, opts.Stderr)
 	bannerRenderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
-		pio.updateBanner(proposal, result, notes)
-		return "" // rich UI emits banners through the program, not stdout
+		return RenderProposal(opts.Width, opts.Request, proposal, result, opts.StdinCtx, notes)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		// Answer mode is short-lived; for rich mode we render once to
