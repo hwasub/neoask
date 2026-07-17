@@ -293,4 +293,5 @@ If any of these is missing, the change is partial — say so in the PR descripti
   ```
 
   The config persists at `~/.config/neoask/config.json` (0600); if it is already present from a previous session, `neoask doctor` should report `LLM network validation: ok` without reconfiguring. The API key is never written to the config — it is read from the `LLM_TOKEN` env var at runtime via `apiKeyEnv`.
+- **Desktop terminal does not inherit secrets.** GUI terminal sessions on the VM desktop do not receive the injected secret env vars (`LLM_TOKEN` etc.); agent shell sessions do. For GUI-based testing, export the secrets into that terminal first.
 - **Non-TTY testing gotchas.** When stdin is not a TTY, `ask` waits to read piped stdin as context and appears to hang; pass `--no-stdin` or redirect `< /dev/null`. In plain (non-TTY) mode the confirmation menu reads a number from stdin, so `echo 1 | ./dist/neoask --no-stdin "..."` selects Run and executes, `echo 5 | ...` cancels. Answer mode: `./dist/neoask --answer --no-stdin "..."`.
