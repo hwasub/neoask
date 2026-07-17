@@ -88,18 +88,21 @@ func RunHistoryList(opts HistoryOptions, stdout, stderr io.Writer) error {
 	if len(filtered) > limit {
 		filtered = filtered[len(filtered)-limit:]
 	}
+	fmt.Fprintf(stdout, i18n.T("history.list.header")+"\n",
+		i18n.T("history.list.header.when"),
+		i18n.T("history.list.header.id"),
+		i18n.T("history.list.header.decision"),
+		i18n.T("history.list.header.mode"),
+		i18n.T("history.list.header.prompt"),
+	)
 	nowAt := now()
 	for i := len(filtered) - 1; i >= 0; i-- {
 		entry := filtered[i]
 		when := FormatRelativeTime(entry.Timestamp, nowAt)
-		shortID := entry.ID
-		if len(shortID) > 8 {
-			shortID = shortID[:8]
-		}
 		fmt.Fprintf(stdout, "%-12s  %s  %-11s %-7s %s\n",
 			when,
-			shortID,
-			string(entry.Decision),
+			shortHistoryID(entry.ID),
+			formatHistoryDecision(entry.Decision),
 			entry.ResponseMode,
 			truncate(entry.UserPrompt, 80),
 		)
@@ -107,7 +110,7 @@ func RunHistoryList(opts HistoryOptions, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// RunHistoryShow renders one entry by ID.
+// RunHistoryShow renders one entry by ID or unambiguous prefix.
 func RunHistoryShow(opts HistoryOptions, id string, stdout, stderr io.Writer) error {
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
@@ -119,15 +122,25 @@ func RunHistoryShow(opts HistoryOptions, id string, stdout, stderr io.Writer) er
 		fmt.Fprintln(stderr, err.Error())
 		return err
 	}
+	var matches []history.Entry
 	for _, e := range entries {
-		if e.ID == id {
-			body, _ := json.MarshalIndent(e, "", "  ")
-			fmt.Fprintln(stdout, redact.Text(string(body)))
-			return nil
+		if historyIDMatches(e.ID, id) {
+			matches = append(matches, e)
 		}
 	}
-	fmt.Fprintln(stdout, i18n.T("history.error.no_entries_match"))
-	return nil
+	switch len(matches) {
+	case 0:
+		fmt.Fprintln(stdout, i18n.T("history.error.no_entries_match"))
+		return nil
+	case 1:
+		body, _ := json.MarshalIndent(matches[0], "", "  ")
+		fmt.Fprintln(stdout, redact.Text(string(body)))
+		return nil
+	default:
+		e := apperrors.Config("history.error.ambiguous_id", id)
+		fmt.Fprintln(stderr, e.Error())
+		return e
+	}
 }
 
 // RunHistoryClear truncates the history file to empty.
@@ -141,8 +154,7 @@ func RunHistoryClear(opts HistoryOptions, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, err.Error())
 		return err
 	}
-	fmt.Fprintln(stdout, i18n.T("history.relative.now"))
-	// Best-effort message; specific success string lives in i18n if needed.
+	fmt.Fprintln(stdout, i18n.T("history.clear.success"))
 	return nil
 }
 
@@ -195,6 +207,84 @@ func FormatRelativeTime(timestamp string, now time.Time) string {
 	}
 	years := days / 365
 	return i18n.T("history.relative.years", years)
+}
+
+func formatHistoryDecision(decision history.Decision) string {
+	switch decision {
+	case history.DecisionRan:
+		return i18n.T("history.decision.ran")
+	case history.DecisionCancelled:
+		return i18n.T("history.decision.cancelled")
+	case history.DecisionBlocked:
+		return i18n.T("history.decision.blocked")
+	case history.DecisionFollowedUp:
+		return i18n.T("history.decision.followed_up")
+	case history.DecisionEdited:
+		return i18n.T("history.decision.edited")
+	case history.DecisionAnswered:
+		return i18n.T("history.decision.answered")
+	default:
+		return string(decision)
+	}
+}
+
+func shortHistoryID(id string) string {
+	if uuidPart := trailingUUID(id); uuidPart != "" {
+		return uuidPart[:8]
+	}
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+func historyIDMatches(entryID, query string) bool {
+	if query == "" {
+		return false
+	}
+	if entryID == query {
+		return true
+	}
+	if len(query) < 8 {
+		return false
+	}
+	if strings.HasPrefix(entryID, query) {
+		return true
+	}
+	if uuidPart := trailingUUID(entryID); uuidPart != "" {
+		return strings.HasPrefix(uuidPart, query)
+	}
+	return false
+}
+
+func trailingUUID(id string) string {
+	if len(id) < 36 {
+		return ""
+	}
+	candidate := id[len(id)-36:]
+	if looksLikeUUID(candidate) {
+		return candidate
+	}
+	return ""
+}
+
+func looksLikeUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for i, r := range value {
+		switch i {
+		case 8, 13, 18, 23:
+			if r != '-' {
+				return false
+			}
+		default:
+			if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func truncate(s string, max int) string {

@@ -306,9 +306,10 @@ type choiceEntry struct {
 func decisionChoices(result *classifier.Result, policyChoices []decisionpolicy.Choice) []choiceEntry {
 	choices := adaptDecisionChoices(policyChoices)
 	if result != nil && ask.RequiresHighRiskConfirmation(result) {
+		phrase := ask.HighRiskConfirmationPhrase(result)
 		for index := range choices {
 			if ask.DecisionType(choices[index].value) == ask.DecisionRun {
-				choices[index].hint = i18n.T("ui.rich.choice.confirmation_required")
+				choices[index].hint = i18n.T("ui.rich.choice.confirmation_required", phrase)
 			}
 		}
 	}

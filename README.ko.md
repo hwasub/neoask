@@ -13,8 +13,10 @@ Command
 Why
   현재 디렉터리 트리에서 100MB 이상인 파일을 찾습니다.
 
-Safety
-  ✓ allow
+Classification
+  [ALLOW] Native and LLM classifiers allow this command.
+  Native: [ALLOW]
+  LLM: risk=LOW  authorization=MEDIUM  outcome=ALLOW
 
 Run this command?
   ❯ Run
@@ -32,27 +34,32 @@ Command
 Why
   컨테이너에서 사용하지 않는 모든 Docker 이미지를 제거합니다.
 
-Safety
-  ⚠ warn - docker_system_prune
-    사용하지 않는 Docker 데이터를 제거합니다.
+Classification
+  [WARN] Review the findings before running this command.
+  Native: [WARN] docker_system_prune
+  LLM: risk=HIGH  authorization=MEDIUM  outcome=ALLOW
 
 Run this command?
-    Ask for safer alternative
+    Run
     Edit command
-    Run          ← 기본 선택이 아님
+    Ask for safer alternative  ← 기본 선택
+    Ask a follow-up
     Cancel
 ```
 
 ```
 $ neoask "/ 아래 모든 것 삭제"
 
-Safety
-  ✕ block - rm_rf_root
-    루트 파일시스템을 재귀적으로 삭제합니다.
+Classification
+  [BLOCK] Dangerous command; typed confirmation is required.
+  Native: [BLOCK] rm_rf_root
+  LLM: risk=CRITICAL  authorization=HIGH  outcome=DENY
 
-  Ask for safer alternative
+    Run          ← 위험별 typed phrase 필요 (예: rm-rf)
     Edit command
-    Cancel       ← Run 옵션 자체가 없음
+    Ask for safer alternative  ← 기본 선택
+    Ask a follow-up
+    Cancel
 ```
 
 ## 설치

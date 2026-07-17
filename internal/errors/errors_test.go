@@ -50,6 +50,18 @@ func TestUserCancelledHasNoNextStep(t *testing.T) {
 	assert.NotContains(t, out, "Run `neoask")
 }
 
+func TestIsUserCancelled(t *testing.T) {
+	assert.True(t, IsUserCancelled(UserCancelled("")))
+	assert.False(t, IsUserCancelled(Config("error.config.read_failed", "/p")))
+	assert.False(t, IsUserCancelled(errors.New("nope")))
+}
+
+func TestBriefUsesFirstLine(t *testing.T) {
+	e := LLM("error.ask.proposal_failed", "inner detail\n\nReason: nested")
+	assert.Equal(t, "Failed to generate command proposal.", Brief(e))
+	assert.Equal(t, "plain message", Brief(errors.New("plain message\nmore")))
+}
+
 func TestPlainErrorPassthrough(t *testing.T) {
 	plain := errors.New("plain message")
 	assert.Equal(t, "plain message", FormatUserFacing(plain))

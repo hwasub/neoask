@@ -87,13 +87,20 @@ func buildPlain(opts SelectOptions) (
 	Mode,
 ) {
 	plainIO := plain.New(opts.Stdin, opts.Stderr)
+	proposalRenderer := func(proposal *llm.CommandProposal, notes []ask.FollowUpNote, _ *ask.CommandChange) string {
+		return plain.RenderProposal(proposal, nil, opts.StdinCtx, notes)
+	}
 	renderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []ask.FollowUpNote) string {
-		return plain.RenderProposal(proposal, result, opts.StdinCtx, notes)
+		if result == nil {
+			return plain.RenderProposal(proposal, nil, opts.StdinCtx, notes)
+		}
+		// Proposal already printed via ProposalRenderer; only append classification.
+		return plain.RenderClassification(*result)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
 		return plain.RenderAnswer(answer, nil)
 	}
-	return plainIO, nil, renderer, answerRenderer, ModePlain
+	return plainIO, proposalRenderer, renderer, answerRenderer, ModePlain
 }
 
 // useRichUI returns true when rich UI should be used. See the package doc for

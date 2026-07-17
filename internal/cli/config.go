@@ -40,9 +40,17 @@ func buildConfigCommand(stdout, stderr io.Writer) *cobra.Command {
 		&cobra.Command{
 			Use:   "set <key> <value>",
 			Short: i18n.T("cli.cmd.config.set.short"),
+			Long:  i18n.T("cli.cmd.config.set.long"),
 			Args:  cobra.ExactArgs(2),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return commands.RunConfigSet(commands.ConfigOptions{}, args[0], args[1], stdout, stderr)
+			},
+		},
+		&cobra.Command{
+			Use:   "keys",
+			Short: i18n.T("cli.cmd.config.keys.short"),
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				return commands.RunConfigKeys(commands.ConfigOptions{}, stdout)
 			},
 		},
 		&cobra.Command{

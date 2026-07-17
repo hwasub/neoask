@@ -138,6 +138,7 @@ func TestUI2RenderWithoutTTY(t *testing.T) {
 	out := RenderProposal(p, nil, nil, nil)
 	// pending safety should appear when result is nil.
 	assert.Contains(t, out, i18n.T("ui.plain.proposal.pending_label"))
+	assert.Contains(t, out, i18n.T("ui.plain.proposal.analyzing_message"))
 }
 
 func TestRenderAnswerFormatsCitationsAndWarnings(t *testing.T) {

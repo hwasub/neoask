@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -57,7 +58,7 @@ func RunConfigGet(opts ConfigOptions, key string, stdout, stderr io.Writer) erro
 	}
 	value, ok := lookupConfigKey(cfg, key)
 	if !ok {
-		return apperrors.Config("config.error.unknown_key", key)
+		return apperrors.Config("config.error.unknown_key", key, strings.Join(KnownConfigKeys(), ", "))
 	}
 	if isAPIKeyKey(key) {
 		// Never echo a stored API key, even to stdout.
@@ -174,12 +175,31 @@ func lookupConfigKey(cfg config.Config, key string) (any, bool) {
 func setConfigKey(cfg *config.Config, key, raw string) error {
 	apply, ok := configKeySetters[key]
 	if !ok {
-		return apperrors.Config("config.error.unknown_key", key)
+		return apperrors.Config("config.error.unknown_key", key, strings.Join(KnownConfigKeys(), ", "))
 	}
 	if !apply(cfg, raw) {
 		return apperrors.Config("config.error.invalid_value", key, raw)
 	}
 	return nil
+}
+
+// RunConfigKeys lists the dotted keys accepted by `neoask config set`.
+func RunConfigKeys(_ ConfigOptions, stdout io.Writer) error {
+	fmt.Fprintln(stdout, i18n.T("config.keys.header"))
+	for _, key := range KnownConfigKeys() {
+		fmt.Fprintln(stdout, "  "+key)
+	}
+	return nil
+}
+
+// KnownConfigKeys returns the sorted list of settable config keys.
+func KnownConfigKeys() []string {
+	keys := make([]string, 0, len(configKeySetters))
+	for key := range configKeySetters {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // keySetter writes raw into cfg and returns false on a parse / range error.
@@ -259,9 +279,8 @@ var configKeySetters = map[string]keySetter{
 	"history.maxStdoutPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStdoutPreviewBytes = v }),
 	"history.maxStderrPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStderrPreviewBytes = v }),
 
-	"ui.mode":    setEnum(func(c *config.Config, v string) { c.UI.Mode = v }, "auto", "rich", "plain"),
-	"ui.color":   setEnum(func(c *config.Config, v string) { c.UI.Color = v }, "auto", "always", "never"),
-	"ui.compact": setBool(func(c *config.Config, v bool) { c.UI.Compact = v }),
+	"ui.mode":  setEnum(func(c *config.Config, v string) { c.UI.Mode = v }, "auto", "rich", "plain"),
+	"ui.color": setEnum(func(c *config.Config, v string) { c.UI.Color = v }, "auto", "always", "never"),
 }
 
 func parseBool(s string) (bool, error) {

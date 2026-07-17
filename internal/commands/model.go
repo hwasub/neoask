@@ -28,6 +28,8 @@ type ModelOptions struct {
 	Stdin io.Reader
 	// ReadSecret reads a hidden API key from an interactive terminal.
 	ReadSecret func() (string, error)
+	// LookupEnv optionally overrides os.LookupEnv (used by tests).
+	LookupEnv func(key string) (string, bool)
 	// Validate, when true, runs ValidateConfig() on the new backend before save.
 	Validate bool
 	// LLMBuilder allows tests to inject a fake backend.
@@ -81,7 +83,7 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 				return err
 			}
 			provider = pickedProvider
-			newModel, err = promptDetails(scanner, stdout, cfg.LLM, provider, opts.ReadSecret)
+			newModel, err = promptDetails(scanner, stdout, cfg.LLM, provider, opts.ReadSecret, opts.LookupEnv)
 			if err != nil {
 				return err
 			}
@@ -241,12 +243,17 @@ func promptDetails(
 	current config.ModelConfig,
 	provider config.LLMProvider,
 	readSecret func() (string, error),
+	lookupEnv func(string) (string, bool),
 ) (config.ModelConfig, error) {
 	out := applyProviderDefaults(provider, current)
 
 	out.Model = promptString(scanner, stdout, i18n.T("model.prompt.model"), out.Model)
 
-	key, entered, err := promptAPIKey(scanner, stdout, out.APIKey, readSecret)
+	envName := ""
+	if out.APIKeyEnv != nil {
+		envName = *out.APIKeyEnv
+	}
+	key, entered, err := promptAPIKey(scanner, stdout, out.APIKey, envName, readSecret, lookupEnv)
 	if err != nil {
 		return config.ModelConfig{}, err
 	}
@@ -274,11 +281,27 @@ func promptAPIKey(
 	scanner *bufio.Scanner,
 	stdout io.Writer,
 	current *string,
+	envName string,
 	readSecret func() (string, error),
+	lookupEnv func(string) (string, bool),
 ) (string, bool, error) {
+	lookup := lookupEnv
+	if lookup == nil {
+		lookup = os.LookupEnv
+	}
+	envValue := ""
+	if envName != "" {
+		if v, ok := lookup(envName); ok {
+			envValue = v
+		}
+	}
+
 	label := i18n.T("model.prompt.api_key")
-	if current != nil && *current != "" {
+	switch {
+	case current != nil && *current != "":
 		label = i18n.T("model.prompt.api_key_keep")
+	case envName != "" && envValue != "":
+		label = i18n.T("model.prompt.api_key_env", envName)
 	}
 	fmt.Fprint(stdout, label+" ")
 
@@ -303,7 +326,14 @@ func promptAPIKey(
 	if current != nil && *current != "" {
 		return *current, false, nil
 	}
-	return "", false, apperrors.Config("model.error.api_key_required")
+	if envName != "" {
+		if envValue != "" {
+			fmt.Fprintln(stdout, i18n.T("model.api_key_from_env", envName))
+			return "", false, nil
+		}
+		return "", false, apperrors.Config("model.error.api_key_required", envName)
+	}
+	return "", false, apperrors.Config("model.error.api_key_required", "an API key environment variable")
 }
 
 func promptString(scanner *bufio.Scanner, stdout io.Writer, label, def string) string {

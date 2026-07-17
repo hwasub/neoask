@@ -2,6 +2,7 @@ package ask
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -150,7 +151,7 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 	}
 	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
-		return stepResult{}, apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
+		return stepResult{}, wrapFlowLLMError(err)
 	}
 	handled, err := handleContinuationResponse(runtime, response, session.AddTurn(sessionWithQuestion, llm.ConversationTurn{Role: "user", Content: clarification}), clarification)
 	if err != nil {
@@ -171,7 +172,7 @@ func handlePlaceholderDecision(ctx context.Context, runtime *Runtime, state comm
 	}
 	if runtime.Options.DryRun {
 		// Dry-run with unresolved placeholders also records cancelled history.
-		fmt.Fprintln(runtime.Output, dryRunMessage())
+		fmt.Fprintln(runtime.Output, dryRunMessage(nil))
 		err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal: &state.proposal,
 			Decision: history.DecisionCancelled,
@@ -235,7 +236,7 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 	}
 
 	if runtime.Options.DryRun {
-		fmt.Fprintln(runtime.Output, dryRunMessage())
+		fmt.Fprintln(runtime.Output, dryRunMessage(classification))
 		err := runtime.AppendHistory(baseHistoryEntry(runtime, runtime.ResponseMode, historyValues{
 			Proposal:       &state.proposal,
 			Classification: classification,
@@ -347,6 +348,10 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 func handleEditDecision(ctx context.Context, runtime *Runtime, state commandFlowState) (stepResult, error) {
 	edited, err := runtime.PromptIO.Edit(ctx, state.proposal.Command)
 	if err != nil {
+		if apperrors.IsUserCancelled(err) {
+			// Esc / cancel in the edit screen means "go back", not abort the session.
+			return stepResult{state: state}, nil
+		}
 		return stepResult{}, err
 	}
 	if edited == state.proposal.Command {
@@ -413,7 +418,7 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 	convInput := llm.BuildSaferAlternativeConversationInput(base, state.proposal, *classification)
 	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_safer_alternative"))
 	if err != nil {
-		return stepResult{}, apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
+		return stepResult{}, wrapFlowLLMError(err)
 	}
 	handled, err := handleContinuationResponse(runtime, response, state.session, i18n.T("ui.plain.followup.safer_alternative_label"))
 	if err != nil {
@@ -453,7 +458,7 @@ func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state command
 	}
 	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
-		return stepResult{}, apperrors.LLM("error.ask.proposal_failed", err.Error()).WithCause(err)
+		return stepResult{}, wrapFlowLLMError(err)
 	}
 	handled, err := handleContinuationResponse(runtime, response, session.AddTurn(state.session, llm.ConversationTurn{Role: "user", Content: followUp}), followUp)
 	if err != nil {
@@ -564,6 +569,14 @@ func printRendered(output io.Writer, rendered string) {
 	if rendered != "" {
 		fmt.Fprintln(output, rendered)
 	}
+}
+
+func wrapFlowLLMError(err error) error {
+	var ae *apperrors.Error
+	if errors.As(err, &ae) {
+		return ae
+	}
+	return apperrors.LLM("error.ask.proposal_failed", apperrors.Brief(err)).WithCause(err)
 }
 
 func joinPlaceholderNames(values map[string]string) string {

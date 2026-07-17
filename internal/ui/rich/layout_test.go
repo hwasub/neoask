@@ -66,7 +66,8 @@ func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 	out := RenderProposal(100, "remove files", sampleProposal(), result, nil, nil)
 
 	require.Contains(t, out, i18n.T("ui.rich.verdict.block"))
-	require.Contains(t, out, i18n.T("ui.rich.label.high_risk_confirmation"))
+	require.Contains(t, out, i18n.T("ui.rich.label.block_frame"))
+	require.Contains(t, out, i18n.T("ui.rich.label.high_risk_confirmation", ask.HighRiskConfirmationPhrase(result)))
 }
 
 func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {

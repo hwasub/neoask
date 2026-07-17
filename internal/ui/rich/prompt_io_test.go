@@ -8,6 +8,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
+	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 )
@@ -73,7 +74,7 @@ func TestBlockRunChoiceShowsTypedConfirmationHint(t *testing.T) {
 	choices := decisionChoices(result, policyChoices)
 
 	require.Equal(t, string(ask.DecisionRun), choices[0].value)
-	require.Equal(t, "typed confirmation required", choices[0].hint)
+	require.Equal(t, i18n.T("ui.rich.choice.confirmation_required", ask.HighRiskConfirmationPhrase(result)), choices[0].hint)
 	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices, decisionpolicy.Options{})
 	require.Equal(t, string(ask.DecisionSaferAlternative), choices[defaultIndex].value)
 }
