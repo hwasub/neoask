@@ -53,6 +53,23 @@ func TestParseRejectsBadJSON(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestParseToleratesLegacyUICompact(t *testing.T) {
+	cfg, err := parse([]byte(`{"ui":{"mode":"plain","color":"never","compact":true}}`))
+	require.NoError(t, err)
+	assert.Equal(t, "plain", cfg.UI.Mode)
+	assert.Equal(t, "never", cfg.UI.Color)
+}
+
+func TestParseRejectsUnknownUIKey(t *testing.T) {
+	_, err := parse([]byte(`{"ui":{"dense":true}}`))
+	require.Error(t, err)
+}
+
+func TestParseValidatesUIColor(t *testing.T) {
+	_, err := parse([]byte(`{"ui":{"color":"sometimes"}}`))
+	require.Error(t, err)
+}
+
 func TestParseValidatesUIMode(t *testing.T) {
 	_, err := parse([]byte(`{"ui":{"mode":"weird"}}`))
 	require.Error(t, err)

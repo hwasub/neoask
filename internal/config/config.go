@@ -68,9 +68,8 @@ type HistoryConfig struct {
 }
 
 type UIConfig struct {
-	Mode    string `json:"mode"`
-	Color   string `json:"color"`
-	Compact bool   `json:"compact"`
+	Mode  string `json:"mode"`
+	Color string `json:"color"`
 }
 
 type Config struct {
@@ -160,9 +159,8 @@ func defaultHistory() HistoryConfig {
 
 func defaultUI() UIConfig {
 	return UIConfig{
-		Mode:    "auto",
-		Color:   "auto",
-		Compact: false,
+		Mode:  "auto",
+		Color: "auto",
 	}
 }
 
@@ -327,8 +325,23 @@ func parse(data []byte) (Config, error) {
 		}
 	}
 
-	if err := mergeSection(raw.UI, &cfg.UI); err != nil {
-		return Config{}, err
+	// compact persists in config files written before the setting was removed;
+	// tolerate and ignore it.
+	rawUI := struct {
+		Mode    *string `json:"mode,omitempty"`
+		Color   *string `json:"color,omitempty"`
+		Compact *bool   `json:"compact,omitempty"`
+	}{}
+	if raw.UI != nil {
+		if err := strictUnmarshal(*raw.UI, &rawUI); err != nil {
+			return Config{}, err
+		}
+		if rawUI.Mode != nil {
+			cfg.UI.Mode = *rawUI.Mode
+		}
+		if rawUI.Color != nil {
+			cfg.UI.Color = *rawUI.Color
+		}
 	}
 
 	if err := validate(cfg); err != nil {

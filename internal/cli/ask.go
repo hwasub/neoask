@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
 	"github.com/hwasub/neoask/internal/ask"
@@ -58,6 +59,9 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	cfg.Stdin = effectiveStdinConfig(cfg.Stdin, options)
+	if profile, ok := ui.ColorProfileOverride(cfg.UI.Color, envMap()); ok {
+		lipgloss.SetColorProfile(profile)
+	}
 
 	backend, err := llm.CreateLLMBackend(cfg.LLM, llm.RegistryOptions{Env: llm.OSEnv()})
 	if err != nil {
