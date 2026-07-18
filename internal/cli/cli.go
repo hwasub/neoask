@@ -83,3 +83,13 @@ var errSafetyVerdictBlocking = errors.New("safety check returned a non-allow ver
 func IsSafetyVerdictBlocking(err error) bool {
 	return errors.Is(err, errSafetyVerdictBlocking)
 }
+
+// errDoctorChecksFailed is returned by `doctor` when a hard check failed.
+// main() maps it to exit code 1 without printing; the report already rendered.
+var errDoctorChecksFailed = errors.New("doctor checks failed")
+
+// IsDoctorFailure reports whether the error came from `doctor` with failed
+// checks.
+func IsDoctorFailure(err error) bool {
+	return errors.Is(err, errDoctorChecksFailed)
+}

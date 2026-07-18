@@ -7,7 +7,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/hwasub/neoask/internal/commands"
+	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/ui"
 )
 
 func buildDoctorCommand(stdout, stderr io.Writer) *cobra.Command {
@@ -19,7 +21,21 @@ func buildDoctorCommand(stdout, stderr io.Writer) *cobra.Command {
 			ctx = context.Background()
 		}
 		offline, _ := cmd.Flags().GetBool("offline")
-		return commands.RunDoctor(ctx, commands.DoctorOptions{Offline: offline}, stdout, stderr)
+		colorSetting := "auto"
+		if cfg, err := config.Load(""); err == nil {
+			colorSetting = cfg.UI.Color
+		}
+		outcome, err := commands.RunDoctor(ctx, commands.DoctorOptions{
+			Offline: offline,
+			Styled:  ui.ColorEnabled(colorSetting, envMap(), isStdoutTTY()),
+		}, stdout, stderr)
+		if err != nil {
+			return err
+		}
+		if outcome.Failed {
+			return errDoctorChecksFailed
+		}
+		return nil
 	}
 	return c
 }

@@ -32,6 +32,13 @@
   "ui.shared.confirmation.prompt": "Type %s to continue:",
   "ui.shared.confirmation.mismatch": "The confirmation did not match. Execution was not started.",
 
+  "ui.report.badge.ok": "[OK]",
+  "ui.report.badge.warn": "[WARN]",
+  "ui.report.badge.fail": "[FAIL]",
+  "ui.report.badge.skip": "[SKIP]",
+  "ui.report.summary": "%d ok · %d warn · %d failed",
+  "ui.report.summary_skipped": " · %d skipped",
+
   "ui.plain.section.input": "Input",
   "ui.plain.section.command": "Command",
   "ui.plain.section.why": "Why",

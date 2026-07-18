@@ -61,35 +61,39 @@ func TestDoctor_DC1_OfflineNoConfig(t *testing.T) {
 	cfgPath := filepath.Join(tmp, "config.json")
 	var stdout, stderr bytes.Buffer
 
-	err := RunDoctor(context.Background(), DoctorOptions{
+	outcome, err := RunDoctor(context.Background(), DoctorOptions{
 		Offline:    true,
 		ConfigPath: cfgPath,
 		LookupEnv:  func(string) (string, bool) { return "", false },
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 	out := stdout.String()
-	assert.Contains(t, out, "Config: defaults")
-	assert.Contains(t, out, "skipped (offline)")
-	assert.Contains(t, out, "LLM classifier:")
-	assert.Contains(t, out, "Native classifier: enabled (mandatory)")
+	assert.Contains(t, out, "Environment")
+	assert.Contains(t, out, "defaults (no config file at")
+	assert.Contains(t, out, "[SKIP]")
+	assert.Contains(t, out, "--offline")
+	assert.Contains(t, out, "enabled (mandatory)")
+	assert.True(t, outcome.Failed, "missing API key is a hard failure")
 }
 
-func TestDoctor_DC2_OfflineWithValidConfig(t *testing.T) {
+func TestDoctor_DC2_OfflineWithValidConfigAndKey(t *testing.T) {
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "config.json")
 	cfg := config.Default()
 	require.NoError(t, config.Save(cfgPath, cfg))
 
 	var stdout, stderr bytes.Buffer
-	err := RunDoctor(context.Background(), DoctorOptions{
+	outcome, err := RunDoctor(context.Background(), DoctorOptions{
 		Offline:    true,
 		ConfigPath: cfgPath,
-		LookupEnv:  func(string) (string, bool) { return "", false },
+		LookupEnv:  func(string) (string, bool) { return "sk-test", true },
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 	out := stdout.String()
-	assert.Contains(t, out, "Config: "+cfgPath)
-	assert.Contains(t, out, "skipped (offline)")
+	assert.Contains(t, out, cfgPath)
+	assert.Contains(t, out, "is set")
+	assert.False(t, outcome.Failed)
+	assert.NotContains(t, out, "\x1b[", "unstyled report must not emit ANSI")
 }
 
 func TestDoctor_DC3_OnlineBadAPIKey(t *testing.T) {
@@ -97,7 +101,7 @@ func TestDoctor_DC3_OnlineBadAPIKey(t *testing.T) {
 	cfgPath := filepath.Join(tmp, "config.json")
 
 	var stdout, stderr bytes.Buffer
-	err := RunDoctor(context.Background(), DoctorOptions{
+	outcome, err := RunDoctor(context.Background(), DoctorOptions{
 		Offline:    false,
 		ConfigPath: cfgPath,
 		LookupEnv:  func(string) (string, bool) { return "", false },
@@ -107,9 +111,11 @@ func TestDoctor_DC3_OnlineBadAPIKey(t *testing.T) {
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 	out := stdout.String()
-	assert.Contains(t, out, "LLM network validation: failed")
-	assert.Contains(t, out, "LLM classifier network validation: failed")
+	assert.Contains(t, out, "[FAIL]")
+	assert.Contains(t, out, "failed — ")
 	assert.Contains(t, out, "OPENROUTER_API_KEY")
+	assert.Contains(t, out, "Next: run `neoask model` to reconfigure the provider.")
+	assert.True(t, outcome.Failed)
 }
 
 func TestDoctor_DC4_OnlineNetworkDownDoesNotHang(t *testing.T) {
@@ -118,7 +124,7 @@ func TestDoctor_DC4_OnlineNetworkDownDoesNotHang(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	start := time.Now()
-	err := RunDoctor(context.Background(), DoctorOptions{
+	outcome, err := RunDoctor(context.Background(), DoctorOptions{
 		Offline:    false,
 		ConfigPath: cfgPath,
 		LookupEnv:  func(string) (string, bool) { return "", false },
@@ -128,7 +134,31 @@ func TestDoctor_DC4_OnlineNetworkDownDoesNotHang(t *testing.T) {
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 	assert.Less(t, time.Since(start), 6*time.Second)
-	assert.Contains(t, stdout.String(), "LLM network validation: failed")
+	assert.Contains(t, stdout.String(), "network down")
+	assert.True(t, outcome.Failed)
+}
+
+func TestDoctor_SummaryCountsAndStyledGlyphs(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	outcome, err := RunDoctor(context.Background(), DoctorOptions{
+		Offline:    true,
+		Styled:     true,
+		ConfigPath: cfgPath,
+		LookupEnv:  func(string) (string, bool) { return "sk-test", true },
+	}, &stdout, &stderr)
+	require.NoError(t, err)
+	out := stdout.String()
+	assert.False(t, outcome.Failed)
+	assert.Contains(t, out, "0 failed")
+	assert.Contains(t, out, "2 skipped")
+	assert.Contains(t, out, "●")
+	assert.Contains(t, out, "○")
+	assert.NotContains(t, out, "[OK]")
 }
 
 // --- Config (CFG1-CFG6) ---

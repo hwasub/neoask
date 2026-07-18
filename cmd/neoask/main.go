@@ -10,9 +10,9 @@ import (
 
 func main() {
 	if err := cli.Execute(); err != nil {
-		if cli.IsSafetyVerdictBlocking(err) {
-			// `safety check` already rendered the verdict to stdout; we just
-			// need a non-zero exit.
+		if cli.IsSafetyVerdictBlocking(err) || cli.IsDoctorFailure(err) {
+			// `safety check` / `doctor` already rendered their result to
+			// stdout; we just need a non-zero exit.
 			os.Exit(1)
 		}
 		fmt.Fprintln(os.Stderr, apperrors.FormatUserFacing(err))

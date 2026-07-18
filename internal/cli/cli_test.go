@@ -59,7 +59,6 @@ func TestSubcommandStubsExecuteWithoutError(t *testing.T) {
 		{"history", "list"},
 		{"safety"},
 		{"safety", "status"},
-		{"doctor"},
 	}
 	for _, args := range subs {
 		args := args
@@ -70,6 +69,22 @@ func TestSubcommandStubsExecuteWithoutError(t *testing.T) {
 			require.NoError(t, root.Execute())
 		})
 	}
+}
+
+// An unconfigured environment has no API key, which is a hard doctor failure:
+// the report renders to stdout and the run exits non-zero via the silent
+// sentinel.
+func TestDoctorFailsWithoutSetupViaSentinel(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("OPENROUTER_API_KEY", "")
+	var stdout, stderr bytes.Buffer
+	root := buildRoot(&stdout, &stderr)
+	root.SetArgs([]string{"doctor", "--offline"})
+	err := root.Execute()
+	require.Error(t, err)
+	assert.True(t, IsDoctorFailure(err))
+	assert.Contains(t, stdout.String(), "failed")
+	assert.Empty(t, stderr.String())
 }
 
 func TestInvalidConfigErrorIsReturnedWithoutDuplicateRendering(t *testing.T) {

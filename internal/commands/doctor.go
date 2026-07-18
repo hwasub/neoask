@@ -20,33 +20,34 @@ import (
 	"github.com/hwasub/neoask/internal/platform"
 	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/safety"
+	"github.com/hwasub/neoask/internal/ui"
 	"github.com/hwasub/neoask/internal/version"
 )
 
 // DoctorOptions controls runDoctor behavior.
 type DoctorOptions struct {
 	Offline bool
+	// Styled enables glyph + color rendering; badges and plain text otherwise.
+	Styled bool
 	// ConfigPath optionally overrides the default location.
 	ConfigPath string
 	// LookupEnv optionally overrides os.LookupEnv (used by tests).
 	LookupEnv func(key string) (string, bool)
 	// LLMBuilder allows tests to inject a fake backend.
 	LLMBuilder func(cfg config.ModelConfig) (llm.LLMBackend, error)
-	// Now overrides time.Now (tests).
-	Now func() time.Time
 }
 
-// RunDoctor runs the doctor diagnostics, writing each line to stdout. Returns
-// an error only on truly catastrophic failures (e.g., unable to allocate
-// buffers); user-facing per-check failures are reported as lines, not errors.
-func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer) error {
+// DoctorOutcome carries the overall result so the CLI can choose its exit code.
+type DoctorOutcome struct {
+	Failed bool
+}
+
+// RunDoctor renders the diagnostics report to stdout. Per-check failures are
+// report lines, not errors; the outcome reports whether any hard check failed.
+func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, _ io.Writer) (DoctorOutcome, error) {
 	lookup := opts.LookupEnv
 	if lookup == nil {
 		lookup = os.LookupEnv
-	}
-	now := opts.Now
-	if now == nil {
-		now = time.Now
 	}
 
 	configPath := opts.ConfigPath
@@ -54,129 +55,170 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, stderr io.Writer
 		configPath = paths.Default().ConfigFile
 	}
 
-	lines := []string{
-		i18n.T("doctor.line.version", version.Version),
-		i18n.T("doctor.line.platform", platform.Summary()),
+	environment := ui.Section{
+		Title: i18n.T("doctor.section.environment"),
+		Checks: []ui.Check{
+			{Status: ui.CheckOK, Label: i18n.T("doctor.check.version"), Detail: version.Version},
+			{Status: ui.CheckOK, Label: i18n.T("doctor.check.platform"), Detail: platform.Summary()},
+		},
 	}
 
+	configSection := ui.Section{Title: i18n.T("doctor.section.config")}
 	cfg, configErr := config.Load(configPath)
-	if configErr != nil {
-		// Distinguish "missing" vs "invalid": Load() already returns
-		// defaults+nil when file is missing, so a non-nil err means parse / schema
-		// failure.
-		lines = append(lines, i18n.T("doctor.line.config_invalid", apperrors.FormatUserFacing(configErr)))
-		lines = append(lines, i18n.T("doctor.hint.config"))
-	} else {
-		if _, err := os.Stat(configPath); err != nil {
-			lines = append(lines, i18n.T("doctor.line.config_missing", configPath))
-			lines = append(lines, i18n.T("doctor.hint.config"))
-		} else {
-			lines = append(lines, i18n.T("doctor.line.config_path", configPath))
-		}
-	}
-	lines = append(lines, i18n.T("doctor.line.history_path", cfg.History.Path))
-	classifierModel := config.ClassifierModel(cfg)
-	lines = append(lines, i18n.T("doctor.line.classifier_model", classifierModel.Provider, classifierModel.Model))
-
-	// API key presence
 	switch {
-	case cfg.LLM.APIKey != nil && *cfg.LLM.APIKey != "":
-		lines = append(lines, i18n.T("doctor.line.api_key_inline"))
-	case cfg.LLM.APIKeyEnv != nil && *cfg.LLM.APIKeyEnv != "":
-		envName := *cfg.LLM.APIKeyEnv
-		if v, ok := lookup(envName); ok && v != "" {
-			lines = append(lines, i18n.T("doctor.line.api_key_present", envName))
-		} else {
-			lines = append(lines, i18n.T("doctor.line.api_key_missing", envName))
-			lines = append(lines, i18n.T("doctor.hint.api_key", envName))
-		}
+	case configErr != nil:
+		// Load returns defaults+nil for a missing file, so an error means the
+		// file exists but is unparsable; keep checking the rest on defaults.
+		cfg = config.Default()
+		configSection.Checks = append(configSection.Checks, ui.Check{
+			Status: ui.CheckFail,
+			Label:  i18n.T("doctor.check.config_file"),
+			Detail: i18n.T("doctor.detail.config_invalid", redact.Text(apperrors.Brief(configErr))),
+			Hint:   i18n.T("doctor.hint.config"),
+		})
 	default:
-		lines = append(lines, i18n.T("doctor.line.api_key_missing", "(no env name configured)"))
-		lines = append(lines, i18n.T("doctor.hint.api_key", "OPENROUTER_API_KEY"))
+		if _, err := os.Stat(configPath); err != nil {
+			configSection.Checks = append(configSection.Checks, ui.Check{
+				Status: ui.CheckWarn,
+				Label:  i18n.T("doctor.check.config_file"),
+				Detail: i18n.T("doctor.detail.config_defaults", configPath),
+				Hint:   i18n.T("doctor.hint.config"),
+			})
+		} else {
+			configSection.Checks = append(configSection.Checks, ui.Check{
+				Status: ui.CheckOK,
+				Label:  i18n.T("doctor.check.config_file"),
+				Detail: configPath,
+			})
+		}
 	}
+	classifierModel := config.ClassifierModel(cfg)
+	configSection.Checks = append(configSection.Checks, ui.Check{
+		Status: ui.CheckOK,
+		Label:  i18n.T("doctor.check.classifier_model"),
+		Detail: i18n.T("doctor.detail.classifier_model", classifierModel.Provider, classifierModel.Model),
+	})
+	configSection.Checks = append(configSection.Checks, apiKeyCheck(cfg, lookup))
 
-	llmFailed := false
-	classifierFailed := false
-	// LLM connectivity probe
+	connectivity := ui.Section{Title: i18n.T("doctor.section.connectivity")}
 	if opts.Offline {
-		lines = append(lines, i18n.T("doctor.line.llm_skipped"))
-		lines = append(lines, i18n.T("doctor.line.classifier_skipped"))
+		connectivity.Checks = append(connectivity.Checks,
+			ui.Check{Status: ui.CheckSkip, Label: i18n.T("doctor.check.llm_probe"), Detail: i18n.T("doctor.detail.offline")},
+			ui.Check{Status: ui.CheckSkip, Label: i18n.T("doctor.check.classifier_probe"), Detail: i18n.T("doctor.detail.offline")},
+		)
 	} else {
-		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		builder := opts.LLMBuilder
 		if builder == nil {
 			builder = func(c config.ModelConfig) (llm.LLMBackend, error) {
 				return llm.CreateLLMBackend(c, llm.RegistryOptions{Env: llm.OSEnv()})
 			}
 		}
-		backend, err := builder(cfg.LLM)
-		if err != nil {
-			lines = append(lines, i18n.T("doctor.line.llm_failed", redact.Text(err.Error())))
-			llmFailed = true
-		} else {
-			res, err := backend.ValidateConfig(probeCtx, cfg.LLM)
-			switch {
-			case err != nil:
-				lines = append(lines, i18n.T("doctor.line.llm_failed", redact.Text(err.Error())))
-				llmFailed = true
-			case res.OK:
-				lines = append(lines, i18n.T("doctor.line.llm_ok", res.Message))
-			default:
-				lines = append(lines, i18n.T("doctor.line.llm_failed", redact.Text(res.Message)))
-				llmFailed = true
-			}
-		}
-		cancel()
-
-		classifierCtx, classifierCancel := context.WithTimeout(ctx, 5*time.Second)
-		classifierBackend, err := builder(classifierModel)
-		if err != nil {
-			lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(err.Error())))
-			classifierFailed = true
-		} else {
-			res, err := classifierBackend.ValidateConfig(classifierCtx, classifierModel)
-			switch {
-			case err != nil:
-				lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(err.Error())))
-				classifierFailed = true
-			case res.OK:
-				lines = append(lines, i18n.T("doctor.line.classifier_ok", res.Message))
-			default:
-				lines = append(lines, i18n.T("doctor.line.classifier_failed", redact.Text(res.Message)))
-				classifierFailed = true
-			}
-		}
-		classifierCancel()
-	}
-	if llmFailed || classifierFailed {
-		lines = append(lines, i18n.T("doctor.hint.llm"))
+		connectivity.Checks = append(connectivity.Checks,
+			probeCheck(ctx, i18n.T("doctor.check.llm_probe"), builder, cfg.LLM),
+			probeCheck(ctx, i18n.T("doctor.check.classifier_probe"), builder, classifierModel),
+		)
 	}
 
 	engine := safety.NewNativeSafetyEngine()
-	lines = append(lines, i18n.T("doctor.line.safety_engine", engine.Name()))
-	lines = append(lines, i18n.T("doctor.line.native_mandatory"))
-	lines = append(lines, i18n.T("doctor.line.native_rule_count", engine.RuleCount()))
-	smoke, err := engine.CheckCommand(ctx, "git status")
-	if err != nil {
-		lines = append(lines, i18n.T("doctor.line.native_smoke", err.Error()))
+	safetySection := ui.Section{
+		Title: i18n.T("doctor.section.safety"),
+		Checks: []ui.Check{
+			{Status: ui.CheckOK, Label: i18n.T("doctor.check.safety_engine"), Detail: engine.Name()},
+			{Status: ui.CheckOK, Label: i18n.T("doctor.check.native_mandatory"), Detail: i18n.T("doctor.detail.native_mandatory")},
+			{Status: ui.CheckOK, Label: i18n.T("doctor.check.native_rules"), Detail: i18n.T("doctor.detail.rule_count", engine.RuleCount())},
+		},
+	}
+	if smoke, err := engine.CheckCommand(ctx, "git status"); err != nil {
+		safetySection.Checks = append(safetySection.Checks, ui.Check{
+			Status: ui.CheckFail,
+			Label:  i18n.T("doctor.check.native_smoke"),
+			Detail: i18n.T("doctor.detail.smoke", redact.Text(err.Error())),
+		})
 	} else {
-		lines = append(lines, i18n.T("doctor.line.native_smoke", string(smoke.Verdict)))
+		safetySection.Checks = append(safetySection.Checks, ui.Check{
+			Status: ui.CheckOK,
+			Label:  i18n.T("doctor.check.native_smoke"),
+			Detail: i18n.T("doctor.detail.smoke", string(smoke.Verdict)),
+		})
 	}
 
-	// History dir writability probe
+	storage := ui.Section{
+		Title: i18n.T("doctor.section.storage"),
+		Checks: []ui.Check{
+			{Status: ui.CheckOK, Label: i18n.T("doctor.check.history_path"), Detail: cfg.History.Path},
+		},
+	}
 	if err := probeHistoryWritable(cfg.History.Path); err != nil {
-		lines = append(lines, i18n.T("doctor.line.history_unwritable", err.Error()))
-		lines = append(lines, i18n.T("doctor.hint.history"))
+		storage.Checks = append(storage.Checks, ui.Check{
+			Status: ui.CheckFail,
+			Label:  i18n.T("doctor.check.history_writable"),
+			Detail: i18n.T("doctor.detail.unwritable", err.Error()),
+			Hint:   i18n.T("doctor.hint.history"),
+		})
 	} else {
-		lines = append(lines, i18n.T("doctor.line.history_writable"))
+		storage.Checks = append(storage.Checks, ui.Check{
+			Status: ui.CheckOK,
+			Label:  i18n.T("doctor.check.history_writable"),
+			Detail: i18n.T("doctor.detail.writable"),
+		})
 	}
 
-	for _, line := range lines {
-		fmt.Fprintln(stdout, line)
+	sections := []ui.Section{environment, configSection, connectivity, safetySection, storage}
+	fmt.Fprintln(stdout, ui.RenderReport(sections, opts.Styled))
+	return DoctorOutcome{Failed: ui.ReportHasFailure(sections)}, nil
+}
+
+func apiKeyCheck(cfg config.Config, lookup func(string) (string, bool)) ui.Check {
+	label := i18n.T("doctor.check.api_key")
+	switch {
+	case cfg.LLM.APIKey != nil && *cfg.LLM.APIKey != "":
+		return ui.Check{Status: ui.CheckOK, Label: label, Detail: i18n.T("doctor.detail.api_key_inline")}
+	case cfg.LLM.APIKeyEnv != nil && *cfg.LLM.APIKeyEnv != "":
+		envName := *cfg.LLM.APIKeyEnv
+		if v, ok := lookup(envName); ok && v != "" {
+			return ui.Check{Status: ui.CheckOK, Label: label, Detail: i18n.T("doctor.detail.api_key_present", envName)}
+		}
+		return ui.Check{
+			Status: ui.CheckFail,
+			Label:  label,
+			Detail: i18n.T("doctor.detail.api_key_missing", envName),
+			Hint:   i18n.T("doctor.hint.api_key", envName),
+		}
+	default:
+		return ui.Check{
+			Status: ui.CheckFail,
+			Label:  label,
+			Detail: i18n.T("doctor.detail.api_key_none"),
+			Hint:   i18n.T("doctor.hint.api_key", "OPENROUTER_API_KEY"),
+		}
 	}
-	_ = stderr
-	_ = now
-	return nil
+}
+
+func probeCheck(ctx context.Context, label string, builder func(config.ModelConfig) (llm.LLMBackend, error), model config.ModelConfig) ui.Check {
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	backend, err := builder(model)
+	if err != nil {
+		return failedProbe(label, err.Error())
+	}
+	res, err := backend.ValidateConfig(probeCtx, model)
+	switch {
+	case err != nil:
+		return failedProbe(label, err.Error())
+	case res.OK:
+		return ui.Check{Status: ui.CheckOK, Label: label, Detail: redact.Text(res.Message)}
+	default:
+		return failedProbe(label, res.Message)
+	}
+}
+
+func failedProbe(label, message string) ui.Check {
+	return ui.Check{
+		Status: ui.CheckFail,
+		Label:  label,
+		Detail: i18n.T("doctor.detail.probe_failed", redact.Text(message)),
+		Hint:   i18n.T("doctor.hint.llm"),
+	}
 }
 
 func probeHistoryWritable(historyPath string) error {
