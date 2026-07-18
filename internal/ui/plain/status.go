@@ -6,18 +6,18 @@ import (
 	"io"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hwasub/neoask/internal/i18n"
 )
 
-// statusFrameInterval is how often the spinner advances. ~120 ms keeps the
-// throughput tame on dumb pipes that briefly look like TTYs and matches the
-// cadence of the rich-UI bubbletea spinner.
+// statusFrameInterval is how often the plain spinner advances. ~120 ms keeps
+// the throughput tame on dumb pipes that briefly look like TTYs.
 const statusFrameInterval = 120 * time.Millisecond
 
 // statusFrames is the rotating glyph set for the inline spinner. Plain ASCII
 // keeps non-UTF-8 terminals safe.
-var statusFrames = []rune{'|', '/', '-', '\\'}
+var statusFrames = []string{"|", "/", "-", "\\"}
 
 // WithStatus runs `runner` and, while it runs, signals progress to the user.
 //
@@ -32,6 +32,24 @@ var statusFrames = []rune{'|', '/', '-', '\\'}
 // renderers continue to write to a separate stream. Passing nil disables the
 // status line entirely (handy for tests).
 func WithStatus[T any](ctx context.Context, label string, stream io.Writer, isTTY bool, runner func(context.Context) (T, error)) (T, error) {
+	return WithStatusAnimated(ctx, label, stream, isTTY, nil, 0, nil, runner)
+}
+
+// WithStatusAnimated is WithStatus with a custom frameset, cadence, and an
+// optional frame decorator (the rich UI passes braille frames rendered in the
+// accent color). Frames must occupy one terminal cell each so the in-place
+// rewrite covers the previous frame. Zero-value frames/interval/decorate fall
+// back to the plain defaults.
+func WithStatusAnimated[T any](
+	ctx context.Context,
+	label string,
+	stream io.Writer,
+	isTTY bool,
+	frames []string,
+	interval time.Duration,
+	decorate func(string) string,
+	runner func(context.Context) (T, error),
+) (T, error) {
 	if stream == nil {
 		return runner(ctx)
 	}
@@ -39,24 +57,33 @@ func WithStatus[T any](ctx context.Context, label string, stream io.Writer, isTT
 		fmt.Fprintf(stream, "%s\n", label)
 		return runner(ctx)
 	}
+	if len(frames) == 0 {
+		frames = statusFrames
+	}
+	if interval <= 0 {
+		interval = statusFrameInterval
+	}
+	if decorate == nil {
+		decorate = func(frame string) string { return frame }
+	}
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		ticker := time.NewTicker(statusFrameInterval)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		// Immediate first frame so the user sees something before the first
 		// tick fires.
-		writeStatusFrame(stream, label, statusFrames[0])
+		writeStatusFrame(stream, label, decorate(frames[0]))
 		idx := 1
 		for {
 			select {
 			case <-stop:
 				return
 			case <-ticker.C:
-				writeStatusFrame(stream, label, statusFrames[idx%len(statusFrames)])
+				writeStatusFrame(stream, label, decorate(frames[idx%len(frames)]))
 				idx++
 			}
 		}
@@ -69,13 +96,13 @@ func WithStatus[T any](ctx context.Context, label string, stream io.Writer, isTT
 	return result, err
 }
 
-func writeStatusFrame(stream io.Writer, label string, frame rune) {
-	fmt.Fprintf(stream, "\r%s %c", label, frame)
+func writeStatusFrame(stream io.Writer, label, frame string) {
+	fmt.Fprintf(stream, "\r%s %s", label, frame)
 }
 
 func clearStatusLine(stream io.Writer, label string) {
-	// `len(label)+2` covers the space + glyph that writeStatusFrame writes.
-	pad := len(label) + 2
+	// Space + one-cell glyph after the label; ANSI styling adds no cells.
+	pad := utf8.RuneCountInString(label) + 2
 	fmt.Fprintf(stream, "\r%*s\r", pad, "")
 }
 

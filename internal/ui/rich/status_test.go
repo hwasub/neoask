@@ -17,5 +17,6 @@ func TestWithStatusRunsRunner(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 42, got)
 	assert.Contains(t, out.String(), "Asking model")
+	assert.Contains(t, out.String(), "⠋", "rich spinner uses braille frames")
 	assert.NotContains(t, out.String(), "neoask")
 }
