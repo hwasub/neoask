@@ -14,7 +14,7 @@
   "llm.prompt.safer_alternative_user": "The previous command was blocked by neoask's combined classification.\nGenerate a safer alternative that achieves the user's goal.\nDo not bypass, disable, or weaken classification.\nDo not suggest copying the blocked command manually.\nReturn only the structured command proposal.",
 
   "llm.error.unknown_provider": "Unknown LLM provider: %s",
-  "llm.error.api_key_missing": "Model validation failed.\n\nReason: %s is not set.\n\nRun `neoask model` to configure a provider.",
+  "llm.error.api_key_missing": "Model API key is missing.\n\nReason: %s is not set.\n\nRun `neoask onboard` to set up a provider.",
   "llm.error.schema_validation_failed": "%s",
   "llm.error.schema_validation.detail_label": "Schema details: %s",
   "llm.error.schema_validation.preview_label": "Provider output preview: %s",
@@ -22,7 +22,7 @@
   "llm.error.request_failed": "LLM request failed.\n\nReason: %s",
   "llm.error.validation_failed": "Model validation failed.\n\nReason: %s\n\nRun `neoask model` to configure a provider.",
   "llm.error.client_unsupported": "%s client does not expose a supported request method.",
-  "llm.error.next_step.set_api_key": "Set the API key environment variable, or run `neoask model` to configure a provider.",
+  "llm.error.next_step.set_api_key": "Set the API key environment variable, or run `neoask onboard` to set up a provider.",
   "llm.error.next_step.check_provider_status": "Check the provider's status page and retry.",
   "llm.error.next_step.review_model_id": "Verify the model identifier with `neoask model` and the provider's documentation.",
   "llm.error.next_step.update_neoask": "Update neoask; the provider response shape may have changed."

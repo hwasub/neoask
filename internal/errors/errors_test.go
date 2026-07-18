@@ -37,6 +37,19 @@ func TestFormatUserFacingSkipsNextStepWhenAlreadyActionable(t *testing.T) {
 	assert.Equal(t, 1, occurrences)
 }
 
+func TestFormatUserFacingApiKeyMissingPointsAtOnboardOnce(t *testing.T) {
+	e := LLM("llm.error.api_key_missing", "OPENROUTER_API_KEY")
+	out := FormatUserFacing(e)
+	assert.Contains(t, out, "neoask onboard")
+	assert.Equal(t, 1, strings.Count(out, "Run `neoask"))
+}
+
+func TestUsageErrorsHaveNoNextStep(t *testing.T) {
+	e := Usage("history.error.ambiguous_id", "abc")
+	out := FormatUserFacing(e)
+	assert.NotContains(t, out, "Run `neoask")
+}
+
 func TestFormatUserFacingHandlesProviderAndModel(t *testing.T) {
 	e := LLM("error.config.invalid_json", "/p").WithProvider("openai").WithModel("gpt-4o")
 	out := FormatUserFacing(e)

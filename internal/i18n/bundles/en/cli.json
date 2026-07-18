@@ -7,7 +7,7 @@
   "cli.flag.answer": "force answer mode",
   "cli.flag.stdin": "read piped stdin when available",
   "cli.flag.no_stdin": "ignore piped stdin",
-  "cli.flag.dry_run": "render a local dry-run proposal without executing",
+  "cli.flag.dry_run": "propose and classify, then stop without executing",
   "cli.flag.verbose": "print redacted LLM provider debug details to stderr",
   "cli.flag.plain": "force plain terminal UI",
   "cli.flag.rich": "force rich terminal UI when attached to a TTY",
