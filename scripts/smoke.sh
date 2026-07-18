@@ -30,11 +30,19 @@ run() {
 run "$BIN" --help >/dev/null
 run "$BIN" version
 run "$BIN" --version
-run "$BIN" doctor --offline
 run "$BIN" config path
 run "$BIN" config show >/dev/null
 run "$BIN" history
 run "$BIN" safety status
+
+# Doctor exits 0 when hard checks pass (an offline run with an API key set),
+# and 1 when they fail (no API key configured anywhere).
+run env OPENROUTER_API_KEY=smoke-test-key "$BIN" doctor --offline >/dev/null
+echo "==> $BIN doctor --offline (no API key)"
+if env -u OPENROUTER_API_KEY "$BIN" doctor --offline >/dev/null 2>&1; then
+  echo "smoke: expected exit 1 for doctor without API key, got 0" >&2
+  exit 1
+fi
 
 # Safety check on a clearly safe command must exit 0.
 run "$BIN" safety check 'ls' >/dev/null

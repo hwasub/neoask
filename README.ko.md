@@ -13,8 +13,9 @@ Command
 Why
   현재 디렉터리 트리에서 100MB 이상인 파일을 찾습니다.
 
-Classification
-  [ALLOW] Native and LLM classifiers allow this command.
+Safety
+  [ALLOW] Ready to run
+    Native and LLM safety checks allow this command.
   Native: [ALLOW]
   LLM: risk=LOW  authorization=MEDIUM  outcome=ALLOW
 
@@ -34,10 +35,13 @@ Command
 Why
   컨테이너에서 사용하지 않는 모든 Docker 이미지를 제거합니다.
 
-Classification
-  [WARN] Review the findings before running this command.
+Safety
+  [WARN] Review before running
+    Review the findings before running this command.
   Native: [WARN] docker_system_prune
   LLM: risk=HIGH  authorization=MEDIUM  outcome=ALLOW
+
+  Warning — Run is available, but it is not the default.
 
 Run this command?
     Run
@@ -50,10 +54,13 @@ Run this command?
 ```
 $ neoask "/ 아래 모든 것 삭제"
 
-Classification
-  [BLOCK] Dangerous command; typed confirmation is required.
+Safety
+  [BLOCK] Dangerous command
+    This dangerous command requires typed confirmation before execution.
   Native: [BLOCK] rm_rf_root
   LLM: risk=CRITICAL  authorization=HIGH  outcome=DENY
+
+  Blocked — Run is available only after typed confirmation.
 
     Run          ← 위험별 typed phrase 필요 (예: rm-rf)
     Edit command
