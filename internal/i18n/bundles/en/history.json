@@ -7,7 +7,6 @@
   "history.error.read_failed": "Failed to read history.\n\nReason: %s\n\nRun `neoask doctor` to check history storage.",
   "history.error.clear_failed": "Failed to clear history.\n\nReason: %s\n\nRun `neoask doctor` to check history storage.",
   "history.clear.success": "History cleared.",
-  "history.list.header": "%-12s  %-8s  %-11s %-7s %s",
   "history.list.header.when": "WHEN",
   "history.list.header.id": "ID",
   "history.list.header.decision": "DECISION",

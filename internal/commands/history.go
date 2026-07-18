@@ -13,6 +13,7 @@ import (
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/ui"
 )
 
 // HistoryOptions controls listing.
@@ -20,6 +21,7 @@ type HistoryOptions struct {
 	Limit      int
 	Since      string // ISO timestamp; entries before are filtered out.
 	Grep       string // Case-insensitive substring on userPrompt.
+	Styled     bool
 	ConfigPath string
 	Now        func() time.Time
 }
@@ -84,26 +86,34 @@ func RunHistoryList(opts HistoryOptions, stdout, _ io.Writer) error {
 	if len(filtered) > limit {
 		filtered = filtered[len(filtered)-limit:]
 	}
-	fmt.Fprintf(stdout, i18n.T("history.list.header")+"\n",
-		i18n.T("history.list.header.when"),
-		i18n.T("history.list.header.id"),
-		i18n.T("history.list.header.decision"),
-		i18n.T("history.list.header.mode"),
-		i18n.T("history.list.header.prompt"),
-	)
 	nowAt := now()
+	rows := make([]ui.HistoryRow, 0, len(filtered))
 	for i := len(filtered) - 1; i >= 0; i-- {
 		entry := filtered[i]
-		when := FormatRelativeTime(entry.Timestamp, nowAt)
-		fmt.Fprintf(stdout, "%-12s  %s  %-11s %-7s %s\n",
-			when,
-			shortHistoryID(entry.ID),
-			formatHistoryDecision(entry.Decision),
-			entry.ResponseMode,
-			truncate(entry.UserPrompt, 80),
-		)
+		rows = append(rows, ui.HistoryRow{
+			When:     FormatRelativeTime(entry.Timestamp, nowAt),
+			ID:       shortHistoryID(entry.ID),
+			Decision: formatHistoryDecision(entry.Decision),
+			Mode:     entry.ResponseMode,
+			Prompt:   truncate(entry.UserPrompt, 80),
+			Tone:     decisionTone(entry.Decision),
+		})
 	}
+	fmt.Fprintln(stdout, ui.RenderHistoryTable(rows, opts.Styled))
 	return nil
+}
+
+func decisionTone(decision history.Decision) string {
+	switch decision {
+	case history.DecisionRan:
+		return "ok"
+	case history.DecisionBlocked:
+		return "danger"
+	case history.DecisionCancelled:
+		return "muted"
+	default:
+		return ""
+	}
 }
 
 // RunHistoryShow renders one entry by ID or unambiguous prefix.
@@ -280,10 +290,7 @@ func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	if max <= 1 {
-		return string([]rune(s)[:1])
-	}
-	return s[:max-1] + "…"
+	return redact.TruncateUTF8(s, max-len("…")) + "…"
 }
 
 // parseSinceTimestamp accepts RFC3339(Nano) or `YYYY-MM-DD`.

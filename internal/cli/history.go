@@ -6,7 +6,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/hwasub/neoask/internal/commands"
+	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/ui"
 )
 
 func buildHistoryCommand(stdout, stderr io.Writer) *cobra.Command {
@@ -53,9 +55,14 @@ func runHistoryList(cmd *cobra.Command, stdout, stderr io.Writer) error {
 	limit, _ := cmd.Flags().GetInt("limit")
 	since, _ := cmd.Flags().GetString("since")
 	grep, _ := cmd.Flags().GetString("grep")
+	colorSetting := "auto"
+	if cfg, err := config.Load(""); err == nil {
+		colorSetting = cfg.UI.Color
+	}
 	return commands.RunHistoryList(commands.HistoryOptions{
-		Limit: limit,
-		Since: since,
-		Grep:  grep,
+		Limit:  limit,
+		Since:  since,
+		Grep:   grep,
+		Styled: ui.ColorEnabled(colorSetting, envMap(), isStdoutTTY()),
 	}, stdout, stderr)
 }
