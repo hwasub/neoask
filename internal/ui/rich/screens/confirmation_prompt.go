@@ -55,13 +55,13 @@ func (m ConfirmationModel) View() string {
 	dim := lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
 	accent := lipgloss.NewStyle().Foreground(lipgloss.Color("51"))
 	parts := []string{
-		red.Render("■ " + i18n.T("ui.rich.confirmation.heading")),
-		"  " + i18n.T("ui.rich.confirmation.warning"),
-		"  " + i18n.T("ui.rich.confirmation.prompt", m.expected),
+		red.Render("■ " + i18n.T("ui.shared.confirmation.heading")),
+		"  " + i18n.T("ui.shared.confirmation.warning"),
+		"  " + i18n.T("ui.shared.confirmation.prompt", m.expected),
 		accent.Render("┃ ") + m.input.View(),
 	}
 	if m.mismatch {
-		parts = append(parts, "  "+red.Render(i18n.T("ui.rich.confirmation.mismatch")))
+		parts = append(parts, "  "+red.Render(i18n.T("ui.shared.confirmation.mismatch")))
 	}
 	parts = append(parts, dim.Render(i18n.T("ui.rich.confirmation.help")))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"

@@ -67,9 +67,9 @@ func (p *PromptIO) ExecutionFailure(ctx context.Context, _ *executor.ExecutionRe
 		return ask.Decision{}, err
 	}
 	choices := []choiceEntry{
-		{label: i18n.T("ui.rich.choice.follow_up_error"), value: string(ask.DecisionFollowUp)},
-		{label: i18n.T("ui.rich.choice.edit_retry"), value: string(ask.DecisionEdit)},
-		{label: i18n.T("ui.rich.choice.close"), value: string(ask.DecisionCancel)},
+		{label: i18n.T("ui.shared.decision.follow_up_error"), value: string(ask.DecisionFollowUp)},
+		{label: i18n.T("ui.shared.decision.edit_retry"), value: string(ask.DecisionEdit)},
+		{label: i18n.T("ui.shared.decision.close"), value: string(ask.DecisionCancel)},
 	}
 	return p.runDecision("", i18n.T("ui.rich.prompt.failure_title"), choices, proposal, "", 0)
 }

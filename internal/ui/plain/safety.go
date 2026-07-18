@@ -11,8 +11,9 @@ import (
 
 func RenderClassification(result classifier.Result) string {
 	lines := []string{
-		i18n.T("ui.plain.section.classification"),
-		Indent(classifierVerdictBadge(result.Verdict)+" "+classificationSummary(result.Verdict), 2),
+		i18n.T("ui.plain.section.safety"),
+		Indent(classifierVerdictBadge(result.Verdict)+" "+verdictHeadline(result.Verdict), 2),
+		Indent(classificationSummary(result.Verdict), 4),
 		Indent(i18n.T("ui.plain.classification.native", verdictBadge(result.Native.Verdict), result.Native.Source), 2),
 		Indent(SummarizeSafety(result.Native), 4),
 	}
@@ -38,9 +39,9 @@ func RenderClassification(result classifier.Result) string {
 	}
 	switch result.Verdict {
 	case classifier.VerdictWarn:
-		lines = append(lines, "", Indent(i18n.T("ui.plain.classification.summary.warn_frame"), 2))
+		lines = append(lines, "", Indent(i18n.T("ui.shared.verdict.frame.warn"), 2))
 	case classifier.VerdictBlock:
-		lines = append(lines, "", Indent(i18n.T("ui.plain.classification.summary.block_frame"), 2))
+		lines = append(lines, "", Indent(i18n.T("ui.shared.verdict.frame.block"), 2))
 		lines = append(lines, Indent(i18n.T("ui.plain.safety.block_notice"), 2))
 	case classifier.VerdictError:
 		lines = append(lines, "", Indent(i18n.T("ui.plain.classification.error_notice"), 2))
@@ -50,6 +51,10 @@ func RenderClassification(result classifier.Result) string {
 
 func classificationSummary(verdict classifier.Verdict) string {
 	return i18n.T("ui.plain.classification.summary." + string(verdict))
+}
+
+func verdictHeadline(verdict classifier.Verdict) string {
+	return i18n.T("ui.shared.verdict.headline." + string(verdict))
 }
 
 func classifierVerdictBadge(verdict classifier.Verdict) string {

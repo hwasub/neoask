@@ -37,11 +37,11 @@ func TestRenderProposalUsesSingleColumnDecisionSheet(t *testing.T) {
 
 	require.Contains(t, out, "neoask")
 	require.Contains(t, out, "❯ ls -la | sort")
-	require.Contains(t, out, i18n.T("ui.rich.verdict.allow"))
+	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.allow"))
 	require.Contains(t, out, "native allow · llm allow · auth medium")
 	require.NotContains(t, out, `ask "list files"`)
 	require.NotContains(t, out, "┌")
-	require.Less(t, strings.Index(out, "❯ ls -la"), strings.Index(out, i18n.T("ui.rich.verdict.allow")))
+	require.Less(t, strings.Index(out, "❯ ls -la"), strings.Index(out, i18n.T("ui.shared.verdict.headline.allow")))
 }
 
 func TestRenderProposalWarnExplainsNativePrecedence(t *testing.T) {
@@ -54,7 +54,7 @@ func TestRenderProposalWarnExplainsNativePrecedence(t *testing.T) {
 	})
 	out := RenderProposal(120, "list files", sampleProposal(), result, nil, nil)
 
-	require.Contains(t, out, "▲ "+i18n.T("ui.rich.verdict.warn"))
+	require.Contains(t, out, "▲ "+i18n.T("ui.shared.verdict.headline.warn"))
 	require.Contains(t, out, "native warn · llm allow · auth medium")
 	require.Contains(t, out, "find -exec invokes another command")
 	require.NotContains(t, out, i18n.T("ui.rich.policy.native_precedence"))
@@ -65,9 +65,9 @@ func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 	result := richClassification(classifier.VerdictBlock, safety.SafetyCheckResult{Verdict: safety.VerdictBlock})
 	out := RenderProposal(100, "remove files", sampleProposal(), result, nil, nil)
 
-	require.Contains(t, out, i18n.T("ui.rich.verdict.block"))
-	require.Contains(t, out, i18n.T("ui.rich.label.block_frame"))
-	require.Contains(t, out, i18n.T("ui.rich.label.high_risk_confirmation", ask.HighRiskConfirmationPhrase(result)))
+	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.block"))
+	require.Contains(t, out, i18n.T("ui.shared.verdict.frame.block"))
+	require.Contains(t, out, i18n.T("ui.shared.typed_confirmation", ask.HighRiskConfirmationPhrase(result)))
 }
 
 func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {
@@ -77,7 +77,7 @@ func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {
 	})
 	out := RenderDecisionSummary(72, result, false)
 
-	require.Contains(t, out, i18n.T("ui.rich.verdict.warn"))
+	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.warn"))
 	require.Contains(t, out, "find -exec invokes du")
 	require.Contains(t, out, i18n.T("ui.rich.detail.hint"))
 	require.NotContains(t, out, "native warn")
@@ -145,7 +145,7 @@ func TestPendingPlaceholderHasNoSafetyVerdict(t *testing.T) {
 	out := RenderProposal(80, "clone", proposal, nil, nil, nil)
 
 	require.Contains(t, out, "<REPO_URL>")
-	require.Contains(t, out, i18n.T("ui.rich.verdict.pending"))
+	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.pending"))
 	require.NotContains(t, out, "ALLOW")
 }
 

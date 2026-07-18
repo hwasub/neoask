@@ -74,13 +74,16 @@ func RenderProposal(proposal *llm.CommandProposal, result *classifier.Result, st
 }
 
 func renderPendingSafety(placeholdersPending bool) string {
-	message := i18n.T("ui.plain.proposal.analyzing_message")
 	if placeholdersPending {
-		message = i18n.T("ui.plain.proposal.pending_message")
+		return strings.Join([]string{
+			i18n.T("ui.plain.section.safety"),
+			Indent(i18n.T("ui.plain.proposal.pending_label")+" "+i18n.T("ui.shared.verdict.headline.pending"), 2),
+			Indent(i18n.T("ui.shared.pending_message"), 4),
+		}, "\n")
 	}
 	return strings.Join([]string{
-		i18n.T("ui.plain.section.classification"),
-		Indent(i18n.T("ui.plain.proposal.pending_label")+" "+message, 2),
+		i18n.T("ui.plain.section.safety"),
+		Indent(i18n.T("ui.plain.proposal.pending_label")+" "+i18n.T("ui.plain.proposal.analyzing_message"), 2),
 	}, "\n")
 }
 
@@ -109,5 +112,5 @@ func stdinSummary(stdin *llm.StdinContext) string {
 	if stdin.Truncated {
 		suffix = i18n.T("ui.plain.proposal.stdin_truncated_suffix")
 	}
-	return i18n.T("ui.plain.proposal.stdin_summary", FormatBytes(stdin.Bytes)) + suffix
+	return i18n.T("ui.shared.stdin_received", FormatBytes(stdin.Bytes)) + suffix
 }

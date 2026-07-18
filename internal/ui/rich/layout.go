@@ -76,7 +76,7 @@ func RenderProposalPreview(
 	parts := []string{RenderHeader(), ""}
 	if stdin != nil && stdin.Present {
 		parts = append(parts, defaultStyles.Muted.Render(
-			i18n.T("ui.rich.label.stdin_received", formatBytes(stdin.Bytes)),
+			i18n.T("ui.shared.stdin_received", formatBytes(stdin.Bytes)),
 		), "")
 	}
 
@@ -144,10 +144,10 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 			return ""
 		}
 		line := lipgloss.NewStyle().Foreground(colorAccent).Bold(true).
-			Render("○ " + i18n.T("ui.rich.verdict.pending"))
+			Render("○ " + i18n.T("ui.shared.verdict.headline.pending"))
 		return lipgloss.JoinVertical(lipgloss.Left,
 			line,
-			"  "+defaultStyles.Muted.Render(i18n.T("ui.rich.label.fill_required_first")),
+			"  "+defaultStyles.Muted.Render(i18n.T("ui.shared.pending_message")),
 		)
 	}
 
@@ -157,10 +157,10 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 	switch result.Verdict {
 	case classifier.VerdictWarn:
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
-			Render(defaultStyles.Muted.Render(i18n.T("ui.rich.label.warn_frame"))))
+			Render(defaultStyles.Muted.Render(i18n.T("ui.shared.verdict.frame.warn"))))
 	case classifier.VerdictBlock:
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
-			Render(defaultStyles.Muted.Render(i18n.T("ui.rich.label.block_frame"))))
+			Render(defaultStyles.Muted.Render(i18n.T("ui.shared.verdict.frame.block"))))
 	}
 	if reason := primaryReason(result); reason != "" && result.Verdict != classifier.VerdictAllow {
 		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(reason))
@@ -180,7 +180,7 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 	if ask.RequiresHighRiskConfirmation(result) {
 		phrase := ask.HighRiskConfirmationPhrase(result)
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
-			Render(defaultStyles.Muted.Render(i18n.T("ui.rich.label.high_risk_confirmation", phrase))))
+			Render(defaultStyles.Muted.Render(i18n.T("ui.shared.typed_confirmation", phrase))))
 	}
 	if result.Verdict == classifier.VerdictError {
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
@@ -326,13 +326,13 @@ func nativeTakesPrecedence(result *classifier.Result) bool {
 func verdictPresentation(verdict classifier.Verdict) (string, string) {
 	switch verdict {
 	case classifier.VerdictAllow:
-		return "●", i18n.T("ui.rich.verdict.allow")
+		return "●", i18n.T("ui.shared.verdict.headline.allow")
 	case classifier.VerdictWarn:
-		return "▲", i18n.T("ui.rich.verdict.warn")
+		return "▲", i18n.T("ui.shared.verdict.headline.warn")
 	case classifier.VerdictBlock:
-		return "■", i18n.T("ui.rich.verdict.block")
+		return "■", i18n.T("ui.shared.verdict.headline.block")
 	default:
-		return "◆", i18n.T("ui.rich.verdict.error")
+		return "◆", i18n.T("ui.shared.verdict.headline.error")
 	}
 }
 
@@ -374,10 +374,10 @@ func RenderExecutionResult(width int, result *executor.ExecutionResult) string {
 	duration := executionDuration(result)
 	if executionResultSucceeded(result) {
 		return lipgloss.NewStyle().Foreground(colorAllow).Render("●") + " " +
-			defaultStyles.Muted.Render(i18n.T("ui.rich.execution.completed", exit, duration))
+			defaultStyles.Muted.Render(i18n.T("ui.shared.execution.completed", exit, duration))
 	}
 	parts := []string{lipgloss.NewStyle().Foreground(colorBlock).Render("■") + " " +
-		defaultStyles.Muted.Render(i18n.T("ui.rich.execution.failed", exit, duration))}
+		defaultStyles.Muted.Render(i18n.T("ui.shared.execution.failed", exit, duration))}
 	if reason := lastNonEmptyLine(result.StderrPreview); reason != "" {
 		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(renderWidth(width)-2).MarginLeft(2).Render(compactText(reason, 300)))
 	}

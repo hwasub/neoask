@@ -16,9 +16,9 @@ func RenderExecutionResult(result *executor.ExecutionResult) string {
 	if result.ExitCode != nil {
 		exit = strconv.Itoa(*result.ExitCode)
 	}
-	status := i18n.T("ui.plain.execution.failed", exit, executionDuration(result))
+	status := i18n.T("ui.shared.execution.failed", exit, executionDuration(result))
 	if result.ExitCode != nil && *result.ExitCode == 0 && result.Signal == "" {
-		status = i18n.T("ui.plain.execution.completed", exit, executionDuration(result))
+		status = i18n.T("ui.shared.execution.completed", exit, executionDuration(result))
 	}
 	return status
 }

@@ -46,7 +46,7 @@ func (p *prompter) Decision(ctx context.Context, result *classifier.Result, prop
 	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
 	choices := adaptDecisionChoices(policyChoices)
 	if result != nil && ask.RequiresHighRiskConfirmation(result) {
-		fmt.Fprintln(p.out, i18n.T("ui.plain.proposal.typed_confirmation", ask.HighRiskConfirmationPhrase(result)))
+		fmt.Fprintln(p.out, i18n.T("ui.shared.typed_confirmation", ask.HighRiskConfirmationPhrase(result)))
 	}
 	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices, decisionpolicy.DefaultIndex(result, policyChoices, policyOptions))
 	if err != nil {
@@ -64,15 +64,15 @@ func (p *prompter) Decision(ctx context.Context, result *classifier.Result, prop
 }
 
 func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, phrase string) (bool, error) {
-	fmt.Fprintln(p.out, i18n.T("ui.plain.confirmation.heading"))
-	fmt.Fprintln(p.out, i18n.T("ui.plain.confirmation.warning"))
-	fmt.Fprint(p.out, i18n.T("ui.plain.confirmation.prompt", phrase))
+	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.heading"))
+	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.warning"))
+	fmt.Fprint(p.out, i18n.T("ui.shared.confirmation.prompt", phrase)+" ")
 	value, err := p.readLine(ctx)
 	if err != nil {
 		return false, err
 	}
 	if value != phrase {
-		fmt.Fprintln(p.out, i18n.T("ui.plain.confirmation.mismatch"))
+		fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.mismatch"))
 		return false, nil
 	}
 	return true, nil
@@ -80,9 +80,9 @@ func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ 
 
 func (p *prompter) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, _ *llm.CommandProposal) (ask.Decision, error) {
 	choices := []choice{
-		{label: i18n.T("ui.plain.decision.follow_up_error"), value: string(ask.DecisionFollowUp)},
-		{label: i18n.T("ui.plain.decision.edit_retry"), value: string(ask.DecisionEdit)},
-		{label: i18n.T("ui.plain.decision.close"), value: string(ask.DecisionCancel)},
+		{label: i18n.T("ui.shared.decision.follow_up_error"), value: string(ask.DecisionFollowUp)},
+		{label: i18n.T("ui.shared.decision.edit_retry"), value: string(ask.DecisionEdit)},
+		{label: i18n.T("ui.shared.decision.close"), value: string(ask.DecisionCancel)},
 	}
 	index, err := p.selectChoice(ctx, i18n.T("ui.plain.execution.failure_actions"), choices, 0)
 	if err != nil {
