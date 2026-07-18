@@ -360,6 +360,48 @@ func TestHistory_InvalidSinceReturnsError(t *testing.T) {
 		Since:      "not-a-date",
 	}, &stdout, &stderr)
 	require.Error(t, err)
+	assert.Empty(t, stderr.String(), "errors must be printed once, by main")
+}
+
+func TestHistory_ShowNotFoundReturnsError(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.History.Path = filepath.Join(tmp, "history.jsonl")
+	require.NoError(t, config.Save(cfgPath, cfg))
+	require.NoError(t, history.Append(cfg.History.Path, history.Entry{
+		ID: "aaaaaaaa-1111-2222-3333-444444444444", Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		UserPrompt: "x", ResponseMode: "command", Decision: history.DecisionRan,
+	}))
+
+	var stdout, stderr bytes.Buffer
+	err := RunHistoryShow(HistoryOptions{ConfigPath: cfgPath}, "ffffffff", &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ffffffff")
+	assert.Empty(t, stdout.String())
+	assert.Empty(t, stderr.String(), "errors must be printed once, by main")
+}
+
+func TestHistory_ShowAmbiguousPrefixReturnsSingleError(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	cfg := config.Default()
+	cfg.History.Path = filepath.Join(tmp, "history.jsonl")
+	require.NoError(t, config.Save(cfgPath, cfg))
+	for _, id := range []string{
+		"aaaaaaaa-1111-2222-3333-444444444444",
+		"aaaaaaaa-1111-2222-3333-555555555555",
+	} {
+		require.NoError(t, history.Append(cfg.History.Path, history.Entry{
+			ID: id, Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+			UserPrompt: "x", ResponseMode: "command", Decision: history.DecisionRan,
+		}))
+	}
+
+	var stdout, stderr bytes.Buffer
+	err := RunHistoryShow(HistoryOptions{ConfigPath: cfgPath}, "aaaaaaaa", &stdout, &stderr)
+	require.Error(t, err)
+	assert.Empty(t, stderr.String(), "errors must be printed once, by main")
 }
 
 func TestFormatRelativeTime(t *testing.T) {
@@ -623,6 +665,7 @@ func TestSafety_CheckEmptyCommandErrors(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	_, err := RunSafetyCheck(context.Background(), SafetyOptions{}, "  ", &stdout, &stderr)
 	require.Error(t, err)
+	assert.Empty(t, stderr.String(), "errors must be printed once, by main")
 }
 
 // --- Install URL parity (INST1-INST2) ---

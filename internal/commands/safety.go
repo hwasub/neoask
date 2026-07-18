@@ -32,11 +32,9 @@ type SafetyCheckOutcome struct {
 }
 
 // RunSafetyCheck runs the configured safety engine against a literal command.
-func RunSafetyCheck(ctx context.Context, opts SafetyOptions, command string, stdout, stderr io.Writer) (SafetyCheckOutcome, error) {
+func RunSafetyCheck(ctx context.Context, opts SafetyOptions, command string, stdout, _ io.Writer) (SafetyCheckOutcome, error) {
 	if strings.TrimSpace(command) == "" {
-		e := apperrors.Safety("safety.error.empty_command")
-		fmt.Fprintln(stderr, e.Error())
-		return SafetyCheckOutcome{}, e
+		return SafetyCheckOutcome{}, apperrors.Usage("safety.error.empty_command")
 	}
 	factory := opts.EngineFactory
 	if factory == nil {
@@ -47,8 +45,8 @@ func RunSafetyCheck(ctx context.Context, opts SafetyOptions, command string, std
 	engine := factory()
 	result, err := engine.CheckCommand(ctx, command)
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(err.Error()))
-		return SafetyCheckOutcome{Verdict: safety.VerdictError}, err
+		e := apperrors.Safety("safety.error.check_failed", redact.Text(apperrors.Brief(err))).WithCause(err)
+		return SafetyCheckOutcome{Verdict: safety.VerdictError}, e
 	}
 	fmt.Fprintln(stdout, plain.RenderSafety(result))
 	return SafetyCheckOutcome{Verdict: result.Verdict}, nil

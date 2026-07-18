@@ -25,10 +25,9 @@ type HistoryOptions struct {
 }
 
 // RunHistoryList renders the most-recent N entries (default 20).
-func RunHistoryList(opts HistoryOptions, stdout, stderr io.Writer) error {
+func RunHistoryList(opts HistoryOptions, stdout, _ io.Writer) error {
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
 		return err
 	}
 	now := opts.Now
@@ -42,8 +41,7 @@ func RunHistoryList(opts HistoryOptions, stdout, stderr io.Writer) error {
 
 	entries, err := history.Read(cfg.History.Path)
 	if err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return err
+		return apperrors.Config("history.error.read_failed", err).WithCause(err)
 	}
 	if len(entries) == 0 {
 		fmt.Fprintln(stdout, i18n.T("history.empty"))
@@ -54,9 +52,7 @@ func RunHistoryList(opts HistoryOptions, stdout, stderr io.Writer) error {
 	if opts.Since != "" {
 		t, err := parseSinceTimestamp(opts.Since)
 		if err != nil {
-			e := apperrors.Config("history.error.invalid_since", opts.Since)
-			fmt.Fprintln(stderr, e.Error())
-			return e
+			return apperrors.Usage("history.error.invalid_since", opts.Since)
 		}
 		sinceTime = t
 	}
@@ -111,16 +107,14 @@ func RunHistoryList(opts HistoryOptions, stdout, stderr io.Writer) error {
 }
 
 // RunHistoryShow renders one entry by ID or unambiguous prefix.
-func RunHistoryShow(opts HistoryOptions, id string, stdout, stderr io.Writer) error {
+func RunHistoryShow(opts HistoryOptions, id string, stdout, _ io.Writer) error {
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
 		return err
 	}
 	entries, err := history.Read(cfg.History.Path)
 	if err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return err
+		return apperrors.Config("history.error.read_failed", err).WithCause(err)
 	}
 	var matches []history.Entry
 	for _, e := range entries {
@@ -130,29 +124,24 @@ func RunHistoryShow(opts HistoryOptions, id string, stdout, stderr io.Writer) er
 	}
 	switch len(matches) {
 	case 0:
-		fmt.Fprintln(stdout, i18n.T("history.error.no_entries_match"))
-		return nil
+		return apperrors.Usage("history.error.not_found", id)
 	case 1:
 		body, _ := json.MarshalIndent(matches[0], "", "  ")
 		fmt.Fprintln(stdout, redact.Text(string(body)))
 		return nil
 	default:
-		e := apperrors.Config("history.error.ambiguous_id", id)
-		fmt.Fprintln(stderr, e.Error())
-		return e
+		return apperrors.Usage("history.error.ambiguous_id", id)
 	}
 }
 
 // RunHistoryClear truncates the history file to empty.
-func RunHistoryClear(opts HistoryOptions, stdout, stderr io.Writer) error {
+func RunHistoryClear(opts HistoryOptions, stdout, _ io.Writer) error {
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
-		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
 		return err
 	}
 	if err := os.WriteFile(cfg.History.Path, []byte{}, 0o600); err != nil {
-		fmt.Fprintln(stderr, err.Error())
-		return err
+		return apperrors.Config("history.error.clear_failed", err).WithCause(err)
 	}
 	fmt.Fprintln(stdout, i18n.T("history.clear.success"))
 	return nil

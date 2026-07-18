@@ -60,5 +60,6 @@
 
   "safety.status.engine": "Engine: %s",
   "safety.status.native_rule_count": "Native rules: %d",
-  "safety.error.empty_command": "Provide a command to check."
+  "safety.error.empty_command": "Provide a command to check.",
+  "safety.error.check_failed": "Safety check failed.\n\nReason: %s"
 }
