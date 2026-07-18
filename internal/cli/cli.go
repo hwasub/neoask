@@ -23,6 +23,7 @@ func Execute() error {
 func buildRoot(stdout, stderr io.Writer) *cobra.Command {
 	root := newCommand("neoask", "cli.root.short", "cli.root.long")
 	root.Version = version.Version
+	root.SetVersionTemplate(i18n.T("version.line", version.Version) + "\n")
 	root.SilenceUsage = true
 	root.SilenceErrors = true
 	root.SetOut(stdout)

@@ -714,6 +714,7 @@ func TestVersion_PrintsValue(t *testing.T) {
 	require.NoError(t, RunVersion(&stdout))
 	out := strings.TrimSpace(stdout.String())
 	assert.NotEmpty(t, out)
+	assert.True(t, strings.HasPrefix(out, "neoask "))
 }
 
 func TestConfig_GetAPIKeyIsAlwaysRedacted(t *testing.T) {

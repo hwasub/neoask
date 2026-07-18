@@ -19,7 +19,21 @@ func TestVersionSubcommand(t *testing.T) {
 	root := buildRoot(&stdout, &stderr)
 	root.SetArgs([]string{"version"})
 	require.NoError(t, root.Execute())
-	assert.Equal(t, version.Version+"\n", stdout.String())
+	assert.Equal(t, "neoask "+version.Version+"\n", stdout.String())
+}
+
+func TestVersionFlagMatchesVersionSubcommand(t *testing.T) {
+	var subOut, subErr bytes.Buffer
+	sub := buildRoot(&subOut, &subErr)
+	sub.SetArgs([]string{"version"})
+	require.NoError(t, sub.Execute())
+
+	var flagOut, flagErr bytes.Buffer
+	flag := buildRoot(&flagOut, &flagErr)
+	flag.SetArgs([]string{"--version"})
+	require.NoError(t, flag.Execute())
+
+	assert.Equal(t, subOut.String(), flagOut.String())
 }
 
 func TestRootHelpRunsWithoutArgs(t *testing.T) {
