@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/ui/rich/theme"
 )
 
 // Choice is a single selectable option presented to the user.
@@ -133,7 +134,7 @@ func (m ChoiceModel) View() string {
 	if m.showDetails {
 		parts = append(parts, m.details, "")
 	}
-	titleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("231")).Bold(true)
+	titleStyle := lipgloss.NewStyle().Foreground(theme.White).Bold(true)
 	parts = append(parts, titleStyle.Render(m.title))
 	for i, c := range m.choices {
 		marker := "  "
@@ -143,18 +144,18 @@ func (m ChoiceModel) View() string {
 		var line strings.Builder
 		line.WriteString(marker)
 		if c.Hotkey != "" {
-			tag := lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Render("[" + c.Hotkey + "] ")
+			tag := lipgloss.NewStyle().Foreground(theme.Accent).Render("[" + c.Hotkey + "] ")
 			line.WriteString(tag)
 		}
 		if i == m.cursor {
-			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("231")).Bold(true).Render(c.Label))
+			line.WriteString(lipgloss.NewStyle().Foreground(theme.White).Bold(true).Render(c.Label))
 		} else if c.Tone == "warn" {
-			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Render(c.Label))
+			line.WriteString(lipgloss.NewStyle().Foreground(theme.Warn).Render(c.Label))
 		} else {
 			line.WriteString(c.Label)
 		}
 		if c.Hint != "" {
-			line.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render("  " + c.Hint))
+			line.WriteString(lipgloss.NewStyle().Foreground(theme.Muted).Render("  " + c.Hint))
 		}
 		parts = append(parts, line.String())
 	}
@@ -162,6 +163,6 @@ func (m ChoiceModel) View() string {
 	if m.showDetails {
 		help = i18n.T("ui.rich.help.choice_details_hide")
 	}
-	parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render(help))
+	parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(help))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
 }

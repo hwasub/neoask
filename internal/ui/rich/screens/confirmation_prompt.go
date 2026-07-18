@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/ui/rich/theme"
 )
 
 type ConfirmationModel struct {
@@ -51,9 +52,9 @@ func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m ConfirmationModel) View() string {
-	red := lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
-	dim := lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	accent := lipgloss.NewStyle().Foreground(lipgloss.Color("51"))
+	red := lipgloss.NewStyle().Foreground(theme.Block).Bold(true)
+	dim := lipgloss.NewStyle().Foreground(theme.Muted)
+	accent := lipgloss.NewStyle().Foreground(theme.Accent)
 	parts := []string{
 		red.Render("■ " + i18n.T("ui.shared.confirmation.heading")),
 		"  " + i18n.T("ui.shared.confirmation.warning"),

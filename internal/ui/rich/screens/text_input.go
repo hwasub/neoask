@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/ui/rich/theme"
 )
 
 // TextInputModel hosts a single bubbles/textinput field with a header.
@@ -74,13 +75,13 @@ func (m TextInputModel) View() string {
 	if m.header != "" {
 		parts = append(parts, m.header)
 	}
-	titleStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true)
+	titleStyle := lipgloss.NewStyle().Foreground(theme.Accent).Bold(true)
 	parts = append(parts, titleStyle.Render(m.title))
 	if m.description != "" {
-		parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render(m.description))
+		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(m.description))
 	}
-	parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Render("┃ ")+m.input.View())
-	footer := lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render(i18n.T("ui.rich.help.submit_hint", m.submitLabel) + " · " + i18n.T("ui.rich.help.cancel_hint"))
+	parts = append(parts, lipgloss.NewStyle().Foreground(theme.Accent).Render("┃ ")+m.input.View())
+	footer := lipgloss.NewStyle().Foreground(theme.Muted).Render(i18n.T("ui.rich.help.submit_hint", m.submitLabel) + " · " + i18n.T("ui.rich.help.cancel_hint"))
 	parts = append(parts, footer)
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
 }

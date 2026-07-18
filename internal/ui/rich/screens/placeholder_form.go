@@ -6,6 +6,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/ui/rich/theme"
 )
 
 // PlaceholderField describes one entry in the placeholder form.
@@ -18,13 +19,13 @@ type PlaceholderField struct {
 // PlaceholderFormModel is the multi-input form for collecting placeholder
 // values.
 type PlaceholderFormModel struct {
-	header      string
-	fields      []PlaceholderField
-	inputs      []textinput.Model
-	focused     int
-	showError   bool
-	cancel      bool
-	submitted   bool
+	header    string
+	fields    []PlaceholderField
+	inputs    []textinput.Model
+	focused   int
+	showError bool
+	cancel    bool
+	submitted bool
 }
 
 // NewPlaceholderFormModel constructs a model with a textinput per field.
@@ -139,28 +140,28 @@ func (m PlaceholderFormModel) View() string {
 		parts = append(parts, m.header)
 	}
 	parts = append(parts,
-		lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true).Render(i18n.T("ui.rich.placeholder_form.heading")),
+		lipgloss.NewStyle().Foreground(theme.Accent).Bold(true).Render(i18n.T("ui.rich.placeholder_form.heading")),
 	)
 	for i, f := range m.fields {
 		isFocused := i == m.focused
 		nameStyle := lipgloss.NewStyle().Bold(true)
 		if isFocused {
-			nameStyle = nameStyle.Foreground(lipgloss.Color("46"))
+			nameStyle = nameStyle.Foreground(theme.Allow)
 		} else {
-			nameStyle = nameStyle.Foreground(lipgloss.Color("51"))
+			nameStyle = nameStyle.Foreground(theme.Accent)
 		}
 		desc := f.Description
-		header := nameStyle.Render("<"+f.Name+">")
+		header := nameStyle.Render("<" + f.Name + ">")
 		if desc != "" {
-			header += "  " + lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render(desc)
+			header += "  " + lipgloss.NewStyle().Foreground(theme.Muted).Render(desc)
 		}
-		borderColor := lipgloss.Color("245")
+		borderColor := theme.Muted
 		if isFocused {
-			borderColor = lipgloss.Color("46")
+			borderColor = theme.Allow
 		}
 		valueEmpty := len(stringTrim(m.inputs[i].Value())) == 0
 		if m.showError && valueEmpty {
-			borderColor = lipgloss.Color("196")
+			borderColor = theme.Block
 		}
 		box := lipgloss.NewStyle().
 			Border(lipgloss.NormalBorder()).
@@ -170,10 +171,10 @@ func (m PlaceholderFormModel) View() string {
 		parts = append(parts, "", header, box)
 	}
 	if m.showError {
-		parts = append(parts, lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render(i18n.T("ui.rich.placeholder_form.error_required")))
+		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Block).Render(i18n.T("ui.rich.placeholder_form.error_required")))
 	}
-	footer := lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Render(i18n.T("ui.rich.placeholder_form.next_or_submit")) +
-		lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Render("  "+i18n.T("ui.rich.placeholder_form.help_keys"))
+	footer := lipgloss.NewStyle().Foreground(theme.Allow).Render(i18n.T("ui.rich.placeholder_form.next_or_submit")) +
+		lipgloss.NewStyle().Foreground(theme.Muted).Render("  "+i18n.T("ui.rich.placeholder_form.help_keys"))
 	parts = append(parts, "", footer)
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
 }

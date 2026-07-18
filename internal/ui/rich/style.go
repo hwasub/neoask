@@ -1,17 +1,21 @@
 // Package rich renders neoask UI elements with lipgloss/bubbletea.
 package rich
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/hwasub/neoask/internal/ui/rich/theme"
+)
 
 var (
-	colorMuted  = lipgloss.Color("245")
-	colorNormal = lipgloss.Color("252")
-	colorAccent = lipgloss.Color("51")
-	colorAllow  = lipgloss.Color("46")
-	colorWarn   = lipgloss.Color("226")
-	colorBlock  = lipgloss.Color("196")
-	colorError  = lipgloss.Color("196")
-	colorWhite  = lipgloss.Color("231")
+	colorMuted  = theme.Muted
+	colorNormal = theme.Normal
+	colorAccent = theme.Accent
+	colorAllow  = theme.Allow
+	colorWarn   = theme.Warn
+	colorBlock  = theme.Block
+	colorError  = theme.Error
+	colorWhite  = theme.White
 )
 
 type styles struct {
@@ -41,22 +45,9 @@ var defaultStyles = styles{
 	HotkeyTag: lipgloss.NewStyle().Foreground(colorAccent),
 	Cursor:    lipgloss.NewStyle().Foreground(colorAccent).Bold(true),
 	HelpLine:  lipgloss.NewStyle().Foreground(colorMuted),
-	Error:     lipgloss.NewStyle().Foreground(colorBlock),
+	Error:     lipgloss.NewStyle().Foreground(colorError),
 }
 
 func verdictColor(verdict string) lipgloss.Color {
-	switch verdict {
-	case "allow":
-		return colorAllow
-	case "warn":
-		return colorWarn
-	case "block":
-		return colorBlock
-	case "deny":
-		return colorBlock
-	case "error":
-		return colorError
-	default:
-		return colorMuted
-	}
+	return theme.VerdictColor(verdict)
 }
