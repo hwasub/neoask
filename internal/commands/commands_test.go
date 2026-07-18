@@ -572,6 +572,56 @@ func TestOnboardUsesHiddenSecretReader(t *testing.T) {
 	assert.Empty(t, stderr.String())
 }
 
+func TestOnboardPrintsNextStepsAfterSuccess(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	stdin := strings.NewReader("1\ngpt-test\nn\n")
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunOnboard(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+		ReadSecret: func() (string, error) { return "hidden-key", nil },
+	}, &stdout, &stderr))
+
+	out := stdout.String()
+	assert.Contains(t, out, "What happens next")
+	assert.Contains(t, out, "propose → check safety → confirm → run → record")
+	assert.Contains(t, out, "neoask doctor")
+	assert.Contains(t, out, "history.jsonl")
+}
+
+func TestModelProviderPromptShowsDisplayNameDefault(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	stdin := strings.NewReader("\nmy-model\nsk-key\nn\n")
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunModel(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+	}, &stdout, &stderr))
+	out := stdout.String()
+	assert.Contains(t, out, "[1-3, default = OpenAI-compatible]:")
+	assert.NotContains(t, out, "[openai-compatible]:")
+}
+
+func TestModelProviderPromptRepromptsOnTypo(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	stdin := strings.NewReader("openai\n1\nmy-model\nsk-key\nn\n")
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunModel(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+	}, &stdout, &stderr))
+	assert.Contains(t, stdout.String(), "Invalid selection.")
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, config.ProviderOpenAI, loaded.LLM.Provider)
+}
+
 func TestOnboardRequiresAPIKeyOnInteractiveInput(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := RunOnboard(context.Background(), ModelOptions{

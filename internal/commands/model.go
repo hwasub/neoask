@@ -15,6 +15,7 @@ import (
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
+	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
 // ModelOptions controls the wizard.
@@ -78,16 +79,12 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 			fmt.Fprintln(stdout, i18n.T("model.non_interactive_default"))
 		} else {
 			scanner := bufio.NewScanner(stdin)
-			pickedProvider, err := promptProvider(scanner, stdout, provider)
-			if err != nil {
-				return err
-			}
-			provider = pickedProvider
+			provider = promptProvider(scanner, stdout, provider)
 			newModel, err = promptDetails(scanner, stdout, cfg.LLM, provider, opts.ReadSecret, opts.LookupEnv)
 			if err != nil {
 				return err
 			}
-			validate = promptYesNo(scanner, stdout, i18n.T("model.prompt.validate"), false)
+			validate = plain.ConfirmYesNo(scanner, stdout, i18n.T("model.prompt.validate"), false)
 		}
 	}
 	if opts.Validate {
@@ -138,6 +135,14 @@ func RunOnboard(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer
 	if err := RunModel(ctx, opts, stdout, stderr); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout)
+	fmt.Fprintln(stdout, i18n.T("onboard.next.heading"))
+	fmt.Fprintln(stdout, plain.Indent(i18n.T("onboard.next.flow"), 2))
+	if cfg, err := config.Load(configPathOr(opts.ConfigPath)); err == nil {
+		fmt.Fprintln(stdout, plain.Indent(i18n.T("onboard.next.history", cfg.History.Path), 2))
+	}
+	fmt.Fprintln(stdout, plain.Indent(i18n.T("onboard.next.doctor"), 2))
+	fmt.Fprintln(stdout)
 	fmt.Fprintln(stdout, i18n.T("onboard.complete"))
 	return nil
 }
@@ -213,28 +218,25 @@ func applyProviderDefaults(provider config.LLMProvider, current config.ModelConf
 	return out
 }
 
-func promptProvider(scanner *bufio.Scanner, stdout io.Writer, current config.LLMProvider) (config.LLMProvider, error) {
-	fmt.Fprintln(stdout, i18n.T("model.prompt.provider"))
-	fmt.Fprintf(stdout, "  1) %s\n", i18n.T("model.prompt.provider_openai"))
-	fmt.Fprintf(stdout, "  2) %s\n", i18n.T("model.prompt.provider_anthropic"))
-	fmt.Fprintf(stdout, "  3) %s\n", i18n.T("model.prompt.provider_openai_compatible"))
-	fmt.Fprintf(stdout, "[%s]: ", string(current))
-	if !scanner.Scan() {
-		return current, nil
+func promptProvider(scanner *bufio.Scanner, stdout io.Writer, current config.LLMProvider) config.LLMProvider {
+	providers := []config.LLMProvider{
+		config.ProviderOpenAI,
+		config.ProviderAnthropic,
+		config.ProviderOpenAICompatible,
 	}
-	choice := strings.TrimSpace(scanner.Text())
-	switch choice {
-	case "":
-		return current, nil
-	case "1", "openai":
-		return config.ProviderOpenAI, nil
-	case "2", "anthropic":
-		return config.ProviderAnthropic, nil
-	case "3", "openai-compatible":
-		return config.ProviderOpenAICompatible, nil
-	default:
-		return "", apperrors.Config("model.error.invalid_provider", choice)
+	labels := []string{
+		i18n.T("model.prompt.provider_openai"),
+		i18n.T("model.prompt.provider_anthropic"),
+		i18n.T("model.prompt.provider_openai_compatible"),
 	}
+	defaultIndex := 0
+	for i, p := range providers {
+		if p == current {
+			defaultIndex = i
+		}
+	}
+	picked := plain.SelectOption(scanner, stdout, i18n.T("model.prompt.provider"), labels, defaultIndex)
+	return providers[picked]
 }
 
 func promptDetails(
@@ -352,18 +354,3 @@ func promptString(scanner *bufio.Scanner, stdout io.Writer, label, def string) s
 	return v
 }
 
-func promptYesNo(scanner *bufio.Scanner, stdout io.Writer, label string, def bool) bool {
-	suffix := "[y/N]"
-	if def {
-		suffix = "[Y/n]"
-	}
-	fmt.Fprintf(stdout, "%s %s ", label, suffix)
-	if !scanner.Scan() {
-		return def
-	}
-	v := strings.ToLower(strings.TrimSpace(scanner.Text()))
-	if v == "" {
-		return def
-	}
-	return v == "y" || v == "yes"
-}

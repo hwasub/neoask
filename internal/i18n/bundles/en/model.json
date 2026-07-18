@@ -10,8 +10,6 @@
   "model.prompt.api_key_env": "API key (input hidden; leave blank to use %s):",
   "model.prompt.validate": "Validate connection now?",
   "model.error.invalid_provider": "Unknown provider: %s",
-  "model.error.invalid_choice": "Invalid choice; using default.",
-  "model.error.input_required": "A non-empty value is required.",
   "model.saved": "Saved %s model configuration.",
   "model.validate_skipped": "Validation skipped.",
   "model.validate_ok": "Validation ok: %s",
@@ -24,5 +22,9 @@
   "model.error.save_failed": "Unable to save model configuration: %s",
   "model.api_key_from_env": "Using %s from the environment.",
   "onboard.welcome": "Welcome to neoask. Let's configure the model used for proposals and classification.",
+  "onboard.next.heading": "What happens next",
+  "onboard.next.flow": "Every request follows: propose → check safety → confirm → run → record.",
+  "onboard.next.history": "Runs are recorded at %s.",
+  "onboard.next.doctor": "Run `neoask doctor` to verify your setup.",
   "onboard.complete": "Onboarding complete. Try `neoask \"find files larger than 100MB here\"`."
 }

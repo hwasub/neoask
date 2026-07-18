@@ -108,6 +108,8 @@
   "ui.plain.prompt.value_required": "(value required)",
   "ui.plain.prompt.invalid_selection": "Invalid selection.",
   "ui.plain.prompt.choice_input": "[1-%d, default = %s]: ",
+  "ui.plain.prompt.yes_no_default_no": "[y/N]",
+  "ui.plain.prompt.yes_no_default_yes": "[Y/n]",
 
   "ui.rich.heading.values_required": "Values required",
   "ui.rich.heading.follow_up_answers": "Follow-up answers",
