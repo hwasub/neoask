@@ -82,6 +82,17 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.done {
 		return m, tea.Quit
 	}
+	if mouse, ok := msg.(tea.MouseMsg); ok {
+		if mouse.Action == tea.MouseActionPress && mouse.Button == tea.MouseButtonLeft {
+			if index, found := m.choiceAt(mouse.Y); found {
+				m.cursor = index
+				m.selected = index
+				m.done = true
+				return m, tea.Quit
+			}
+		}
+		return m, nil
+	}
 	keyMsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		return m, nil
@@ -124,6 +135,21 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+func (m ChoiceModel) choiceAt(y int) (int, bool) {
+	start := 1
+	if m.header != "" {
+		start += lipgloss.Height(m.header)
+	}
+	if m.showDetails {
+		start += lipgloss.Height(m.details) + 1
+	}
+	index := y - start
+	if index < 0 || index >= len(m.choices) {
+		return 0, false
+	}
+	return index, true
 }
 
 func (m ChoiceModel) View() string {

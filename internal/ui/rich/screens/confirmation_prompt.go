@@ -1,6 +1,9 @@
 package screens
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -11,17 +14,20 @@ import (
 
 type ConfirmationModel struct {
 	expected  string
+	choices   []string
+	command   string
 	input     textinput.Model
 	confirmed bool
+	clicked   bool
 	cancelled bool
 	mismatch  bool
 }
 
-func NewConfirmationModel(expected string) ConfirmationModel {
+func NewConfirmationModel(expected string, choices []string, command string) ConfirmationModel {
 	input := textinput.New()
 	input.Focus()
 	input.CharLimit = 128
-	return ConfirmationModel{expected: expected, input: input}
+	return ConfirmationModel{expected: expected, choices: append([]string(nil), choices...), command: command, input: input}
 }
 
 func (m ConfirmationModel) Init() tea.Cmd { return textinput.Blink }
@@ -30,7 +36,23 @@ func (m ConfirmationModel) Confirmed() bool { return m.confirmed }
 
 func (m ConfirmationModel) Cancelled() bool { return m.cancelled }
 
+func (m ConfirmationModel) Clicked() bool { return m.clicked }
+
 func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if mouse, ok := msg.(tea.MouseMsg); ok {
+		if mouse.Action == tea.MouseActionPress && mouse.Button == tea.MouseButtonLeft {
+			if choice, found := m.choiceAt(mouse.X, mouse.Y); found {
+				if choice == m.expected {
+					m.confirmed = true
+					m.clicked = true
+					return m, tea.Quit
+				}
+				m.mismatch = true
+				return m, nil
+			}
+		}
+		return m, nil
+	}
 	if key, ok := msg.(tea.KeyMsg); ok {
 		switch key.String() {
 		case "ctrl+c", "esc":
@@ -51,6 +73,21 @@ func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m ConfirmationModel) choiceAt(x, y int) (string, bool) {
+	if y != 3+lipgloss.Height(m.command) {
+		return "", false
+	}
+	start := 2
+	for _, choice := range m.choices {
+		width := utf8.RuneCountInString(choice) + 2
+		if x >= start && x < start+width {
+			return choice, true
+		}
+		start += width + 3
+	}
+	return "", false
+}
+
 func (m ConfirmationModel) View() string {
 	red := lipgloss.NewStyle().Foreground(theme.Block).Bold(true)
 	dim := lipgloss.NewStyle().Foreground(theme.Muted)
@@ -58,7 +95,10 @@ func (m ConfirmationModel) View() string {
 	parts := []string{
 		red.Render("■ " + i18n.T("ui.shared.confirmation.heading")),
 		"  " + i18n.T("ui.shared.confirmation.warning"),
-		"  " + i18n.T("ui.shared.confirmation.prompt", m.expected),
+		accent.Render("❯ ") + m.command,
+		"  " + i18n.T("ui.shared.confirmation.target", m.expected),
+		"  " + renderConfirmationChoices(m.choices, m.expected),
+		"  " + i18n.T("ui.shared.confirmation.prompt"),
 		accent.Render("┃ ") + m.input.View(),
 	}
 	if m.mismatch {
@@ -66,4 +106,16 @@ func (m ConfirmationModel) View() string {
 	}
 	parts = append(parts, dim.Render(i18n.T("ui.rich.confirmation.help")))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
+}
+
+func renderConfirmationChoices(choices []string, expected string) string {
+	buttons := make([]string, len(choices))
+	for index, choice := range choices {
+		style := lipgloss.NewStyle().Foreground(theme.White)
+		if choice == expected {
+			style = style.Foreground(theme.Accent)
+		}
+		buttons[index] = style.Render("[" + choice + "]")
+	}
+	return strings.Join(buttons, "   ")
 }

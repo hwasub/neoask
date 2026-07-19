@@ -67,7 +67,7 @@ func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 
 	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.block"))
 	require.Contains(t, out, i18n.T("ui.shared.verdict.frame.block"))
-	require.Contains(t, out, i18n.T("ui.shared.typed_confirmation", ask.HighRiskConfirmationPhrase(result)))
+	require.Contains(t, out, i18n.T("ui.shared.numeric_confirmation"))
 }
 
 func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {

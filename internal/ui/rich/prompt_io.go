@@ -5,6 +5,8 @@ import (
 	"io"
 	"strconv"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
 	apperrors "github.com/hwasub/neoask/internal/errors"
@@ -50,16 +52,23 @@ func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, prop
 	)
 }
 
-func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, phrase string) (bool, error) {
+func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, proposal *llm.CommandProposal, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {
 	if err := ctx.Err(); err != nil {
-		return false, err
+		return ask.ConfirmationResult{}, err
 	}
-	final, err := runProgram(screens.NewConfirmationModel(phrase), runOptions{in: p.in, out: p.out})
+	final, err := runProgram(screens.NewConfirmationModel(challenge.Expected, challenge.Choices, proposal.Command), mouseRunOptions(p.in, p.out))
 	if err != nil {
-		return false, err
+		return ask.ConfirmationResult{}, err
 	}
 	model := final.(screens.ConfirmationModel)
-	return model.Confirmed() && !model.Cancelled(), nil
+	if !model.Confirmed() || model.Cancelled() {
+		return ask.ConfirmationResult{}, nil
+	}
+	method := ask.ConfirmationTyped
+	if model.Clicked() {
+		method = ask.ConfirmationClicked
+	}
+	return ask.ConfirmationResult{Confirmed: true, Method: method}, nil
 }
 
 func (p *PromptIO) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, proposal *llm.CommandProposal) (ask.Decision, error) {
@@ -84,6 +93,14 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 }
 
 func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, proposal *llm.CommandProposal, details string, defaultIndex int) (ask.Decision, error) {
+	if proposal != nil {
+		preview := RenderProposalPreview(p.width, proposal, nil, nil, nil)
+		if header == "" {
+			header = preview
+		} else {
+			header = preview + "\n\n" + header
+		}
+	}
 	view := make([]screens.Choice, len(choices))
 	for i, c := range choices {
 		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value), Tone: c.tone, Hint: c.hint}
@@ -95,7 +112,7 @@ func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, prop
 	if details != "" {
 		model = model.WithDetails(details)
 	}
-	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
 	if err != nil {
 		return ask.Decision{}, err
 	}
@@ -130,7 +147,7 @@ func (p *PromptIO) selectAlternative(proposal *llm.CommandProposal) (int, error)
 		}
 	}
 	model := screens.NewChoiceModel("", i18n.T("ui.rich.prompt.alternative_title"), view)
-	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
 	if err != nil {
 		return 0, err
 	}
@@ -207,7 +224,7 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 		Hotkey: strconv.Itoa(len(options) + 1),
 	})
 	model := screens.NewChoiceModel("", question, view)
-	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
 	if err != nil {
 		return "", err
 	}
@@ -306,14 +323,24 @@ type choiceEntry struct {
 func decisionChoices(result *classifier.Result, policyChoices []decisionpolicy.Choice) []choiceEntry {
 	choices := adaptDecisionChoices(policyChoices)
 	if result != nil && ask.RequiresHighRiskConfirmation(result) {
-		phrase := ask.HighRiskConfirmationPhrase(result)
 		for index := range choices {
 			if ask.DecisionType(choices[index].value) == ask.DecisionRun {
-				choices[index].hint = i18n.T("ui.rich.choice.confirmation_required", phrase)
+				choices[index].hint = i18n.T("ui.rich.choice.confirmation_required")
 			}
 		}
 	}
 	return choices
+}
+
+func mouseRunOptions(in io.Reader, out io.Writer) runOptions {
+	return runOptions{
+		in:  in,
+		out: out,
+		teaOpt: []tea.ProgramOption{
+			tea.WithAltScreen(),
+			tea.WithMouseCellMotion(),
+		},
+	}
 }
 
 func placeholderDecisionChoices(proposal *llm.CommandProposal) []choiceEntry {

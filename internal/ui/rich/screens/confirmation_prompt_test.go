@@ -9,22 +9,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestConfirmationPromptRequiresExactPhrase(t *testing.T) {
-	model := NewConfirmationModel("rm-rf")
+func TestConfirmationPromptRequiresExactNumber(t *testing.T) {
+	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
 	tm.Type("wrong")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Type("rm-rf")
+	tm.Type("41")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(2*time.Second))
 
 	final := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(ConfirmationModel)
 	require.True(t, final.Confirmed())
 	require.False(t, final.Cancelled())
+	require.False(t, final.Clicked())
 }
 
 func TestConfirmationPromptEscReturnsWithoutConfirmation(t *testing.T) {
-	model := NewConfirmationModel("run-high-risk")
+	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
@@ -32,4 +33,25 @@ func TestConfirmationPromptEscReturnsWithoutConfirmation(t *testing.T) {
 	final := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(ConfirmationModel)
 	require.False(t, final.Confirmed())
 	require.True(t, final.Cancelled())
+}
+
+func TestConfirmationPromptCorrectMouseClickConfirms(t *testing.T) {
+	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
+	updated, cmd := model.Update(tea.MouseMsg{X: 10, Y: 4, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	final := updated.(ConfirmationModel)
+
+	require.True(t, final.Confirmed())
+	require.True(t, final.Clicked())
+	require.NotNil(t, cmd)
+}
+
+func TestConfirmationPromptWrongMouseClickStaysOpen(t *testing.T) {
+	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
+	updated, cmd := model.Update(tea.MouseMsg{X: 3, Y: 4, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	final := updated.(ConfirmationModel)
+
+	require.False(t, final.Confirmed())
+	require.False(t, final.Clicked())
+	require.Nil(t, cmd)
+	require.Contains(t, final.View(), "did not match")
 }

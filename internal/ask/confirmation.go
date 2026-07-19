@@ -1,11 +1,31 @@
 package ask
 
 import (
-	"strings"
+	"crypto/rand"
+	"io"
+	"math/big"
+	"strconv"
 
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/safety"
 )
+
+type ConfirmationMethod string
+
+const (
+	ConfirmationTyped   ConfirmationMethod = "numeric_challenge_typed"
+	ConfirmationClicked ConfirmationMethod = "numeric_challenge_clicked"
+)
+
+type ConfirmationChallenge struct {
+	Expected string
+	Choices  []string
+}
+
+type ConfirmationResult struct {
+	Confirmed bool
+	Method    ConfirmationMethod
+}
 
 func RequiresHighRiskConfirmation(result *classifier.Result) bool {
 	if result == nil {
@@ -25,48 +45,27 @@ func RequiresHighRiskConfirmation(result *classifier.Result) bool {
 	return false
 }
 
-func HighRiskConfirmationPhrase(result *classifier.Result) string {
-	if result != nil {
-		for _, finding := range result.Native.Findings {
-			switch {
-			case strings.HasPrefix(finding.RuleID, "rm_rf_"):
-				return "rm-rf"
-			case strings.HasPrefix(finding.RuleID, "mkfs_"):
-				return "mkfs"
-			case strings.HasPrefix(finding.RuleID, "dd_"):
-				return "dd-device"
-			case finding.RuleID == "fork_bomb":
-				return "fork-bomb"
-			case strings.HasPrefix(finding.RuleID, "find_delete"):
-				return "find-delete"
-			case strings.HasPrefix(finding.RuleID, "chmod_"):
-				return "chmod"
-			case strings.HasPrefix(finding.RuleID, "chown_"):
-				return "chown"
-			case strings.Contains(finding.RuleID, "pipe_to_shell"):
-				return "pipe-to-shell"
-			case finding.RuleID == "docker_system_prune":
-				return "docker-prune"
-			case finding.RuleID == "kubectl_delete":
-				return "kubectl-delete"
-			case finding.RuleID == "terraform_destroy":
-				return "terraform-destroy"
-			case finding.RuleID == "git_reset_hard":
-				return "git-reset-hard"
-			case finding.RuleID == "git_clean_fd":
-				return "git-clean"
-			case finding.RuleID == "git_branch_mutation":
-				return "git-branch-change"
-			case finding.RuleID == "powershell_encoded_command":
-				return "powershell-encoded"
-			case finding.RuleID == "opaque_shell":
-				return "opaque-shell"
-			case finding.RuleID == "sudo_anything":
-				return "sudo"
-			case finding.RuleID == "kill_9":
-				return "kill-9"
-			}
-		}
+func NewNumericConfirmationChallenge(reader io.Reader) (ConfirmationChallenge, error) {
+	if reader == nil {
+		reader = rand.Reader
 	}
-	return "run-high-risk"
+	choices := make([]string, 0, 3)
+	seen := map[int]struct{}{}
+	for len(choices) < 3 {
+		value, err := rand.Int(reader, big.NewInt(90))
+		if err != nil {
+			return ConfirmationChallenge{}, err
+		}
+		number := int(value.Int64()) + 10
+		if _, exists := seen[number]; exists {
+			continue
+		}
+		seen[number] = struct{}{}
+		choices = append(choices, strconv.Itoa(number))
+	}
+	index, err := rand.Int(reader, big.NewInt(3))
+	if err != nil {
+		return ConfirmationChallenge{}, err
+	}
+	return ConfirmationChallenge{Expected: choices[index.Int64()], Choices: choices}, nil
 }

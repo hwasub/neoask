@@ -16,7 +16,7 @@ type PromptIO interface {
 	// Decision asks the user what to do given a combined classification.
 	Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, options DecisionContext) (Decision, error)
 
-	ConfirmHighRisk(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, phrase string) (bool, error)
+	ConfirmHighRisk(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, challenge ConfirmationChallenge) (ConfirmationResult, error)
 
 	ExecutionFailure(ctx context.Context, result *executor.ExecutionResult, proposal *llm.CommandProposal) (Decision, error)
 

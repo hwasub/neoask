@@ -255,15 +255,19 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		confirmation := &history.ExecutionConfirmation{}
 		if RequiresHighRiskConfirmation(classification) {
 			confirmation.Required = true
-			confirmed, err := runtime.PromptIO.ConfirmHighRisk(ctx, classification, &state.proposal, HighRiskConfirmationPhrase(classification))
+			challenge, err := confirmationChallenge(runtime)
 			if err != nil {
 				return stepResult{}, err
 			}
-			if !confirmed {
+			result, err := runtime.PromptIO.ConfirmHighRisk(ctx, classification, &state.proposal, challenge)
+			if err != nil {
+				return stepResult{}, err
+			}
+			if !result.Confirmed {
 				return stepResult{state: state}, nil
 			}
 			confirmation.Acknowledged = true
-			confirmation.Method = "typed_phrase"
+			confirmation.Method = string(result.Method)
 		}
 		execution, err := runtime.Execute(ctx, &state.proposal)
 		if err != nil {
@@ -335,6 +339,17 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		}))
 		return stepResult{done: true}, hErr
 	}
+}
+
+func confirmationChallenge(runtime *Runtime) (ConfirmationChallenge, error) {
+	if runtime.NewConfirmationChallenge != nil {
+		return runtime.NewConfirmationChallenge()
+	}
+	challenge, err := NewNumericConfirmationChallenge(nil)
+	if err != nil {
+		return ConfirmationChallenge{}, apperrors.Execution("error.ask.confirmation_failed", err.Error()).WithCause(err)
+	}
+	return challenge, nil
 }
 
 func handleEditDecision(ctx context.Context, runtime *Runtime, state commandFlowState) (stepResult, error) {

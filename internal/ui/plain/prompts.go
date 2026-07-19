@@ -46,7 +46,7 @@ func (p *prompter) Decision(ctx context.Context, result *classifier.Result, prop
 	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
 	choices := adaptDecisionChoices(policyChoices)
 	if result != nil && ask.RequiresHighRiskConfirmation(result) {
-		fmt.Fprintln(p.out, i18n.T("ui.shared.typed_confirmation", ask.HighRiskConfirmationPhrase(result)))
+		fmt.Fprintln(p.out, i18n.T("ui.shared.numeric_confirmation"))
 	}
 	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices, decisionpolicy.DefaultIndex(result, policyChoices, policyOptions))
 	if err != nil {
@@ -63,19 +63,30 @@ func (p *prompter) Decision(ctx context.Context, result *classifier.Result, prop
 	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
 }
 
-func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, phrase string) (bool, error) {
+func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {
 	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.heading"))
 	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.warning"))
-	fmt.Fprint(p.out, i18n.T("ui.shared.confirmation.prompt", phrase)+" ")
-	value, err := p.readLine(ctx)
-	if err != nil {
-		return false, err
-	}
-	if value != phrase {
+	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.target", challenge.Expected))
+	fmt.Fprintln(p.out, formatConfirmationChoices(challenge.Choices))
+	for {
+		fmt.Fprint(p.out, i18n.T("ui.shared.confirmation.prompt")+" ")
+		value, err := p.readLine(ctx)
+		if err != nil {
+			return ask.ConfirmationResult{}, err
+		}
+		if value == challenge.Expected {
+			return ask.ConfirmationResult{Confirmed: true, Method: ask.ConfirmationTyped}, nil
+		}
 		fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.mismatch"))
-		return false, nil
 	}
-	return true, nil
+}
+
+func formatConfirmationChoices(choices []string) string {
+	formatted := make([]string, len(choices))
+	for index, choice := range choices {
+		formatted[index] = "[" + choice + "]"
+	}
+	return strings.Join(formatted, " ")
 }
 
 func (p *prompter) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, _ *llm.CommandProposal) (ask.Decision, error) {

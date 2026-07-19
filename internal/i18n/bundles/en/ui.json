@@ -1,6 +1,6 @@
 {
   "ui.shared.stdin_received": "stdin: %s received",
-  "ui.shared.typed_confirmation": "To run, type: %s",
+  "ui.shared.numeric_confirmation": "To run, complete the numeric confirmation challenge.",
   "ui.shared.pending_message": "Fill required values before the safety check.",
 
   "ui.shared.verdict.headline.allow": "Ready to run",
@@ -9,7 +9,7 @@
   "ui.shared.verdict.headline.error": "Review unavailable",
   "ui.shared.verdict.headline.pending": "Values required",
   "ui.shared.verdict.frame.warn": "Warning — Run is available, but it is not the default.",
-  "ui.shared.verdict.frame.block": "Blocked — Run is available only after typed confirmation.",
+  "ui.shared.verdict.frame.block": "Blocked — Run is available only after numeric confirmation.",
 
   "ui.shared.decision.run": "Run",
   "ui.shared.decision.run_alternative": "Run alternative command",
@@ -29,8 +29,9 @@
 
   "ui.shared.confirmation.heading": "Really run this command?",
   "ui.shared.confirmation.warning": "This action may be destructive or irreversible.",
-  "ui.shared.confirmation.prompt": "Type %s to continue:",
-  "ui.shared.confirmation.mismatch": "The confirmation did not match. Execution was not started.",
+  "ui.shared.confirmation.target": "Approval code: <%s>",
+  "ui.shared.confirmation.prompt": "Type the approval code or click the matching number:",
+  "ui.shared.confirmation.mismatch": "That number did not match. Execution was not started.",
 
   "ui.report.badge.ok": "[OK]",
   "ui.report.badge.warn": "[WARN]",
@@ -69,7 +70,7 @@
 
   "ui.plain.classification.summary.allow": "Native and LLM safety checks allow this command.",
   "ui.plain.classification.summary.warn": "Review the findings before running this command.",
-  "ui.plain.classification.summary.block": "This dangerous command requires typed confirmation before execution.",
+  "ui.plain.classification.summary.block": "This dangerous command requires numeric confirmation before execution.",
   "ui.plain.classification.summary.error": "Safety review did not complete; Run is unavailable.",
   "ui.plain.classification.native": "Native: %s  Source: %s",
   "ui.plain.classification.llm": "LLM: risk=%s  authorization=%s  outcome=%s",
@@ -159,10 +160,10 @@
   "ui.rich.help.choice_details_hide": "↑↓ Move · Enter Select · d Hide details · Esc Cancel",
   "ui.rich.help.submit_hint": "Enter %s",
   "ui.rich.choice.recommended": "Recommended",
-  "ui.rich.choice.confirmation_required": "type %s",
+  "ui.rich.choice.confirmation_required": "numeric confirmation required",
   "ui.rich.help.cancel_hint": "Esc/Ctrl+C: cancel",
 
-  "ui.rich.confirmation.help": "Enter Confirm · Esc Go back",
+  "ui.rich.confirmation.help": "Type + Enter or click the matching number · Esc Go back",
 
   "ui.rich.placeholder_form.heading": "Fill in values",
   "ui.rich.placeholder_form.error_required": "All values are required.",

@@ -178,9 +178,8 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 		defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint"))+" "+defaultStyles.Muted.Render(i18n.T("ui.rich.label.details_help")),
 	))
 	if ask.RequiresHighRiskConfirmation(result) {
-		phrase := ask.HighRiskConfirmationPhrase(result)
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
-			Render(defaultStyles.Muted.Render(i18n.T("ui.shared.typed_confirmation", phrase))))
+			Render(defaultStyles.Muted.Render(i18n.T("ui.shared.numeric_confirmation"))))
 	}
 	if result.Verdict == classifier.VerdictError {
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).

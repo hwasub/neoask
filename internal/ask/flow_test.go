@@ -102,7 +102,7 @@ type stubPromptIO struct {
 	clarifications           []string
 	placeholderValueMaps     []map[string]string
 	followUps                []string
-	highRiskConfirmations    []bool
+	highRiskConfirmations    []ConfirmationResult
 	failureDecisions         []scriptedDecision
 	lastDecisionResult       *classifier.Result
 	lastDecisionProposal     *llm.CommandProposal
@@ -128,9 +128,9 @@ func (s *stubPromptIO) Decision(ctx context.Context, result *classifier.Result, 
 	return d.decision, d.err
 }
 
-func (s *stubPromptIO) ConfirmHighRisk(context.Context, *classifier.Result, *llm.CommandProposal, string) (bool, error) {
+func (s *stubPromptIO) ConfirmHighRisk(context.Context, *classifier.Result, *llm.CommandProposal, ConfirmationChallenge) (ConfirmationResult, error) {
 	if len(s.highRiskConfirmations) == 0 {
-		return false, nil
+		return ConfirmationResult{}, nil
 	}
 	confirmed := s.highRiskConfirmations[0]
 	s.highRiskConfirmations = s.highRiskConfirmations[1:]
@@ -655,7 +655,7 @@ func TestBlockRunRequiresTypedConfirmation(t *testing.T) {
 		Outcome: classifier.OutcomeDeny, Rationale: "critical destructive impact",
 	}}
 	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
-	h.prompt.highRiskConfirmations = []bool{true}
+	h.prompt.highRiskConfirmations = []ConfirmationResult{{Confirmed: true, Method: ConfirmationTyped}}
 
 	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
 	require.NoError(t, err)
@@ -664,7 +664,7 @@ func TestBlockRunRequiresTypedConfirmation(t *testing.T) {
 	require.NotNil(t, h.history[0].Confirmation)
 	assert.True(t, h.history[0].Confirmation.Required)
 	assert.True(t, h.history[0].Confirmation.Acknowledged)
-	assert.Equal(t, "typed_phrase", h.history[0].Confirmation.Method)
+	assert.Equal(t, string(ConfirmationTyped), h.history[0].Confirmation.Method)
 }
 
 func TestBlockRunDoesNotExecuteWhenConfirmationIsRejected(t *testing.T) {
@@ -674,11 +674,25 @@ func TestBlockRunDoesNotExecuteWhenConfirmationIsRejected(t *testing.T) {
 		{decision: Decision{Type: DecisionRun}},
 		{decision: Decision{Type: DecisionCancel}},
 	}
-	h.prompt.highRiskConfirmations = []bool{false}
+	h.prompt.highRiskConfirmations = []ConfirmationResult{{}}
 
 	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
 	require.NoError(t, err)
 	require.Empty(t, h.executions)
+}
+
+func TestBlockRunRecordsClickedNumericConfirmation(t *testing.T) {
+	h := newHarness()
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictBlock, Source: "stub"}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	h.prompt.highRiskConfirmations = []ConfirmationResult{{Confirmed: true, Method: ConfirmationClicked}}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("rm -rf /"))
+	require.NoError(t, err)
+	require.Len(t, h.executions, 1)
+	require.Len(t, h.history, 1)
+	require.NotNil(t, h.history[0].Confirmation)
+	assert.Equal(t, string(ConfirmationClicked), h.history[0].Confirmation.Method)
 }
 
 func TestLLMClassifierErrorRetriesWithoutExecution(t *testing.T) {

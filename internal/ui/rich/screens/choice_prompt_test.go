@@ -108,3 +108,16 @@ func TestChoicePromptUsesConfiguredDefaultCursor(t *testing.T) {
 	final := updated.(ChoiceModel)
 	require.Equal(t, 2, final.SelectedIndex())
 }
+
+func TestChoicePromptMouseClickSelectsRow(t *testing.T) {
+	model := NewChoiceModel("", "Next action", []Choice{
+		{Label: "Run", Value: "run"},
+		{Label: "Edit", Value: "edit"},
+		{Label: "Cancel", Value: "cancel"},
+	})
+	updated, cmd := model.Update(tea.MouseMsg{X: 4, Y: 2, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	final := updated.(ChoiceModel)
+
+	require.Equal(t, 1, final.SelectedIndex())
+	require.NotNil(t, cmd)
+}

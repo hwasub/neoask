@@ -18,8 +18,8 @@ type runOptions struct {
 
 // runProgram drives one tea.Program to completion and returns the final
 // model. Each PromptIO method spins up its own short-lived program. We do
-// NOT use AltScreen — prompts render inline so the surrounding banner /
-// proposal screen stays in scrollback when the program finishes.
+// Mouse-enabled prompts use AltScreen so mouse coordinates map to the model's
+// own viewport and the surrounding terminal is restored before execution.
 func runProgram(model tea.Model, opt runOptions) (tea.Model, error) {
 	options := []tea.ProgramOption{tea.WithInput(opt.in), tea.WithOutput(opt.out)}
 	options = append(options, opt.teaOpt...)

@@ -44,9 +44,10 @@ type Runtime struct {
 
 	PromptIO PromptIO
 
-	AppendHistory  func(entry history.Entry) error
-	Execute        func(ctx context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error)
-	RefreshContext func(ctx context.Context) (llm.RuntimeContext, error)
+	AppendHistory            func(entry history.Entry) error
+	Execute                  func(ctx context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error)
+	RefreshContext           func(ctx context.Context) (llm.RuntimeContext, error)
+	NewConfirmationChallenge func() (ConfirmationChallenge, error)
 
 	// ProposalRenderer renders a validated proposal before classification.
 	// Rich mode uses it for progressive disclosure; plain mode leaves it nil.

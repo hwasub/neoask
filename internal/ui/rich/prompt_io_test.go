@@ -68,13 +68,13 @@ func TestWarnRunChoiceIsExplicitAndNotDefault(t *testing.T) {
 	t.Fatal("warn choices did not include Run")
 }
 
-func TestBlockRunChoiceShowsTypedConfirmationHint(t *testing.T) {
+func TestBlockRunChoiceShowsNumericConfirmationHint(t *testing.T) {
 	result := &classifier.Result{Verdict: classifier.VerdictBlock}
 	policyChoices := decisionpolicy.Choices(result, &llm.CommandProposal{}, decisionpolicy.Options{})
 	choices := decisionChoices(result, policyChoices)
 
 	require.Equal(t, string(ask.DecisionRun), choices[0].value)
-	require.Equal(t, i18n.T("ui.rich.choice.confirmation_required", ask.HighRiskConfirmationPhrase(result)), choices[0].hint)
+	require.Equal(t, i18n.T("ui.rich.choice.confirmation_required"), choices[0].hint)
 	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices, decisionpolicy.Options{})
 	require.Equal(t, string(ask.DecisionSaferAlternative), choices[defaultIndex].value)
 }

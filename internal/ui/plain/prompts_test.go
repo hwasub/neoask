@@ -78,3 +78,20 @@ func TestDecisionPromptEchoesAllowDefaultLabel(t *testing.T) {
 	rendered := out.String()
 	assert.Contains(t, rendered, "default = Run")
 }
+
+func TestHighRiskConfirmationStaysOpenUntilExactNumber(t *testing.T) {
+	in := strings.NewReader("18\n41\n")
+	var out bytes.Buffer
+	p := plain.New(in, &out)
+
+	result, err := p.ConfirmHighRisk(context.Background(), nil, nil, ask.ConfirmationChallenge{
+		Expected: "41",
+		Choices:  []string{"18", "41", "76"},
+	})
+	require.NoError(t, err)
+	require.True(t, result.Confirmed)
+	require.Equal(t, ask.ConfirmationTyped, result.Method)
+	assert.Contains(t, out.String(), "Approval code: <41>")
+	assert.Contains(t, out.String(), "[18] [41] [76]")
+	assert.Contains(t, out.String(), "did not match")
+}
