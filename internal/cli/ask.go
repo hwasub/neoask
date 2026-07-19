@@ -142,6 +142,8 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		Execute:              executeFn(cfg),
 		RefreshContext:       refreshContext,
 		SecretDisclosureGate: secretDisclosureGate,
+		AutoContextEnabled:   autoContextEnabled(options, env),
+		ExecuteContextProbe:  executeContextProbeFn(cwd),
 		ProposalRenderer:     proposalRenderer,
 		Renderer:             renderer,
 		AnswerRenderer:       answerRenderer,
@@ -154,24 +156,18 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		rt.ExecutionRenderer = plain.RenderExecutionResult
 	}
 
-	input := llm.CommandGenerationInput{
-		UserPrompt:   request,
-		ResponseMode: mode,
-		Cwd:          cwd,
-		OS:           rctx.OS,
-		Arch:         rctx.Arch,
-		Shell:        rctx.Shell,
-		Context:      rctx,
-	}
-	if stdinCtx.Present {
-		input.Stdin = &stdinCtx
-	}
-	input, err = secretDisclosureGate.PrepareCommandGeneration(ctx, input)
-	if err != nil {
-		return err
-	}
-
 	if mode == llm.ModeAnswer {
+		input := llm.CommandGenerationInput{
+			UserPrompt: request, ResponseMode: mode, Cwd: cwd,
+			OS: rctx.OS, Arch: rctx.Arch, Shell: rctx.Shell, Context: rctx,
+		}
+		if stdinCtx.Present {
+			input.Stdin = &stdinCtx
+		}
+		input, err = secretDisclosureGate.PrepareCommandGeneration(ctx, input)
+		if err != nil {
+			return err
+		}
 		ans, err := withStatus(ctx, uiMode, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.AnswerResponse, error) {
 			return backend.GenerateAnswer(ctx, input)
 		})
@@ -180,13 +176,21 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		}
 		return ask.RunAnswerMode(ctx, rt, ans)
 	}
-	proposal, err := withStatus(ctx, uiMode, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.CommandProposal, error) {
-		return backend.GenerateCommandProposal(ctx, input)
-	})
+	conversation := llm.ConversationInput{
+		UserMessage: request, ResponseMode: string(llm.ModeCommand), Cwd: cwd,
+		OS: rctx.OS, Shell: rctx.Shell, Context: rctx,
+	}
+	if stdinCtx.Present {
+		conversation.Stdin = &stdinCtx
+	}
+	response, err := ask.ContinueWithContext(ctx, rt, conversation, plain.AskingModelLabel())
 	if err != nil {
 		return wrapAskLLMError(err)
 	}
-	return ask.RunCommandMode(ctx, rt, proposal)
+	if response.Kind != llm.KindCommand || response.Command == nil {
+		return apperrors.Schema("error.ask.unknown_response_kind")
+	}
+	return ask.RunCommandMode(ctx, rt, *response.Command)
 }
 
 func wrapAskSetupError(err error) error {
@@ -301,4 +305,27 @@ func executeFn(cfg config.Config) func(context.Context, *llm.CommandProposal) (*
 			InstallSigintHandler:  true,
 		})
 	}
+}
+
+func executeContextProbeFn(cwd string) func(context.Context, llm.ContextRequest) (*executor.ExecutionResult, error) {
+	return func(ctx context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
+		proposal := &llm.CommandProposal{
+			Command: request.Command, ExecutionMode: request.ExecutionMode,
+			Argv: &llm.CommandArgv{Program: request.Argv.Program, Args: append([]string(nil), request.Argv.Args...)},
+		}
+		return executor.ExecuteCommand(ctx, proposal, executor.Options{
+			Cwd: cwd, Stdout: io.Discard, Stderr: io.Discard, Stdin: strings.NewReader(""),
+			MaxStdoutPreviewBytes: 8192, MaxStderrPreviewBytes: 8192,
+			RetainRawPreview: true,
+		})
+	}
+}
+
+func autoContextEnabled(options ask.AskCliOptions, env map[string]string) bool {
+	if options.DryRun || !isStdinTTY() || !isStdoutTTY() || !isStderrTTY() {
+		return false
+	}
+	return !strings.EqualFold(env["CI"], "true") &&
+		!strings.EqualFold(env["GITHUB_ACTIONS"], "true") &&
+		env["TERM"] != "dumb"
 }

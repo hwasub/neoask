@@ -311,6 +311,10 @@ func TestBuildConversationMessagesIncludesFreshRuntimeStdinAndExecution(t *testi
 			Command: "false", ExecutionMode: "argv", Cwd: "/tmp/work", ExitCode: 1,
 			StderrPreview: "failed", StderrTruncated: true,
 		},
+		ContextResults: []llm.ContextProbeResult{{
+			Command: "git status --short", Reason: "inspect worktree", Executed: true,
+			Verdict: "allow", ExitCode: 0, StdoutPreview: " M internal/ask/context.go",
+		}},
 	}
 	messages := llm.BuildConversationMessages(input)
 	require.GreaterOrEqual(t, len(messages), 2)
@@ -320,6 +324,23 @@ func TestBuildConversationMessagesIncludesFreshRuntimeStdinAndExecution(t *testi
 	assert.Contains(t, contextMessage, `"content": "diagnostic input"`)
 	assert.Contains(t, contextMessage, `"exitCode": 1`)
 	assert.Contains(t, contextMessage, `"stderrTruncated": true`)
+	assert.Contains(t, contextMessage, `"command": "git status --short"`)
+	assert.Contains(t, contextMessage, `"stdoutPreview": " M internal/ask/context.go"`)
+}
+
+func TestContextProbeOutputUsesSecretDisclosureScanner(t *testing.T) {
+	secret := "sk-context-output-secret-abcdefghijklm"
+	input := llm.ConversationInput{
+		UserMessage: "continue",
+		ContextResults: []llm.ContextProbeResult{{
+			Command: "printenv", Reason: "inspect environment", Executed: true,
+			Verdict: "allow", StdoutPreview: secret,
+		}},
+	}
+	findings := llm.FindConversationSecrets(input)
+	require.Len(t, findings, 1)
+	messages := llm.BuildConversationMessages(input)
+	assert.NotContains(t, messages[1].Content, secret)
 }
 
 // Verify that BuildPromptMessages emits well-formed JSON for the runtime

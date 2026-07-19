@@ -152,6 +152,18 @@ func TestEX6StderrPreviewBounded(t *testing.T) {
 	assert.True(t, r.StderrTruncated)
 }
 
+func TestContextProbeCanRetainRawPreviewForDisclosureGate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses printf")
+	}
+	secret := "sk-probe-secret-abcdefghijklmnop"
+	r, err := ExecuteCommand(context.Background(), &llm.CommandProposal{
+		Command: "printf " + secret, ExecutionMode: "argv",
+	}, Options{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, RetainRawPreview: true})
+	require.NoError(t, err)
+	assert.Contains(t, r.StdoutPreview, secret)
+}
+
 // EX7: cwd doesn't exist.
 func TestEX7CwdMissing(t *testing.T) {
 	_, err := ExecuteCommand(context.Background(), &llm.CommandProposal{

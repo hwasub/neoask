@@ -36,6 +36,15 @@ func minimalAnswerResponse() map[string]any {
 	}
 }
 
+func minimalContextRequest() map[string]any {
+	return map[string]any{
+		"command":       "git status --short",
+		"executionMode": "argv",
+		"argv":          map[string]any{"program": "git", "args": []any{"status", "--short"}},
+		"reason":        "Inspect the current worktree state.",
+	}
+}
+
 func TestSchemaSC1_MinimalValidCommandProposal(t *testing.T) {
 	cp, err := llm.ValidateCommandProposal(minimalCommandProposal())
 	require.NoError(t, err)
@@ -218,6 +227,34 @@ func TestSchemaSC14_CommandExecutionPlanIgnoresModelArgv(t *testing.T) {
 	assert.Equal(t, []string{"visible"}, cp.Argv.Args)
 }
 
+func TestSchemaSC15_ContextRequestRoundTrip(t *testing.T) {
+	request, err := llm.ValidateContextRequest(minimalContextRequest())
+	require.NoError(t, err)
+	response := llm.LLMResponse{Kind: llm.KindContextRequest, ContextRequest: &request}
+	encoded, err := json.Marshal(response)
+	require.NoError(t, err)
+	parsed, err := llm.ParseLLMResponsePayload(encoded)
+	require.NoError(t, err)
+	assert.Equal(t, llm.KindContextRequest, parsed.Kind)
+	require.NotNil(t, parsed.ContextRequest)
+	assert.Equal(t, "git", parsed.ContextRequest.Argv.Program)
+}
+
+func TestSchemaSC16_ContextRequestRejectsShellOperators(t *testing.T) {
+	payload := minimalContextRequest()
+	payload["command"] = "git status | cat"
+	payload["argv"] = map[string]any{"program": "git", "args": []any{"status"}}
+	_, err := llm.ValidateContextRequest(payload)
+	require.Error(t, err)
+}
+
+func TestSchemaSC17_ContextRequestRejectsMismatchedArgv(t *testing.T) {
+	payload := minimalContextRequest()
+	payload["argv"] = map[string]any{"program": "rm", "args": []any{"-rf", "/"}}
+	_, err := llm.ValidateContextRequest(payload)
+	require.Error(t, err)
+}
+
 // ParseLLMResponsePayload routing: if the payload satisfies CommandProposal
 // alone, it must be tagged kind=command without requiring an explicit kind
 // discriminator.
@@ -231,4 +268,9 @@ func TestParseLLMResponsePayload_RoutesByShape(t *testing.T) {
 	parsed, err = llm.ParseLLMResponsePayload(ans)
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindAnswer, parsed.Kind)
+
+	contextRequest, _ := json.Marshal(minimalContextRequest())
+	parsed, err = llm.ParseLLMResponsePayload(contextRequest)
+	require.NoError(t, err)
+	assert.Equal(t, llm.KindContextRequest, parsed.Kind)
 }

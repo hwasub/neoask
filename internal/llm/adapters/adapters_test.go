@@ -145,6 +145,63 @@ func TestAdapterAD1_AnthropicToolCallToCommandProposal(t *testing.T) {
 	assert.Equal(t, "ls -la", cp.Command)
 }
 
+func TestAnthropicContinuationAcceptsContextRequestTool(t *testing.T) {
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var request map[string]any
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&request))
+		tools, ok := request["tools"].([]any)
+		require.True(t, ok)
+		require.Len(t, tools, 3)
+		return newJSONResponse(http.StatusOK, map[string]any{
+			"content": []map[string]any{{
+				"type": "tool_use", "name": "context_request",
+				"input": map[string]any{
+					"command": "git status --short", "executionMode": "argv",
+					"argv":   map[string]any{"program": "git", "args": []string{"status", "--short"}},
+					"reason": "Inspect the worktree.",
+				},
+			}},
+		}), nil
+	})
+	cfg := config.ModelConfig{
+		Provider: config.ProviderAnthropic, Model: "claude-opus-4-7",
+		APIKeyEnv: sptr("ANTHROPIC_API_KEY"), TimeoutMs: 30000,
+		Capabilities: config.ProviderCapabilities{ToolUse: true},
+	}
+	adapter, err := adapters.NewAnthropicAdapter(cfg, adapters.AnthropicOptions{
+		Env: llm.MapEnv{"ANTHROPIC_API_KEY": "sk-ant-test123456789"}, Client: newFakeClient(rt),
+	})
+	require.NoError(t, err)
+
+	response, err := adapter.ContinueConversation(context.Background(), llm.ConversationInput{UserMessage: "inspect"})
+	require.NoError(t, err)
+	assert.Equal(t, llm.KindContextRequest, response.Kind)
+	require.NotNil(t, response.ContextRequest)
+	assert.Equal(t, "git", response.ContextRequest.Argv.Program)
+}
+
+func TestOpenAICompatibleContinuationAcceptsContextRequest(t *testing.T) {
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		content := `{"kind":"context_request","command":"git status --short","executionMode":"argv","argv":{"program":"git","args":["status","--short"]},"reason":"Inspect the worktree."}`
+		return newJSONResponse(http.StatusOK, map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": content}}},
+		}), nil
+	})
+	cfg := config.ModelConfig{
+		Provider: config.ProviderOpenAICompatible, Model: "test-model",
+		APIKeyEnv: sptr("TEST_API_KEY"), BaseURL: sptr("https://example.test/v1"), TimeoutMs: 30000,
+		Capabilities: config.ProviderCapabilities{JSONMode: true},
+	}
+	adapter, err := adapters.NewOpenAICompatibleAdapter(cfg, adapters.OpenAICompatibleOptions{
+		Env: llm.MapEnv{"TEST_API_KEY": "test-token-123456789"}, Client: newFakeClient(rt),
+	})
+	require.NoError(t, err)
+
+	response, err := adapter.ContinueConversation(context.Background(), llm.ConversationInput{UserMessage: "inspect"})
+	require.NoError(t, err)
+	assert.Equal(t, llm.KindContextRequest, response.Kind)
+}
+
 // AD2 — Anthropic adapter: streaming chunks assembled correctly.
 //
 // Note: our Anthropic adapter currently consumes a non-streaming JSON envelope

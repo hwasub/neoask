@@ -71,20 +71,29 @@ type AnswerResponse struct {
 	ClarificationOptions  []ClarificationOption `json:"clarificationOptions"`
 }
 
+type ContextRequest struct {
+	Command       string      `json:"command"`
+	ExecutionMode string      `json:"executionMode"`
+	Argv          CommandArgv `json:"argv"`
+	Reason        string      `json:"reason"`
+}
+
 // ResponseKind is the discriminator for LLMResponse on the wire.
 type ResponseKind string
 
 const (
-	KindCommand ResponseKind = "command"
-	KindAnswer  ResponseKind = "answer"
+	KindCommand        ResponseKind = "command"
+	KindAnswer         ResponseKind = "answer"
+	KindContextRequest ResponseKind = "context_request"
 )
 
 // LLMResponse is the discriminated union returned by ContinueConversation.
 // Callers inspect Kind and read the matching inner pointer.
 type LLMResponse struct {
-	Kind    ResponseKind     `json:"kind"`
-	Command *CommandProposal `json:"-"`
-	Answer  *AnswerResponse  `json:"-"`
+	Kind           ResponseKind     `json:"kind"`
+	Command        *CommandProposal `json:"-"`
+	Answer         *AnswerResponse  `json:"-"`
+	ContextRequest *ContextRequest  `json:"-"`
 }
 
 // MarshalJSON serializes LLMResponse as a flat object with the `kind`
@@ -101,8 +110,13 @@ func (r LLMResponse) MarshalJSON() ([]byte, error) {
 			return nil, fmt.Errorf("llm: LLMResponse.Kind=answer but Answer is nil")
 		}
 		return marshalWithKind(r.Answer, KindAnswer)
+	case KindContextRequest:
+		if r.ContextRequest == nil {
+			return nil, fmt.Errorf("llm: LLMResponse.Kind=context_request but ContextRequest is nil")
+		}
+		return marshalWithKind(r.ContextRequest, KindContextRequest)
 	default:
-		return nil, fmt.Errorf("llm: LLMResponse.Kind=%q not in {command, answer}", r.Kind)
+		return nil, fmt.Errorf("llm: LLMResponse.Kind=%q not in {command, answer, context_request}", r.Kind)
 	}
 }
 
@@ -272,6 +286,28 @@ func answerResponseSchemaMap() map[string]any {
 	}
 }
 
+func contextRequestSchemaMap() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"properties": map[string]any{
+			"command":       map[string]any{"type": "string", "minLength": 1, "maxLength": 1000},
+			"executionMode": map[string]any{"type": "string", "const": "argv"},
+			"argv": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"program": map[string]any{"type": "string", "minLength": 1},
+					"args":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 64},
+				},
+				"required": []string{"program", "args"},
+			},
+			"reason": map[string]any{"type": "string", "minLength": 1, "maxLength": 500},
+		},
+		"required": []string{"command", "executionMode", "argv", "reason"},
+	}
+}
+
 func withKindMap(base map[string]any, kind string) map[string]any {
 	// Shallow-copy with kind added to properties + required.
 	out := make(map[string]any, len(base))
@@ -316,6 +352,13 @@ func AnswerResponseJSONSchema() []byte {
 	return answerResponseSchemaBytes
 }
 
+func ContextRequestJSONSchema() []byte {
+	if err := ensureSchemas(); err != nil {
+		panic(err)
+	}
+	return contextRequestSchemaBytes
+}
+
 // LLMResponseJSONSchema returns the JSON Schema bytes for the discriminated
 // union (used when a provider supports oneOf-style structured outputs).
 func LLMResponseJSONSchema() []byte {
@@ -328,10 +371,12 @@ func LLMResponseJSONSchema() []byte {
 var (
 	commandProposalSchemaBytes []byte
 	answerResponseSchemaBytes  []byte
+	contextRequestSchemaBytes  []byte
 	llmResponseSchemaBytes     []byte
 
 	commandValidator *jsv.Schema
 	answerValidator  *jsv.Schema
+	contextValidator *jsv.Schema
 	unionValidator   *jsv.Schema
 
 	schemaInitOnce sync.Once
@@ -346,10 +391,12 @@ func ensureSchemas() error {
 func initSchemas() error {
 	cmd := commandProposalSchemaMap()
 	ans := answerResponseSchemaMap()
+	ctx := contextRequestSchemaMap()
 	cmdK := withKindMap(cmd, string(KindCommand))
 	ansK := withKindMap(ans, string(KindAnswer))
+	ctxK := withKindMap(ctx, string(KindContextRequest))
 	union := map[string]any{
-		"oneOf": []any{cmdK, ansK},
+		"oneOf": []any{cmdK, ansK, ctxK},
 	}
 
 	cmdBytes, err := json.Marshal(cmd)
@@ -360,6 +407,10 @@ func initSchemas() error {
 	if err != nil {
 		return fmt.Errorf("llm: marshal AnswerResponse schema: %w", err)
 	}
+	ctxBytes, err := json.Marshal(ctx)
+	if err != nil {
+		return fmt.Errorf("llm: marshal ContextRequest schema: %w", err)
+	}
 	unionBytes, err := json.Marshal(union)
 	if err != nil {
 		return fmt.Errorf("llm: marshal LLMResponse schema: %w", err)
@@ -367,6 +418,7 @@ func initSchemas() error {
 
 	commandProposalSchemaBytes = cmdBytes
 	answerResponseSchemaBytes = ansBytes
+	contextRequestSchemaBytes = ctxBytes
 	llmResponseSchemaBytes = unionBytes
 
 	cv, err := compileSchema(cmdBytes)
@@ -377,12 +429,17 @@ func initSchemas() error {
 	if err != nil {
 		return fmt.Errorf("llm: compile AnswerResponse validator: %w", err)
 	}
+	cxv, err := compileSchema(ctxBytes)
+	if err != nil {
+		return fmt.Errorf("llm: compile ContextRequest validator: %w", err)
+	}
 	uv, err := compileSchema(unionBytes)
 	if err != nil {
 		return fmt.Errorf("llm: compile LLMResponse validator: %w", err)
 	}
 	commandValidator = cv
 	answerValidator = av
+	contextValidator = cxv
 	unionValidator = uv
 	return nil
 }
@@ -417,7 +474,14 @@ func AnswerResponseValidator() (*jsv.Schema, error) {
 	return answerValidator, nil
 }
 
-// LLMResponseValidator returns the union validator (kind=command|answer).
+func ContextRequestValidator() (*jsv.Schema, error) {
+	if err := ensureSchemas(); err != nil {
+		return nil, err
+	}
+	return contextValidator, nil
+}
+
+// LLMResponseValidator returns the compiled response-union validator.
 func LLMResponseValidator() (*jsv.Schema, error) {
 	if err := ensureSchemas(); err != nil {
 		return nil, err
@@ -467,6 +531,43 @@ func ValidateAnswerResponse(value any) (AnswerResponse, error) {
 	}
 	normalizeAnswerResponse(&out)
 	return out, nil
+}
+
+func ValidateContextRequest(value any) (ContextRequest, error) {
+	if err := ensureSchemas(); err != nil {
+		return ContextRequest{}, err
+	}
+	v, err := normalizeValidationInput(value)
+	if err != nil {
+		return ContextRequest{}, err
+	}
+	if err := contextValidator.Validate(v); err != nil {
+		return ContextRequest{}, err
+	}
+	var out ContextRequest
+	if err := decodeStrict(v, &out); err != nil {
+		return ContextRequest{}, err
+	}
+	mode, argv, ok := shell.PlanExecution(out.Command)
+	if !ok || mode != shell.ExecutionArgv {
+		return ContextRequest{}, errors.New("llm: context request command is not a single argv action")
+	}
+	if out.Argv.Program != argv.Program || !equalStrings(out.Argv.Args, argv.Args) {
+		return ContextRequest{}, errors.New("llm: context request argv does not match command")
+	}
+	return out, nil
+}
+
+func equalStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }
 
 // normalizeCommandProposal replaces nil slices with empty slices so callers
@@ -532,8 +633,7 @@ func decodeStrict(value any, target any) error {
 	return dec.Decode(target)
 }
 
-// ParseLLMResponsePayload tries CommandProposal, then AnswerResponse, then
-// the strict union, and returns the first match.
+// ParseLLMResponsePayload tries the bare response shapes and then the strict union.
 func ParseLLMResponsePayload(payload []byte) (LLMResponse, error) {
 	if err := ensureSchemas(); err != nil {
 		return LLMResponse{}, err
@@ -559,6 +659,10 @@ func ParseLLMResponseValue(value any) (LLMResponse, error) {
 
 	if ans, err := ValidateAnswerResponse(value); err == nil {
 		return LLMResponse{Kind: KindAnswer, Answer: &ans}, nil
+	}
+
+	if request, err := ValidateContextRequest(value); err == nil {
+		return LLMResponse{Kind: KindContextRequest, ContextRequest: &request}, nil
 	}
 
 	normalized, err := normalizeValidationInput(value)
@@ -593,6 +697,13 @@ func ParseLLMResponseValue(value any) (LLMResponse, error) {
 			return LLMResponse{}, err
 		}
 		return LLMResponse{Kind: KindAnswer, Answer: &ans}, nil
+	case KindContextRequest:
+		stripped := stripKey(normalized, "kind")
+		request, err := ValidateContextRequest(stripped)
+		if err != nil {
+			return LLMResponse{}, err
+		}
+		return LLMResponse{Kind: KindContextRequest, ContextRequest: &request}, nil
 	default:
 		return LLMResponse{}, errors.New("llm: payload kind discriminator not recognized")
 	}

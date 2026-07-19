@@ -2,7 +2,7 @@
 
 A safety-first terminal assistant that turns natural-language requests into shell commands, classifies every concrete action with both its native engine and an independent LLM reviewer, and executes only after your explicit confirmation.
 
-**Ask → Propose → Fill values → Classify → Combine → Confirm → Execute → Record**
+**Ask → Inspect context if needed → Propose → Fill values → Classify → Combine → Confirm → Execute → Record**
 
 ```
 $ neoask "find files larger than 100MB here"
@@ -56,20 +56,26 @@ $ neoask "remove everything under /"
 
 Safety
   [BLOCK] Dangerous command
-    This dangerous command requires typed confirmation before execution.
+    This dangerous command requires numeric confirmation before execution.
   Native: [BLOCK] rm_rf_root
   LLM: risk=CRITICAL  authorization=HIGH  outcome=DENY
 
-  Blocked — Run is available only after typed confirmation.
+  Blocked — Run is available only after numeric confirmation.
 
-    Run          ← requires a risk-specific typed phrase
+    Run          ← opens a three-number confirmation challenge
     Edit command
     Ask for safer alternative  ← default selection
     Ask a follow-up
     Cancel
 ```
 
-The native classifier is always enabled. The LLM reviewer evaluates the exact execution plan against the user's own prompt and follow-up evidence; it does not trust the generated explanation or replace the final Run confirmation. A native `warn` or `block` can never be weakened by the LLM result. High-risk and `block` execution requires a separate risk-specific typed phrase; there is no non-interactive force flag. See [Classification architecture](docs/CLASSIFICATION.md).
+The native classifier is always enabled. The LLM reviewer evaluates the exact execution plan against the user's own prompt and follow-up evidence; it does not trust the generated explanation or replace the final Run confirmation. A native `warn` or `block` can never be weakened by the LLM result. High-risk and `block` execution opens a randomized three-number challenge: type the displayed approval code, or click its matching number in the rich TTY UI. There is no non-interactive force flag. See [Classification architecture](docs/CLASSIFICATION.md).
+
+## Context inspection and privacy
+
+When essential local facts are missing, the proposal model may return a `context_request`. neoask automatically runs it only in an interactive session and only when it is a single placeholder-free argv action whose native result, combined verdict, and LLM review are all `allow` with low risk. Probes are limited to three per request, five seconds, and 8 KB per output stream. Repeated, shell-mode, warning, blocked, or failed-review requests are not executed. Probe output is context only; it never becomes user-authorization evidence.
+
+Before any prompt or probe output is sent to an LLM, neoask detects known credential forms, sensitive environment values, and high-entropy tokens. Suspected secrets are redacted by default. You may select individual values to send for one request, but doing so requires the same randomized numeric challenge. Raw approved values are still excluded from debug output and persisted history.
 
 ## Install
 

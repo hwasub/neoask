@@ -107,6 +107,20 @@ type ExecutionResult struct {
 	StderrTruncated bool   `json:"stderrTruncated,omitempty"`
 }
 
+type ContextProbeResult struct {
+	Command         string `json:"command"`
+	Reason          string `json:"reason"`
+	Executed        bool   `json:"executed"`
+	Verdict         string `json:"verdict"`
+	DeniedReason    string `json:"deniedReason,omitempty"`
+	ExitCode        int    `json:"exitCode"`
+	Signal          string `json:"signal,omitempty"`
+	StdoutPreview   string `json:"stdoutPreview,omitempty"`
+	StderrPreview   string `json:"stderrPreview,omitempty"`
+	StdoutTruncated bool   `json:"stdoutTruncated,omitempty"`
+	StderrTruncated bool   `json:"stderrTruncated,omitempty"`
+}
+
 type CommandGenerationInput struct {
 	UserPrompt                 string             `json:"userPrompt"`
 	ResponseMode               ResponseMode       `json:"responseMode"`
@@ -124,19 +138,20 @@ type CommandGenerationInput struct {
 // "command", "answer", or "auto" (the "auto" sentinel is represented as the
 // empty string when absent).
 type ConversationInput struct {
-	SessionID                  string             `json:"sessionId"`
-	UserMessage                string             `json:"userMessage"`
-	ResponseMode               string             `json:"responseMode,omitempty"`
-	Cwd                        string             `json:"cwd"`
-	OS                         platform.OS        `json:"os"`
-	Shell                      platform.Shell     `json:"shell"`
-	Context                    RuntimeContext     `json:"context"`
-	Stdin                      *StdinContext      `json:"stdin,omitempty"`
-	Turns                      []ConversationTurn `json:"turns"`
-	LastProposal               *CommandProposal   `json:"lastProposal,omitempty"`
-	LastClassificationResult   *classifier.Result `json:"lastClassificationResult,omitempty"`
-	LastExecutionResult        *ExecutionResult   `json:"lastExecutionResult,omitempty"`
-	ApprovedSecretFingerprints []string           `json:"-"`
+	SessionID                  string               `json:"sessionId"`
+	UserMessage                string               `json:"userMessage"`
+	ResponseMode               string               `json:"responseMode,omitempty"`
+	Cwd                        string               `json:"cwd"`
+	OS                         platform.OS          `json:"os"`
+	Shell                      platform.Shell       `json:"shell"`
+	Context                    RuntimeContext       `json:"context"`
+	Stdin                      *StdinContext        `json:"stdin,omitempty"`
+	Turns                      []ConversationTurn   `json:"turns"`
+	LastProposal               *CommandProposal     `json:"lastProposal,omitempty"`
+	LastClassificationResult   *classifier.Result   `json:"lastClassificationResult,omitempty"`
+	LastExecutionResult        *ExecutionResult     `json:"lastExecutionResult,omitempty"`
+	ContextResults             []ContextProbeResult `json:"contextResults,omitempty"`
+	ApprovedSecretFingerprints []string             `json:"-"`
 }
 
 type ModelValidationResult struct {

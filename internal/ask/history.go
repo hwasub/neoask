@@ -20,10 +20,15 @@ type historyValues struct {
 	Execution      *executor.ExecutionResult
 	Confirmation   *history.ExecutionConfirmation
 	Decision       history.Decision
+	Purpose        string
 }
 
 func baseHistoryEntry(runtime *Runtime, mode llm.ResponseMode, values historyValues) history.Entry {
 	cfg := runtime.Config
+	purpose := values.Purpose
+	if purpose == "" {
+		purpose = history.PurposeUserCommand
+	}
 	entry := history.Entry{
 		ID:             history.NewID(time.Now()),
 		Timestamp:      time.Now().UTC().Format(time.RFC3339Nano),
@@ -35,6 +40,7 @@ func baseHistoryEntry(runtime *Runtime, mode llm.ResponseMode, values historyVal
 		Provider:       string(cfg.LLM.Provider),
 		Model:          cfg.LLM.Model,
 		Decision:       values.Decision,
+		Purpose:        purpose,
 		Proposal:       values.Proposal,
 		Answer:         values.Answer,
 		Classification: values.Classification,

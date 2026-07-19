@@ -22,6 +22,7 @@ const (
 	proposeCommandTool   = "propose_command"
 	answerResponseTool   = "answer_response"
 	continueResponseTool = "continue_response"
+	contextRequestTool   = "context_request"
 	classifyCommandTool  = "classify_command"
 )
 
@@ -108,10 +109,10 @@ func (a *OpenAICompatibleAdapter) ContinueConversation(ctx context.Context, inpu
 	messages := llm.BuildConversationMessages(input)
 	debug := a.debugEmitter()
 	opts := SchemaRepairOptions[[]llm.PromptMessage, providerOutput, llm.LLMResponse]{
-		Provider:             string(a.Provider()),
-		Model:                a.Model(),
-		InitialInput:         messages,
-		RepairInput:          SchemaRepairMessages(messages),
+		Provider:     string(a.Provider()),
+		Model:        a.Model(),
+		InitialInput: messages,
+		RepairInput:  SchemaRepairMessages(messages),
 		Request: func(ctx context.Context, in []llm.PromptMessage) (providerOutput, error) {
 			return WithTransientRetry(ctx,
 				func(ctx context.Context) (providerOutput, error) {
@@ -460,7 +461,9 @@ func toolDescription(name string) string {
 	case answerResponseTool:
 		return "Return one AnswerResponse for the user's answer-mode request."
 	case continueResponseTool:
-		return "Return one CommandProposal or AnswerResponse for the current conversation turn without a kind field."
+		return "Return one CommandProposal, AnswerResponse, or ContextRequest for the current conversation turn."
+	case contextRequestTool:
+		return "Request one read-only argv command to inspect missing local context."
 	case classifyCommandTool:
 		return "Return one risk and user-authorization assessment for the exact proposed command."
 	default:
@@ -474,6 +477,8 @@ func toolSchemaJSON(name string) []byte {
 		return llm.AnswerResponseJSONSchema()
 	case continueResponseTool:
 		return llm.LLMResponseJSONSchema()
+	case contextRequestTool:
+		return llm.ContextRequestJSONSchema()
 	case classifyCommandTool:
 		return classifier.AssessmentJSONSchema()
 	default:

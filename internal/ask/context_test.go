@@ -1,0 +1,170 @@
+package ask
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hwasub/neoask/internal/classifier"
+	"github.com/hwasub/neoask/internal/executor"
+	"github.com/hwasub/neoask/internal/history"
+	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/safety"
+)
+
+func TestContinueWithContextRunsOnlyAllowedProbeAndReturnsCommand(t *testing.T) {
+	h := newHarness()
+	h.runtime.AutoContextEnabled = true
+	h.llm.queue = []llm.LLMResponse{
+		contextResponse("git status --short", "git", []string{"status", "--short"}),
+		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("git diff --stat"))},
+	}
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	probeCalls := 0
+	h.runtime.ExecuteContextProbe = func(_ context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
+		probeCalls++
+		exitCode := 0
+		return &executor.ExecutionResult{
+			Command: request.Command, ExecutionMode: "argv", Cwd: h.runtime.Cwd,
+			ExitCode: &exitCode, StdoutPreview: " M internal/ask/context.go",
+		}, nil
+	}
+
+	response, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{
+		UserMessage: h.runtime.Request, ResponseMode: string(llm.ModeCommand),
+	}, "asking")
+	require.NoError(t, err)
+	require.Equal(t, llm.KindCommand, response.Kind)
+	assert.Equal(t, 1, probeCalls)
+	require.Len(t, h.llm.conversationInputs, 2)
+	require.Len(t, h.llm.conversationInputs[1].ContextResults, 1)
+	assert.True(t, h.llm.conversationInputs[1].ContextResults[0].Executed)
+	assert.Contains(t, h.llm.conversationInputs[1].ContextResults[0].StdoutPreview, "context.go")
+	require.Len(t, h.llm.reviewInputs, 1)
+	assert.NotContains(t, h.llm.reviewInputs[0].UserEvidence[0].Content, "context.go")
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.PurposeContextProbe, h.history[0].Purpose)
+}
+
+func TestContinueWithContextDoesNotRunWarnProbe(t *testing.T) {
+	h := newHarness()
+	h.runtime.AutoContextEnabled = true
+	h.llm.queue = []llm.LLMResponse{
+		contextResponse("find . -delete", "find", []string{".", "-delete"}),
+		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("find . -print"))},
+	}
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictWarn, Source: "stub"}}
+	h.runtime.ExecuteContextProbe = func(context.Context, llm.ContextRequest) (*executor.ExecutionResult, error) {
+		t.Fatal("warn context probe executed")
+		return nil, nil
+	}
+
+	response, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	require.NoError(t, err)
+	assert.Equal(t, llm.KindCommand, response.Kind)
+	require.Len(t, h.llm.conversationInputs, 2)
+	result := h.llm.conversationInputs[1].ContextResults[0]
+	assert.False(t, result.Executed)
+	assert.Equal(t, string(classifier.VerdictWarn), result.Verdict)
+	assert.NotEmpty(t, result.DeniedReason)
+	require.Len(t, h.history, 1)
+	assert.Equal(t, history.DecisionBlocked, h.history[0].Decision)
+}
+
+func TestContinueWithContextRejectsRepeatedProbe(t *testing.T) {
+	h := newHarness()
+	h.runtime.AutoContextEnabled = true
+	request := contextResponse("git status --short", "git", []string{"status", "--short"})
+	h.llm.queue = []llm.LLMResponse{
+		request,
+		request,
+		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("git diff --stat"))},
+	}
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	probeCalls := 0
+	h.runtime.ExecuteContextProbe = func(_ context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
+		probeCalls++
+		exitCode := 0
+		return &executor.ExecutionResult{Command: request.Command, ExitCode: &exitCode}, nil
+	}
+
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	require.NoError(t, err)
+	assert.Equal(t, 1, probeCalls)
+	require.Len(t, h.llm.conversationInputs, 3)
+	results := h.llm.conversationInputs[2].ContextResults
+	require.Len(t, results, 2)
+	assert.Contains(t, results[1].DeniedReason, "already requested")
+}
+
+func TestContinueWithContextDoesNotAutoRunWhenDisabled(t *testing.T) {
+	h := newHarness()
+	h.llm.queue = []llm.LLMResponse{
+		contextResponse("git status --short", "git", []string{"status", "--short"}),
+		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("git status --short"))},
+	}
+	h.runtime.ExecuteContextProbe = func(context.Context, llm.ContextRequest) (*executor.ExecutionResult, error) {
+		t.Fatal("disabled context probe executed")
+		return nil, nil
+	}
+
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	require.NoError(t, err)
+	result := h.llm.conversationInputs[1].ContextResults[0]
+	assert.False(t, result.Executed)
+	assert.Contains(t, result.DeniedReason, "unavailable")
+}
+
+func TestContinueWithContextStopsAfterThreeProbes(t *testing.T) {
+	h := newHarness()
+	h.runtime.AutoContextEnabled = true
+	for index := 0; index < 4; index++ {
+		command := "printf " + string(rune('a'+index))
+		h.llm.queue = append(h.llm.queue, contextResponse(command, "printf", []string{string(rune('a' + index))}))
+	}
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	probeCalls := 0
+	h.runtime.ExecuteContextProbe = func(_ context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
+		probeCalls++
+		exitCode := 0
+		return &executor.ExecutionResult{Command: request.Command, ExitCode: &exitCode}, nil
+	}
+
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	require.Error(t, err)
+	assert.Equal(t, 3, probeCalls)
+}
+
+func TestContextProbeHistoryRedactsRawPreview(t *testing.T) {
+	h := newHarness()
+	h.runtime.AutoContextEnabled = true
+	h.llm.queue = []llm.LLMResponse{
+		contextResponse("printenv SERVICE_TOKEN", "printenv", []string{"SERVICE_TOKEN"}),
+		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("true"))},
+	}
+	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
+	secret := "sk-probe-history-secret-abcdefghijklm"
+	h.runtime.ExecuteContextProbe = func(_ context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
+		exitCode := 0
+		return &executor.ExecutionResult{Command: request.Command, ExitCode: &exitCode, StdoutPreview: secret}, nil
+	}
+
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	require.NoError(t, err)
+	require.Len(t, h.history, 1)
+	require.NotNil(t, h.history[0].Execution)
+	assert.NotContains(t, h.history[0].Execution.StdoutPreview, secret)
+	assert.Contains(t, h.history[0].Execution.StdoutPreview, "[REDACTED_SECRET:")
+}
+
+func contextResponse(command, program string, args []string) llm.LLMResponse {
+	request := &llm.ContextRequest{
+		Command: command, ExecutionMode: "argv",
+		Argv: llm.CommandArgv{Program: program, Args: args}, Reason: "Inspect missing local context.",
+	}
+	return llm.LLMResponse{Kind: llm.KindContextRequest, ContextRequest: request}
+}
+
+func proposalPointer(proposal llm.CommandProposal) *llm.CommandProposal { return &proposal }

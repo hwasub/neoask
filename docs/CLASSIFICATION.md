@@ -3,7 +3,7 @@
 Every concrete command follows this fixed path:
 
 ```text
-proposal -> placeholder resolution -> native classifier -> LLM classifier -> deterministic reducer -> confirmation -> execution
+optional context request -> proposal -> placeholder resolution -> native classifier -> LLM classifier -> deterministic reducer -> confirmation -> execution
 ```
 
 Both classifiers are mandatory. The native classifier is deterministic Go code embedded in the binary. The LLM classifier is an independent structured-output request made through the configured provider. Neither classifier executes commands.
@@ -16,7 +16,7 @@ The LLM reviewer receives only:
 - the exact normalized action: command, execution mode, argv, cwd, OS, and shell;
 - the classification policy version.
 
-Generated explanations, tool output, and native findings are not authorization evidence. Payload strings are treated as data rather than reviewer instructions. Recognized secrets are redacted before the review request.
+Generated explanations, context-probe output, other tool output, and native findings are not authorization evidence. Payload strings are treated as data rather than reviewer instructions. Suspected secrets are always redacted from the review request.
 
 Every review returns exactly:
 
@@ -29,7 +29,24 @@ Every review returns exactly:
 }
 ```
 
-This result is advisory input to the reducer, not a direct execution permission. Interactive `Run` confirmation remains a separate, mandatory user action. High-risk and `block` results require a second, exact typed phrase without changing the recorded verdict.
+This result is advisory input to the reducer, not a direct execution permission. Interactive `Run` confirmation remains a separate, mandatory user action. High-risk and `block` results require a randomized numeric challenge without changing the recorded verdict. A high-risk action with high authorization may receive `outcome=allow`; deterministic policy still reduces it to `warn` and requires the stronger confirmation.
+
+## Automatic context requests
+
+`context_request` is a third structured response kind alongside `command` and `answer`. It contains one command, a matching argv plan, and a reason. neoask may execute it without a Run prompt only when all of these hold:
+
+- the session is interactive, not CI, not `TERM=dumb`, and not dry-run;
+- the command is one placeholder-free argv action and its declared argv exactly matches parsed execution;
+- native classification is `allow`;
+- the LLM assessment is low-risk with `outcome=allow`;
+- the deterministic combined verdict is `allow`;
+- the request is not repeated and no more than three probes have been requested.
+
+Each probe has a five-second timeout and 8 KB stdout/stderr previews. It does not inherit terminal stdin and does not stream output. Warning, blocked, error, shell-mode, repeated, or unavailable probes are returned to the proposal model as denied observations rather than executed. Probe output is never added to reviewer authorization evidence. History rows use `purpose: "context_probe"` and persist only redacted previews.
+
+## Secret disclosure boundary
+
+Every proposal and continuation payload is scanned locally for known credential patterns, sensitive environment values, and high-entropy candidates. The default payload contains fingerprinted redaction markers. A user may select individual findings to disclose once to the configured provider/model, followed by a randomized numeric confirmation. Approval is scoped to that one provider request; retries within the request reuse it, while later requests require approval again. Classifier requests, debug output, stderr, and persisted history never receive the raw approved value.
 
 ## Reducer policy
 
@@ -57,11 +74,11 @@ Classification results are bound to a SHA-256 action key covering the policy ver
 ## UI behavior
 
 - `allow`: Run is the default, with Edit, safer alternatives, Follow-up, and Cancel available.
-- `warn`: Run remains available but is not the default. A high-risk assessment or finding also requires a typed phrase.
-- `block`: Run remains available but is never the default and always requires a risk-specific typed phrase; safer alternative, Edit, alternatives, Follow-up, and Cancel remain available.
+- `warn`: Run remains available but is not the default. A high-risk assessment or finding also requires the numeric challenge.
+- `block`: Run remains available but is never the default and always requires the numeric challenge; safer alternative, Edit, alternatives, Follow-up, and Cancel remain available.
 - `error`: Run is absent; retry, Edit, Follow-up, and Cancel remain available.
 
-The command-mode core checks the final result again before execution and enforces typed confirmation independently of menu rendering. Confirmation is recorded with the execution; it does not change or erase the `block` verdict.
+The command-mode core checks the final result again before execution and enforces numeric confirmation independently of menu rendering. Three unique two-digit numbers are shown; approval requires typing the displayed target or clicking the exact matching number in rich mode. Confirmation method is recorded, but challenge numbers are not. Confirmation does not change or erase the `block` verdict.
 
 ## Configuration
 

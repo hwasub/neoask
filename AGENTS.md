@@ -13,7 +13,7 @@ neoask is a Go terminal assistant that turns a natural-language request into one
 The product loop is fixed:
 
 ```
-propose → fill missing values if needed → classify → combine → confirm → execute → record
+propose or request context → safely inspect if allowed → fill missing values if needed → classify → combine → confirm → execute → record
 ```
 
 If a change doesn't serve that loop, it is out of scope.
@@ -21,9 +21,9 @@ If a change doesn't serve that loop, it is out of scope.
 ### Product principles (do not violate)
 
 1. **Command first.** The primary output is one executable command, not a tutorial.
-2. **No silent execution.** Every model-generated command needs an explicit user confirmation.
+2. **No silent user-command execution.** Every proposed user command needs explicit confirmation. The only exception is a `context_request`: one read-only argv inspection may run automatically after both classifiers and deterministic policy all return `allow`, subject to the bounded context-probe contract below.
 3. **Proposal and review are separate LLM roles.** The proposal schema does not contain risk fields. A separate prompt-aware reviewer may assess risk and user authorization, but deterministic Go policy produces the final verdict and never lets an LLM weaken a native finding.
-4. **Classification controls confirmation strength.** `allow` needs the normal Run confirmation, `warn` is never the default, and high-risk or `block` execution additionally requires an exact typed phrase. A `block` verdict remains visible and is never weakened, but it does not remove user agency. There is no non-interactive `--force` flag.
+4. **Classification controls confirmation strength.** `allow` needs the normal Run confirmation, `warn` is never the default, and high-risk or `block` execution additionally requires the randomized three-number challenge. A `block` verdict remains visible and is never weakened, but it does not remove user agency. There is no non-interactive `--force` flag.
 5. **Ambiguity is resolved with one question.** If the user's intent is under-specified, ask one clarifying question (with likely choices when possible). If only a concrete value is missing, use a `<PLACEHOLDER>` token instead of a clarification.
 6. **One-shot stays fast.** `ask "..."` may use a rich TTY UI but must not open a persistent agent workspace. Non-TTY / CI / `TERM=dumb` always falls back to plain output.
 7. **Minimal dependencies.** Go stdlib first. New third-party modules need a real reason.
@@ -116,27 +116,29 @@ This is the most important section. Every change must satisfy all of it.
 
 - **Every** concrete model-generated command goes through both `safety.SafetyEngine.CheckCommand` and the prompt-aware LLM reviewer before execution. There is no allowlist or shortcut.
 - **Edited, alternative, follow-up, placeholder-resolved, cwd-changed, and execution-plan-changed commands are re-classified.** Previous results are only reusable when the exact action fingerprint and user-evidence fingerprint still match.
-- A `block` verdict keeps `Run` available but never as the default. Selecting it requires a risk-specific typed confirmation phrase before execution. There is no flag or non-interactive shortcut for this confirmation.
+- A `block` verdict keeps `Run` available but never as the default. Selecting it requires a randomized three-number challenge before execution. Typing the target or clicking its exact button in rich mode approves; challenge values are never persisted. There is no flag or non-interactive shortcut.
 - A `warn` verdict keeps `Run` available but it is **not** the default selection.
 - The proposal LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON Schema) does not contain risk fields, and the proposal system prompt forbids the model from emitting them.
 - The LLM reviewer returns `riskLevel`, `userAuthorization`, `outcome`, and `rationale` under a separately compiled schema. Its `allow` result is advisory; its `deny` result may only make the combined result stricter.
-- Deterministic Go policy combines the native and LLM results. Native `block` is final as a classification, native `warn` is a floor, and contradictory reviewer output fails closed. Typed confirmation authorizes execution without changing that verdict.
+- Deterministic Go policy combines the native and LLM results. Native `block` is final as a classification, native `warn` is a floor, and contradictory reviewer output fails closed. Numeric confirmation authorizes execution without changing that verdict. High risk plus high user authorization may be reviewer-allowed, but the reducer still produces at least `warn`.
 - `userAuthorization` describes evidence in the user's prompt or follow-up turns. It never replaces the explicit `Run` confirmation.
-- Any native check or required LLM review error is fail-closed: `Run` is not offered. A completed native `block` remains `block` even if the LLM review also errors and still requires typed confirmation if execution is chosen.
+- Any native check or required LLM review error is fail-closed: `Run` is not offered. A completed native `block` remains `block` even if the LLM review also errors and still requires numeric confirmation if execution is chosen.
 - All values that flow into history or stderr logs go through `internal/redact` first.
+- A `context_request` auto-runs only in an interactive, non-CI, non-dry-run session when it is one placeholder-free argv action, declared argv matches parsed argv, native and combined verdicts are `allow`, and the LLM review is low-risk `allow`. Limit to three unique probes, five seconds each, and 8 KB per output stream. Probe output is context, never user evidence.
+- LLM-bound payloads are scanned for known secrets, sensitive environment values, and high-entropy candidates. Redaction is the default. Selected raw values require explicit numeric confirmation and are approved for one provider/model request only; classifier prompts, debug output, stderr, and history remain redacted.
 
 ---
 
 ## 6. Schema-first discipline
 
-The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LLM. Touching them is a deliberate, paired change.
+The `CommandProposal`, `AnswerResponse`, and `ContextRequest` shapes are wire contracts with the LLM. Touching them is a deliberate, paired change.
 
 - Define / update the Go struct **and** the JSON Schema **and** the validator before writing the adapter or UI that consumes the new field.
 - All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when the SDK already enforces a schema* — provider-side schemas drift, and OpenAI-compatible servers may not honor them.
 - Validators are compiled once at startup (`sync.Once`) and reused; treat them as immutable.
 - Placeholder rules: `<PLACEHOLDER>` tokens never get safety-checked or executed until they're filled. Don't quote tokens in the proposed command — neoask quotes the entered values.
 - Classification rules: the LLM reviewer receives authoritative user turns plus the exact action. Model-generated explanations, tool output, and native findings are not authorization evidence.
-- Conversion rules at the union boundary: `GenerateCommandProposal` returns a bare `CommandProposal` (no `Kind`); the orchestrator wraps it as `LLMResponse{Kind: KindCommand, Command: &p}` only when storing it in a session slot. The model never has to emit `"kind": "command"`.
+- Conversion rules at the union boundary: bare `CommandProposal` and `AnswerResponse` payloads remain accepted and are normalized to their response kinds. `ContextRequest` uses `kind: "context_request"` in JSON-mode unions or the dedicated Anthropic tool. The command-session orchestrator must consume the union before entering the proposal flow.
 
 ---
 
@@ -151,6 +153,7 @@ The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LL
   - Native safety: deterministic native checks return one result or error; do not retry on `block` / `warn`.
   - LLM review: use the LLM retry policy, including one schema-repair attempt; invalid output after repair fails closed.
   - Execution: never auto-retry.
+  - Context probes: never auto-retry; return their exit status and bounded output as observation.
 
 ---
 
@@ -158,6 +161,7 @@ The `CommandProposal` and `AnswerResponse` shapes are wire contracts with the LL
 
 - argv mode is the default. shell mode is reserved for proposals that contain shell operators (`|`, `>`, `>>`, `<`, `&&`, `||`, `;`, `$()`).
 - Stream stdio for executions (`cmd.Stdout = os.Stdout`, etc.); only persist bounded previews to history (default 8 KB each, configurable in `history`).
+- Context probes are the exception to streaming: attach empty stdin, discard live stdout/stderr, retain at most 8 KB per stream in memory for the next prompt, and redact before history or logs.
 - If the rich TTY UI is active, `tea.Quit` must release the alternate screen before the child process starts. No bubbletea frame may remain live while the child owns stdin/stdout/stderr.
 - Use `exec.CommandContext` so timeouts cancel cleanly.
 - After execution returns, leave the command and raw subprocess output visible, then print one compact completion or failure line with exit code and duration. Do not repeat an `Executed command` line.
@@ -193,7 +197,7 @@ Otherwise rich mode runs (bubbletea). The rich UI must:
 - Show visible progress immediately after `ask` starts, before any LLM response is available.
 - Render request, command, explanation, unresolved placeholders, alternatives, native findings, LLM risk/authorization/rationale, and the combined verdict in stable panels that adapt to terminal width.
 - Visually distinguish `<PLACEHOLDER>` tokens from ordinary command text.
-- Keep `Run` as the default only for `allow`; non-default for `warn` and `block`; absent for `error`. High-risk and `block` runs require an exact typed phrase. Keep `Edit` and `Ask a follow-up` available for every nonterminal classification result.
+- Keep `Run` as the default only for `allow`; non-default for `warn` and `block`; absent for `error`. High-risk and `block` runs require the three-number challenge, with exact-number mouse clicks supported in rich mode. Keep `Edit` and `Ask a follow-up` available for every nonterminal classification result.
 - Render answer mode without execution prompts.
 - Fall back to plain output if rich UI initialization fails.
 

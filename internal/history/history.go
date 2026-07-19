@@ -40,6 +40,11 @@ type ExecutionConfirmation struct {
 	Method       string `json:"method,omitempty"`
 }
 
+const (
+	PurposeUserCommand  = "user_command"
+	PurposeContextProbe = "context_probe"
+)
+
 // Entry is one persisted history row. Proposal, answer, classification, and
 // execution carry typed payloads; redaction runs in Append.
 type Entry struct {
@@ -56,6 +61,7 @@ type Entry struct {
 	Execution          *executor.ExecutionResult `json:"execution,omitempty"`
 	Confirmation       *ExecutionConfirmation    `json:"confirmation,omitempty"`
 	Decision           Decision                  `json:"decision"`
+	Purpose            string                    `json:"purpose"`
 	Provider           string                    `json:"provider"`
 	Model              string                    `json:"model"`
 	ClassifierProvider string                    `json:"classifierProvider,omitempty"`

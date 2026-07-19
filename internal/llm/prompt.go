@@ -114,6 +114,7 @@ func buildRawConversationMessages(input ConversationInput) []PromptMessage {
 		"lastProposal":             input.LastProposal,
 		"lastClassificationResult": input.LastClassificationResult,
 		"lastExecutionResult":      input.LastExecutionResult,
+		"contextResults":           input.ContextResults,
 	}
 
 	contextJSON, err := json.MarshalIndent(contextPayload, "", "  ")

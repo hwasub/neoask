@@ -51,6 +51,7 @@ type Options struct {
 	MaxStdoutPreviewBytes int
 	MaxStderrPreviewBytes int
 	InstallSigintHandler  bool
+	RetainRawPreview      bool
 }
 
 const defaultPreviewBytes = 8192
@@ -135,14 +136,20 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 
 	endedAt := time.Now().UTC().Format(time.RFC3339Nano)
 
+	stdoutPreview := redact.TruncateUTF8(string(stdoutCap.captured()), opts.MaxStdoutPreviewBytes)
+	stderrPreview := redact.TruncateUTF8(string(stderrCap.captured()), opts.MaxStderrPreviewBytes)
+	if !opts.RetainRawPreview {
+		stdoutPreview = redact.Text(stdoutPreview)
+		stderrPreview = redact.Text(stderrPreview)
+	}
 	result := &ExecutionResult{
 		Command:         proposal.Command,
 		ExecutionMode:   executionModeFor(proposal.Command),
 		Cwd:             opts.Cwd,
 		StartedAt:       startedAt,
 		EndedAt:         endedAt,
-		StdoutPreview:   redact.Text(redact.TruncateUTF8(string(stdoutCap.captured()), opts.MaxStdoutPreviewBytes)),
-		StderrPreview:   redact.Text(redact.TruncateUTF8(string(stderrCap.captured()), opts.MaxStderrPreviewBytes)),
+		StdoutPreview:   stdoutPreview,
+		StderrPreview:   stderrPreview,
 		StdoutTruncated: stdoutCap.truncated(),
 		StderrTruncated: stderrCap.truncated(),
 	}

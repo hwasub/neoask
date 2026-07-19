@@ -17,10 +17,10 @@ import (
 )
 
 const (
-	anthropicDefaultBaseURL  = "https://api.anthropic.com"
-	anthropicMessagesPath    = "/v1/messages"
-	anthropicAPIVersion      = "2023-06-01"
-	anthropicMaxTokens       = 2048
+	anthropicDefaultBaseURL = "https://api.anthropic.com"
+	anthropicMessagesPath   = "/v1/messages"
+	anthropicAPIVersion     = "2023-06-01"
+	anthropicMaxTokens      = 2048
 )
 
 // AnthropicAdapter speaks the Anthropic Messages API.
@@ -133,6 +133,14 @@ func (a *AnthropicAdapter) ContinueConversation(ctx context.Context, input llm.C
 				}
 				return AdapterValidationResult[llm.LLMResponse]{
 					OK: true, Value: llm.LLMResponse{Kind: llm.KindAnswer, Answer: &ans},
+				}
+			case contextRequestTool:
+				request, err := llm.ValidateContextRequest(input)
+				if err != nil {
+					return AdapterValidationResult[llm.LLMResponse]{Err: err}
+				}
+				return AdapterValidationResult[llm.LLMResponse]{
+					OK: true, Value: llm.LLMResponse{Kind: llm.KindContextRequest, ContextRequest: &request},
 				}
 			default:
 				return AdapterValidationResult[llm.LLMResponse]{
@@ -286,6 +294,7 @@ func (a *AnthropicAdapter) requestContinuationTool(ctx context.Context, messages
 		"tools": []map[string]any{
 			buildAnthropicTool(proposeCommandTool),
 			buildAnthropicTool(answerResponseTool),
+			buildAnthropicTool(contextRequestTool),
 		},
 		"tool_choice": map[string]any{"type": "auto"},
 	}
