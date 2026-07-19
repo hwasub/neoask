@@ -65,18 +65,18 @@ The reducer is deterministic and fail-closed:
 | allow | low + outcome=allow | allow |
 | warn | low + outcome=allow | warn |
 
-The native verdict is a floor: `warn` cannot become `allow`, and `block` cannot become `warn` or `allow`. A contradictory LLM result is recorded as a policy finding and fails closed.
+The native verdict is a floor: `warn` cannot become `allow`, and `block` cannot become `warn` or `allow`. Invalid reviewer fields fail closed to `error` with an `invalid_assessment` policy finding. Policy contradictions that remain structurally valid (for example `critical` with `outcome=allow`, or `high` with weak authorization) are recorded as policy findings and reduce to `block`.
 
 ## Stale-result protection
 
-Classification results are bound to a SHA-256 action key covering the policy version, all user evidence, command, execution mode, argv, cwd, OS, and shell. Any edit, placeholder fill, alternative, clarification, follow-up, cwd change, or execution-plan change produces a new key and requires both classifiers to run again. A result with a mismatched key or policy version becomes `error` and cannot expose Run.
+Classification results are bound to a SHA-256 action key covering the policy version (`v1`), all user evidence, and the exact action fields (`command`, `executionMode`, `program`, `args`, `cwd`, `os`, `shell`). Any edit, placeholder fill, alternative, clarification, follow-up, cwd change, or execution-plan change produces a new key and requires both classifiers to run again. A result with a mismatched key or policy version becomes `error` and cannot expose Run.
 
 ## UI behavior
 
-- `allow`: Run is the default, with Edit, safer alternatives, Follow-up, and Cancel available.
-- `warn`: Run remains available but is not the default. A high-risk assessment or finding also requires the numeric challenge.
-- `block`: Run remains available but is never the default and always requires the numeric challenge; safer alternative, Edit, alternatives, Follow-up, and Cancel remain available.
-- `error`: Run is absent; retry, Edit, Follow-up, and Cancel remain available.
+- `allow`: Run is the default. Edit, Ask for safer alternative, Follow-up, Cancel, and any proposal alternatives remain available.
+- `warn`: Run remains available but is not the default (Ask for safer alternative is). A high-risk or critical LLM assessment, or a high/critical native finding, also requires the numeric challenge before execution.
+- `block`: Run remains available but is never the default and always requires the numeric challenge; Ask for safer alternative is the default. Edit, Follow-up, Cancel, and any proposal alternatives remain available.
+- `error`: Run is absent; Retry safety check is the default. Edit, Follow-up, and Cancel remain available.
 
 The command-mode core checks the final result again before execution and enforces numeric confirmation independently of menu rendering. Three unique two-digit numbers are shown; approval requires typing the displayed target or clicking the exact matching number in rich mode. Confirmation method is recorded, but challenge numbers are not. Confirmation does not change or erase the `block` verdict.
 
@@ -100,4 +100,4 @@ The LLM classifier inherits the proposal provider, endpoint, API-key source, cap
 }
 ```
 
-There is no classifier enable/disable option and no non-interactive force-execution flag. `neoask doctor` reports the mandatory native classifier and validates the LLM classifier connection separately.
+There is no classifier enable/disable option and no non-interactive force-execution flag. Classifier overrides are config-file fields only (`classifier.model`, `classifier.timeoutMs`); `neoask config set` does not expose them. `neoask doctor` reports the mandatory native classifier and validates the proposal and LLM classifier connections separately (`--offline` skips connectivity probes).
