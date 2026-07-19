@@ -10,7 +10,7 @@ import (
 )
 
 func TestConfirmationPromptRequiresExactNumber(t *testing.T) {
-	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
+	model := NewConfirmationModel("Confirm", "Warning", "rm -rf /tmp/example", "41", []string{"18", "41", "76"})
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
 	tm.Type("wrong")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
@@ -25,7 +25,7 @@ func TestConfirmationPromptRequiresExactNumber(t *testing.T) {
 }
 
 func TestConfirmationPromptEscReturnsWithoutConfirmation(t *testing.T) {
-	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
+	model := NewConfirmationModel("Confirm", "Warning", "rm -rf /tmp/example", "41", []string{"18", "41", "76"})
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
@@ -36,7 +36,7 @@ func TestConfirmationPromptEscReturnsWithoutConfirmation(t *testing.T) {
 }
 
 func TestConfirmationPromptCorrectMouseClickConfirms(t *testing.T) {
-	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
+	model := NewConfirmationModel("Confirm", "Warning", "rm -rf /tmp/example", "41", []string{"18", "41", "76"})
 	updated, cmd := model.Update(tea.MouseMsg{X: 10, Y: 4, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 	final := updated.(ConfirmationModel)
 
@@ -46,7 +46,7 @@ func TestConfirmationPromptCorrectMouseClickConfirms(t *testing.T) {
 }
 
 func TestConfirmationPromptWrongMouseClickStaysOpen(t *testing.T) {
-	model := NewConfirmationModel("41", []string{"18", "41", "76"}, "rm -rf /tmp/example")
+	model := NewConfirmationModel("Confirm", "Warning", "rm -rf /tmp/example", "41", []string{"18", "41", "76"})
 	updated, cmd := model.Update(tea.MouseMsg{X: 3, Y: 4, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 	final := updated.(ConfirmationModel)
 

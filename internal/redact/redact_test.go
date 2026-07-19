@@ -130,3 +130,18 @@ func TestKnownPatternWinsOverEntropy(t *testing.T) {
 		assert.Equal(t, FindingKnownPattern, got.Findings[0].Kind)
 	}
 }
+
+func TestTextWithApprovedRevealsOnlySelectedFinding(t *testing.T) {
+	first := "sk-first-secret-value-1234567890"
+	second := "sk-second-secret-value-0987654321"
+	input := first + " " + second
+	findings := ScanWithEnv(input, MapEnv{}).Findings
+	if !assert.Len(t, findings, 2) {
+		return
+	}
+
+	output := TextWithEnvAndApproved(input, MapEnv{}, []string{findings[1].Fingerprint})
+	assert.NotContains(t, output, first)
+	assert.Contains(t, output, second)
+	assert.Contains(t, output, findings[0].Fingerprint)
+}

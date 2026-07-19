@@ -103,11 +103,29 @@ func TextWithEnv(input string, env Env) string {
 	return ScanWithEnv(input, env).Redacted
 }
 
+func TextWithApproved(input string, approvedFingerprints []string) string {
+	return TextWithEnvAndApproved(input, OSEnv(), approvedFingerprints)
+}
+
+func TextWithEnvAndApproved(input string, env Env, approvedFingerprints []string) string {
+	findings := scanFindings(input, env)
+	approved := make(map[string]struct{}, len(approvedFingerprints))
+	for _, fingerprint := range approvedFingerprints {
+		approved[fingerprint] = struct{}{}
+	}
+	return applyFindings(input, findings, approved)
+}
+
 func Scan(input string) ScanResult {
 	return ScanWithEnv(input, OSEnv())
 }
 
 func ScanWithEnv(input string, env Env) ScanResult {
+	findings := scanFindings(input, env)
+	return ScanResult{Redacted: applyFindings(input, findings, nil), Findings: findings}
+}
+
+func scanFindings(input string, env Env) []Finding {
 	findings := knownFindings(input)
 	findings = append(findings, environmentFindings(input, env, findings)...)
 	findings = append(findings, entropyFindings(input, findings)...)
@@ -118,7 +136,7 @@ func ScanWithEnv(input string, env Env) ScanResult {
 		return findings[i].Start < findings[j].Start
 	})
 	findings = removeOverlaps(findings)
-	return ScanResult{Redacted: applyFindings(input, findings), Findings: findings}
+	return findings
 }
 
 func knownFindings(input string) []Finding {
@@ -268,7 +286,7 @@ func removeOverlaps(findings []Finding) []Finding {
 	return out
 }
 
-func applyFindings(input string, findings []Finding) string {
+func applyFindings(input string, findings []Finding, approved map[string]struct{}) string {
 	if len(findings) == 0 {
 		return input
 	}
@@ -276,7 +294,11 @@ func applyFindings(input string, findings []Finding) string {
 	start := 0
 	for _, finding := range findings {
 		out.WriteString(input[start:finding.Start])
-		out.WriteString(finding.replacement)
+		if _, ok := approved[finding.Fingerprint]; ok {
+			out.WriteString(input[finding.Start:finding.End])
+		} else {
+			out.WriteString(finding.replacement)
+		}
 		start = finding.End
 	}
 	out.WriteString(input[start:])

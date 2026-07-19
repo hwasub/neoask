@@ -578,6 +578,13 @@ func buildConversationInput(ctx context.Context, runtime *Runtime, state command
 }
 
 func continueConversation(ctx context.Context, runtime *Runtime, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
+	if runtime.SecretDisclosureGate != nil {
+		prepared, err := runtime.SecretDisclosureGate.PrepareConversation(ctx, input)
+		if err != nil {
+			return llm.LLMResponse{}, err
+		}
+		input = prepared
+	}
 	if runtime.Continue != nil {
 		return runtime.Continue(ctx, input, status)
 	}

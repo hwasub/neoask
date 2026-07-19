@@ -200,6 +200,8 @@ func TestReadStdinRedactsSecrets(t *testing.T) {
 	out, err := ReadStdin(config.Default().Stdin, ReadStdinOptions{Reader: r})
 	require.NoError(t, err)
 	assert.NotContains(t, out.ContentPreview, "sk-abcdefghijklmnop123")
+	require.NotNil(t, out.Content)
+	assert.Contains(t, *out.Content, "sk-abcdefghijklmnop123")
 }
 
 // ReadStdin truncates to MaxBytes.

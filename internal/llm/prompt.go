@@ -33,12 +33,15 @@ func BuildContinuationSystemInstruction() string {
 	return i18n.T("llm.prompt.system.preamble") + "\n" + i18n.T("llm.prompt.system.continuation_mode")
 }
 
-// BuildPromptMessages assembles the prompt messages for a generation request.
-// Every turn's content is redacted, and the user-controlled portions are
-// UTF-8-truncated to 12 000 bytes. The embedded stdin payload has its own
-// (larger) cap in buildStdinPayload; runtime-context JSON is bounded by its
-// struct shape.
 func BuildPromptMessages(input CommandGenerationInput) []PromptMessage {
+	return redactPromptMessages(buildRawPromptMessages(input), input.ApprovedSecretFingerprints)
+}
+
+func FindCommandGenerationSecrets(input CommandGenerationInput) []redact.Finding {
+	return findPromptSecrets(buildRawPromptMessages(input))
+}
+
+func buildRawPromptMessages(input CommandGenerationInput) []PromptMessage {
 	stdinPayload := buildStdinPayload(input.Stdin)
 
 	contextPayload := map[string]any{
@@ -71,19 +74,27 @@ func BuildPromptMessages(input CommandGenerationInput) []PromptMessage {
 
 	messages := []PromptMessage{
 		{Role: "system", Content: system},
-		{Role: "user", Content: redact.Text(userBody)},
+		{Role: "user", Content: userBody},
 	}
 
 	for _, turn := range input.Conversation {
 		messages = append(messages, PromptMessage{
 			Role:    turn.Role,
-			Content: redact.Text(redact.TruncateUTF8(turn.Content, turnContentTruncationBytes)),
+			Content: redact.TruncateUTF8(turn.Content, turnContentTruncationBytes),
 		})
 	}
 	return messages
 }
 
 func BuildConversationMessages(input ConversationInput) []PromptMessage {
+	return redactPromptMessages(buildRawConversationMessages(input), input.ApprovedSecretFingerprints)
+}
+
+func FindConversationSecrets(input ConversationInput) []redact.Finding {
+	return findPromptSecrets(buildRawConversationMessages(input))
+}
+
+func buildRawConversationMessages(input ConversationInput) []PromptMessage {
 	var system string
 	switch input.ResponseMode {
 	case string(ModeCommand), string(ModeAnswer):
@@ -112,20 +123,47 @@ func BuildConversationMessages(input ConversationInput) []PromptMessage {
 
 	messages := []PromptMessage{
 		{Role: "system", Content: system},
-		{Role: "user", Content: redact.Text(string(contextJSON))},
+		{Role: "user", Content: string(contextJSON)},
 	}
 
 	for _, turn := range input.Turns {
 		messages = append(messages, PromptMessage{
 			Role:    turn.Role,
-			Content: redact.Text(redact.TruncateUTF8(turn.Content, turnContentTruncationBytes)),
+			Content: redact.TruncateUTF8(turn.Content, turnContentTruncationBytes),
 		})
 	}
 	messages = append(messages, PromptMessage{
 		Role:    "user",
-		Content: redact.Text(redact.TruncateUTF8(input.UserMessage, turnContentTruncationBytes)),
+		Content: redact.TruncateUTF8(input.UserMessage, turnContentTruncationBytes),
 	})
 	return messages
+}
+
+func redactPromptMessages(messages []PromptMessage, approvedFingerprints []string) []PromptMessage {
+	out := make([]PromptMessage, len(messages))
+	for index, message := range messages {
+		out[index] = message
+		out[index].Content = redact.TextWithApproved(message.Content, approvedFingerprints)
+	}
+	return out
+}
+
+func findPromptSecrets(messages []PromptMessage) []redact.Finding {
+	var findings []redact.Finding
+	seen := map[string]struct{}{}
+	for _, message := range messages {
+		if message.Role == "system" {
+			continue
+		}
+		for _, finding := range redact.Scan(message.Content).Findings {
+			if _, exists := seen[finding.Fingerprint]; exists {
+				continue
+			}
+			seen[finding.Fingerprint] = struct{}{}
+			findings = append(findings, finding)
+		}
+	}
+	return findings
 }
 
 func SaferAlternativeUserMessage() string {

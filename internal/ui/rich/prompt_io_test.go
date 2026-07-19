@@ -10,6 +10,7 @@ import (
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 )
 
@@ -77,4 +78,18 @@ func TestBlockRunChoiceShowsNumericConfirmationHint(t *testing.T) {
 	require.Equal(t, i18n.T("ui.rich.choice.confirmation_required"), choices[0].hint)
 	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices, decisionpolicy.Options{})
 	require.Equal(t, string(ask.DecisionSaferAlternative), choices[defaultIndex].value)
+}
+
+func TestSecretFindingSummaryContainsMetadataOnly(t *testing.T) {
+	rendered := renderSecretFindings(ask.SecretDisclosureRequest{
+		Provider: "openai-compatible",
+		Model:    "test-model",
+		Findings: []redact.Finding{{
+			Kind: redact.FindingHighEntropy, Confidence: "medium",
+			Fingerprint: "fp_12345678", Masked: "abcd…wxyz (32)",
+		}},
+	})
+	require.Contains(t, rendered, "openai-compatible/test-model")
+	require.Contains(t, rendered, "fp_12345678")
+	require.NotContains(t, rendered, "secret-raw-value")
 }

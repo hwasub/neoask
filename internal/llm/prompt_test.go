@@ -80,6 +80,44 @@ func TestPromptPR4_RedactRuntimeContext(t *testing.T) {
 	assert.Contains(t, user, "[REDACTED_SECRET:")
 }
 
+func TestFindCommandGenerationSecretsAndApproveSelectedValue(t *testing.T) {
+	leaked := "sk-selected-secret-abcdefghijklm"
+	input := llm.CommandGenerationInput{
+		UserPrompt:   "use " + leaked,
+		ResponseMode: llm.ModeCommand,
+	}
+	findings := llm.FindCommandGenerationSecrets(input)
+	require.Len(t, findings, 1)
+	assert.Equal(t, "known_pattern", string(findings[0].Kind))
+
+	input.ApprovedSecretFingerprints = []string{findings[0].Fingerprint}
+	messages := llm.BuildPromptMessages(input)
+	assert.Contains(t, messages[1].Content, leaked)
+}
+
+func TestFindConversationSecretsDeduplicatesRepeatedValue(t *testing.T) {
+	leaked := "sk-repeated-secret-abcdefghijklm"
+	input := llm.ConversationInput{
+		UserMessage: "use " + leaked,
+		Turns:       []llm.ConversationTurn{{Role: "user", Content: leaked}},
+	}
+	findings := llm.FindConversationSecrets(input)
+	require.Len(t, findings, 1)
+}
+
+func TestApprovedSecretIsStillRedactedFromDebugOutput(t *testing.T) {
+	leaked := "sk-approved-debug-secret-abcdefghijklm"
+	formatted := llm.FormatDebugEvent(llm.DebugEvent{
+		Provider: "openai-compatible",
+		Model:    "test-model",
+		Phase:    "request",
+		Message:  "sending",
+		Data:     map[string]any{"content": leaked},
+	})
+	assert.NotContains(t, formatted, leaked)
+	assert.Contains(t, formatted, "[REDACTED_SECRET:")
+}
+
 // PR5: turn content > 12000 bytes is truncated at a UTF-8 boundary.
 func TestPromptPR5_TurnContentTruncation(t *testing.T) {
 	// Build a string of ~13000 bytes that ends mid-rune to force the

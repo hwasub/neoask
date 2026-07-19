@@ -33,6 +33,15 @@
   "ui.shared.confirmation.prompt": "Type the approval code or click the matching number:",
   "ui.shared.confirmation.mismatch": "That number did not match. Execution was not started.",
 
+  "ui.shared.secret.detected": "%d suspected secret(s) were found before sending data to %s/%s.",
+  "ui.shared.secret.redact_all": "Continue with all suspected secrets redacted",
+  "ui.shared.secret.choose": "Choose suspected secrets to send once",
+  "ui.shared.secret.redact_one": "Keep this value redacted",
+  "ui.shared.secret.send_once": "Send this value once",
+  "ui.shared.secret.confirm_heading": "Send suspected secret data?",
+  "ui.shared.secret.confirm_warning": "Selected values will leave this process and be sent to the configured LLM provider for this request only.",
+  "ui.shared.secret.confirm_subject": "Send %d selected value(s) to %s/%s",
+
   "ui.report.badge.ok": "[OK]",
   "ui.report.badge.warn": "[WARN]",
   "ui.report.badge.fail": "[FAIL]",
@@ -111,6 +120,7 @@
   "ui.plain.prompt.choice_input": "[1-%d, default = %s]: ",
   "ui.plain.prompt.yes_no_default_no": "[y/N]",
   "ui.plain.prompt.yes_no_default_yes": "[Y/n]",
+  "ui.plain.secret.selection_prompt": "Values to send once [numbers/all, Enter = redact all, q = cancel]:",
 
   "ui.rich.heading.values_required": "Values required",
   "ui.rich.heading.follow_up_answers": "Follow-up answers",
@@ -154,6 +164,8 @@
   "ui.rich.prompt.follow_up_title": "? Follow-up",
   "ui.rich.prompt.follow_up_submit": "Ask model",
   "ui.rich.prompt.failure_title": "Next action",
+  "ui.rich.secret.title": "Suspected secret data",
+  "ui.rich.secret.item_title": "Suspected value %d of %d",
 
   "ui.rich.help.choice": "↑↓ Move · Enter Select · Esc Cancel",
   "ui.rich.help.choice_details": "↑↓ Move · Enter Select · d Details · Esc Cancel",

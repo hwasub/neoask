@@ -14,6 +14,7 @@ import (
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 )
 
@@ -64,8 +65,44 @@ func (p *prompter) Decision(ctx context.Context, result *classifier.Result, prop
 }
 
 func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {
-	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.heading"))
-	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.warning"))
+	return p.confirmNumeric(ctx, i18n.T("ui.shared.confirmation.heading"), i18n.T("ui.shared.confirmation.warning"), "", challenge)
+}
+
+func (p *prompter) SelectSecretDisclosure(ctx context.Context, request ask.SecretDisclosureRequest) (ask.SecretDisclosureSelection, error) {
+	fmt.Fprintln(p.out, i18n.T("ui.shared.secret.detected", len(request.Findings), request.Provider, request.Model))
+	for index, finding := range request.Findings {
+		fmt.Fprintf(p.out, "  [%d] %s · %s · %s · %s\n", index+1, finding.Kind, finding.Confidence, finding.Masked, finding.Fingerprint)
+	}
+	for {
+		fmt.Fprint(p.out, i18n.T("ui.plain.secret.selection_prompt")+" ")
+		value, err := p.readLine(ctx)
+		if err != nil {
+			return ask.SecretDisclosureSelection{}, err
+		}
+		selection, valid := parseSecretSelection(value, request.Findings)
+		if valid {
+			return selection, nil
+		}
+		fmt.Fprintln(p.out, i18n.T("ui.plain.prompt.invalid_selection"))
+	}
+}
+
+func (p *prompter) ConfirmSecretDisclosure(ctx context.Context, request ask.SecretDisclosureRequest, selected []redact.Finding, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {
+	return p.confirmNumeric(
+		ctx,
+		i18n.T("ui.shared.secret.confirm_heading"),
+		i18n.T("ui.shared.secret.confirm_warning"),
+		i18n.T("ui.shared.secret.confirm_subject", len(selected), request.Provider, request.Model),
+		challenge,
+	)
+}
+
+func (p *prompter) confirmNumeric(ctx context.Context, heading, warning, subject string, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {
+	fmt.Fprintln(p.out, heading)
+	fmt.Fprintln(p.out, warning)
+	if subject != "" {
+		fmt.Fprintln(p.out, "❯ "+subject)
+	}
 	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.target", challenge.Expected))
 	fmt.Fprintln(p.out, formatConfirmationChoices(challenge.Choices))
 	for {
@@ -79,6 +116,40 @@ func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ 
 		}
 		fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.mismatch"))
 	}
+}
+
+func parseSecretSelection(value string, findings []redact.Finding) (ask.SecretDisclosureSelection, bool) {
+	trimmed := strings.TrimSpace(strings.ToLower(value))
+	switch trimmed {
+	case "":
+		return ask.SecretDisclosureSelection{}, true
+	case "q", "quit", "cancel":
+		return ask.SecretDisclosureSelection{Aborted: true}, true
+	case "all":
+		approved := make([]string, len(findings))
+		for index, finding := range findings {
+			approved[index] = finding.Fingerprint
+		}
+		return ask.SecretDisclosureSelection{ApprovedFingerprints: approved}, true
+	}
+	parts := strings.FieldsFunc(trimmed, func(r rune) bool { return r == ',' || r == ' ' })
+	if len(parts) == 0 {
+		return ask.SecretDisclosureSelection{}, false
+	}
+	approved := make([]string, 0, len(parts))
+	seen := map[int]struct{}{}
+	for _, part := range parts {
+		index, err := strconv.Atoi(part)
+		if err != nil || index < 1 || index > len(findings) {
+			return ask.SecretDisclosureSelection{}, false
+		}
+		if _, exists := seen[index]; exists {
+			continue
+		}
+		seen[index] = struct{}{}
+		approved = append(approved, findings[index-1].Fingerprint)
+	}
+	return ask.SecretDisclosureSelection{ApprovedFingerprints: approved}, true
 }
 
 func formatConfirmationChoices(choices []string) string {

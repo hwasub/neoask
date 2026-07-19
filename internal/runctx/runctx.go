@@ -224,8 +224,8 @@ func ReadStdin(cfg config.StdinConfig, opts ReadStdinOptions) (llm.StdinContext,
 			return llm.StdinContext{}, err
 		}
 	}
-	decoded := redact.Text(buf.String())
-	preview := redact.TruncateUTF8(decoded, cfg.HistoryPreviewBytes)
+	decoded := buf.String()
+	preview := redact.TruncateUTF8(redact.Text(decoded), cfg.HistoryPreviewBytes)
 	out := llm.StdinContext{
 		Present:        bytesRead > 0,
 		Bytes:          bytesRead,

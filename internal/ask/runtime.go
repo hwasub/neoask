@@ -48,6 +48,7 @@ type Runtime struct {
 	Execute                  func(ctx context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error)
 	RefreshContext           func(ctx context.Context) (llm.RuntimeContext, error)
 	NewConfirmationChallenge func() (ConfirmationChallenge, error)
+	SecretDisclosureGate     *SecretDisclosureGate
 
 	// ProposalRenderer renders a validated proposal before classification.
 	// Rich mode uses it for progressive disclosure; plain mode leaves it nil.

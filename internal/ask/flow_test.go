@@ -15,6 +15,7 @@ import (
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/platform"
+	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/safety"
 )
 
@@ -103,6 +104,8 @@ type stubPromptIO struct {
 	placeholderValueMaps     []map[string]string
 	followUps                []string
 	highRiskConfirmations    []ConfirmationResult
+	secretSelections         []SecretDisclosureSelection
+	secretConfirmations      []ConfirmationResult
 	failureDecisions         []scriptedDecision
 	lastDecisionResult       *classifier.Result
 	lastDecisionProposal     *llm.CommandProposal
@@ -135,6 +138,24 @@ func (s *stubPromptIO) ConfirmHighRisk(context.Context, *classifier.Result, *llm
 	confirmed := s.highRiskConfirmations[0]
 	s.highRiskConfirmations = s.highRiskConfirmations[1:]
 	return confirmed, nil
+}
+
+func (s *stubPromptIO) SelectSecretDisclosure(context.Context, SecretDisclosureRequest) (SecretDisclosureSelection, error) {
+	if len(s.secretSelections) == 0 {
+		return SecretDisclosureSelection{}, nil
+	}
+	selection := s.secretSelections[0]
+	s.secretSelections = s.secretSelections[1:]
+	return selection, nil
+}
+
+func (s *stubPromptIO) ConfirmSecretDisclosure(context.Context, SecretDisclosureRequest, []redact.Finding, ConfirmationChallenge) (ConfirmationResult, error) {
+	if len(s.secretConfirmations) == 0 {
+		return ConfirmationResult{}, nil
+	}
+	confirmation := s.secretConfirmations[0]
+	s.secretConfirmations = s.secretConfirmations[1:]
+	return confirmation, nil
 }
 
 func (s *stubPromptIO) ExecutionFailure(context.Context, *executor.ExecutionResult, *llm.CommandProposal) (Decision, error) {

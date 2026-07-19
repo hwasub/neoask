@@ -2,8 +2,10 @@ package rich
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 	"github.com/hwasub/neoask/internal/ui/rich/screens"
 )
@@ -56,7 +59,13 @@ func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, pr
 	if err := ctx.Err(); err != nil {
 		return ask.ConfirmationResult{}, err
 	}
-	final, err := runProgram(screens.NewConfirmationModel(challenge.Expected, challenge.Choices, proposal.Command), mouseRunOptions(p.in, p.out))
+	final, err := runProgram(screens.NewConfirmationModel(
+		i18n.T("ui.shared.confirmation.heading"),
+		i18n.T("ui.shared.confirmation.warning"),
+		proposal.Command,
+		challenge.Expected,
+		challenge.Choices,
+	), mouseRunOptions(p.in, p.out))
 	if err != nil {
 		return ask.ConfirmationResult{}, err
 	}
@@ -69,6 +78,97 @@ func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, pr
 		method = ask.ConfirmationClicked
 	}
 	return ask.ConfirmationResult{Confirmed: true, Method: method}, nil
+}
+
+func (p *PromptIO) SelectSecretDisclosure(ctx context.Context, request ask.SecretDisclosureRequest) (ask.SecretDisclosureSelection, error) {
+	if err := ctx.Err(); err != nil {
+		return ask.SecretDisclosureSelection{}, err
+	}
+	header := renderSecretFindings(request)
+	index, cancelled, err := p.runSecretChoice(header, i18n.T("ui.rich.secret.title"), []screens.Choice{
+		{Label: i18n.T("ui.shared.secret.redact_all"), Value: "redact", Hotkey: "r", Hint: i18n.T("ui.rich.choice.recommended")},
+		{Label: i18n.T("ui.shared.secret.choose"), Value: "choose", Hotkey: "s"},
+		{Label: i18n.T("ui.shared.decision.cancel"), Value: "cancel", Hotkey: "q"},
+	}, 0)
+	if err != nil {
+		return ask.SecretDisclosureSelection{}, err
+	}
+	if cancelled || index == 2 {
+		return ask.SecretDisclosureSelection{Aborted: true}, nil
+	}
+	if index == 0 {
+		return ask.SecretDisclosureSelection{}, nil
+	}
+	approved := make([]string, 0, len(request.Findings))
+	for findingIndex, finding := range request.Findings {
+		title := i18n.T("ui.rich.secret.item_title", findingIndex+1, len(request.Findings))
+		itemHeader := formatSecretFinding(findingIndex, finding)
+		choice, itemCancelled, err := p.runSecretChoice(itemHeader, title, []screens.Choice{
+			{Label: i18n.T("ui.shared.secret.redact_one"), Value: "redact", Hotkey: "r", Hint: i18n.T("ui.rich.choice.recommended")},
+			{Label: i18n.T("ui.shared.secret.send_once"), Value: "send", Hotkey: "s"},
+			{Label: i18n.T("ui.shared.decision.cancel"), Value: "cancel", Hotkey: "q"},
+		}, 0)
+		if err != nil {
+			return ask.SecretDisclosureSelection{}, err
+		}
+		if itemCancelled || choice == 2 {
+			return ask.SecretDisclosureSelection{Aborted: true}, nil
+		}
+		if choice == 1 {
+			approved = append(approved, finding.Fingerprint)
+		}
+	}
+	return ask.SecretDisclosureSelection{ApprovedFingerprints: approved}, nil
+}
+
+func (p *PromptIO) ConfirmSecretDisclosure(ctx context.Context, request ask.SecretDisclosureRequest, selected []redact.Finding, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {
+	if err := ctx.Err(); err != nil {
+		return ask.ConfirmationResult{}, err
+	}
+	subject := i18n.T("ui.shared.secret.confirm_subject", len(selected), request.Provider, request.Model)
+	final, err := runProgram(screens.NewConfirmationModel(
+		i18n.T("ui.shared.secret.confirm_heading"),
+		i18n.T("ui.shared.secret.confirm_warning"),
+		subject,
+		challenge.Expected,
+		challenge.Choices,
+	), mouseRunOptions(p.in, p.out))
+	if err != nil {
+		return ask.ConfirmationResult{}, err
+	}
+	model := final.(screens.ConfirmationModel)
+	if !model.Confirmed() || model.Cancelled() {
+		return ask.ConfirmationResult{}, nil
+	}
+	method := ask.ConfirmationTyped
+	if model.Clicked() {
+		method = ask.ConfirmationClicked
+	}
+	return ask.ConfirmationResult{Confirmed: true, Method: method}, nil
+}
+
+func (p *PromptIO) runSecretChoice(header, title string, choices []screens.Choice, defaultIndex int) (int, bool, error) {
+	model := screens.NewChoiceModel(header, title, choices).WithCursor(defaultIndex)
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
+	if err != nil {
+		return 0, false, err
+	}
+	result := final.(screens.ChoiceModel)
+	return result.SelectedIndex(), result.Cancelled(), nil
+}
+
+func renderSecretFindings(request ask.SecretDisclosureRequest) string {
+	var out strings.Builder
+	out.WriteString(i18n.T("ui.shared.secret.detected", len(request.Findings), request.Provider, request.Model))
+	for index, finding := range request.Findings {
+		out.WriteString("\n")
+		out.WriteString(formatSecretFinding(index, finding))
+	}
+	return out.String()
+}
+
+func formatSecretFinding(index int, finding redact.Finding) string {
+	return fmt.Sprintf("  [%d] %s · %s · %s · %s", index+1, finding.Kind, finding.Confidence, finding.Masked, finding.Fingerprint)
 }
 
 func (p *PromptIO) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, proposal *llm.CommandProposal) (ask.Decision, error) {

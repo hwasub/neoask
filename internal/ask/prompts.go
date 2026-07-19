@@ -6,6 +6,7 @@ import (
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 // PromptIO is the human-input contract for the ask state machine.
@@ -17,6 +18,8 @@ type PromptIO interface {
 	Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, options DecisionContext) (Decision, error)
 
 	ConfirmHighRisk(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, challenge ConfirmationChallenge) (ConfirmationResult, error)
+	SelectSecretDisclosure(ctx context.Context, request SecretDisclosureRequest) (SecretDisclosureSelection, error)
+	ConfirmSecretDisclosure(ctx context.Context, request SecretDisclosureRequest, selected []redact.Finding, challenge ConfirmationChallenge) (ConfirmationResult, error)
 
 	ExecutionFailure(ctx context.Context, result *executor.ExecutionResult, proposal *llm.CommandProposal) (Decision, error)
 

@@ -115,6 +115,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		StdinCtx:    &stdinCtx,
 	}
 	promptIO, proposalRenderer, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
+	secretDisclosureGate := ask.NewSecretDisclosureGate(promptIO, string(backend.Provider()), backend.Model())
 
 	rt := &ask.Runtime{
 		Request:      request,
@@ -134,15 +135,16 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 				return backend.ContinueConversation(ctx, input)
 			})
 		},
-		Output:           stdout,
-		ErrorOutput:      stderr,
-		PromptIO:         promptIO,
-		AppendHistory:    appendHistoryFn(cfg),
-		Execute:          executeFn(cfg),
-		RefreshContext:   refreshContext,
-		ProposalRenderer: proposalRenderer,
-		Renderer:         renderer,
-		AnswerRenderer:   answerRenderer,
+		Output:               stdout,
+		ErrorOutput:          stderr,
+		PromptIO:             promptIO,
+		AppendHistory:        appendHistoryFn(cfg),
+		Execute:              executeFn(cfg),
+		RefreshContext:       refreshContext,
+		SecretDisclosureGate: secretDisclosureGate,
+		ProposalRenderer:     proposalRenderer,
+		Renderer:             renderer,
+		AnswerRenderer:       answerRenderer,
 	}
 	if uiMode == ui.ModeRich {
 		rt.ExecutionRenderer = func(result *executor.ExecutionResult) string {
@@ -163,6 +165,10 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	}
 	if stdinCtx.Present {
 		input.Stdin = &stdinCtx
+	}
+	input, err = secretDisclosureGate.PrepareCommandGeneration(ctx, input)
+	if err != nil {
+		return err
 	}
 
 	if mode == llm.ModeAnswer {

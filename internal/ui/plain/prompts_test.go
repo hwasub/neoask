@@ -12,6 +12,7 @@ import (
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
@@ -94,4 +95,37 @@ func TestHighRiskConfirmationStaysOpenUntilExactNumber(t *testing.T) {
 	assert.Contains(t, out.String(), "Approval code: <41>")
 	assert.Contains(t, out.String(), "[18] [41] [76]")
 	assert.Contains(t, out.String(), "did not match")
+}
+
+func TestSecretDisclosureSelectsSpecificFinding(t *testing.T) {
+	in := strings.NewReader("1\n")
+	var out bytes.Buffer
+	p := plain.New(in, &out)
+	request := ask.SecretDisclosureRequest{
+		Provider: "openai-compatible",
+		Model:    "test-model",
+		Findings: []redact.Finding{{Kind: redact.FindingHighEntropy, Confidence: "medium", Fingerprint: "fp_12345678", Masked: "abcd…wxyz (32)"}},
+	}
+
+	selection, err := p.SelectSecretDisclosure(context.Background(), request)
+	require.NoError(t, err)
+	require.Equal(t, []string{"fp_12345678"}, selection.ApprovedFingerprints)
+	assert.Contains(t, out.String(), "Enter = redact all")
+}
+
+func TestSecretDisclosureConfirmationUsesNumericChallenge(t *testing.T) {
+	in := strings.NewReader("18\n41\n")
+	var out bytes.Buffer
+	p := plain.New(in, &out)
+	request := ask.SecretDisclosureRequest{Provider: "openai-compatible", Model: "test-model"}
+	selected := []redact.Finding{{Fingerprint: "fp_12345678"}}
+
+	result, err := p.ConfirmSecretDisclosure(context.Background(), request, selected, ask.ConfirmationChallenge{
+		Expected: "41",
+		Choices:  []string{"18", "41", "76"},
+	})
+	require.NoError(t, err)
+	require.True(t, result.Confirmed)
+	require.Equal(t, ask.ConfirmationTyped, result.Method)
+	assert.Contains(t, out.String(), "sent to the configured LLM provider")
 }
