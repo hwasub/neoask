@@ -43,7 +43,7 @@ If a change doesn't serve that loop, it is out of scope.
 | Plain prompts | `bufio.Scanner` (model setup, plain UI fallback) |
 | Rich TTY UI | `charmbracelet/bubbletea` + `bubbles` + `lipgloss` |
 | JSON Schema validation | `github.com/santhosh-tekuri/jsonschema/v6` |
-| Subprocess | `os/exec` behind an `Exec` interface (mocked in tests) |
+| Subprocess | `os/exec` (injected via `ask.Runtime.Execute` / `ExecuteContextProbe` and `runctx.ExecFunc` in tests) |
 | LLM HTTP | hand-rolled `net/http` (no `openai-go`, no `anthropic-sdk-go`) |
 | IDs | `github.com/google/uuid` |
 | Test helpers | `github.com/stretchr/testify` (the only mocking helper) |
@@ -85,8 +85,8 @@ internal/
   runctx/     platform/  shell/    # runtime context collection
   redact/     errors/   i18n/      # secrets redaction, typed errors, locale bundles
   session/    version/             # in-memory session state, build-time version
-  ui/                              # selection, plain renderer, rich (bubbletea) renderer
-    plain/    rich/   rich/screens/
+  ui/                              # runtime selector, reports, history table
+    decision/ plain/ rich/ rich/screens/  # decision policy, plain UI, rich (bubbletea) UI
 ```
 
 ### 4.2 Layering rules (non-negotiable)
@@ -95,7 +95,7 @@ internal/
 - `internal/llm` must not import `internal/cli`, `internal/ask`, or `internal/ui`.
 - `internal/safety` must not import an LLM adapter; the safety contract is independent of the provider.
 - `internal/classifier` may depend on the provider-neutral native safety contract but must not import `internal/llm/adapters`.
-- LLM provider details stay behind the `LLMBackend` interface. Core flow code never imports an `adapters/*` package directly; it goes through `internal/llm.NewBackend` / the registry.
+- LLM provider details stay behind the `LLMBackend` interface. Core flow code never imports an `adapters/*` package directly; it goes through `internal/llm.CreateLLMBackend` / the registry.
 - Safety details stay behind the `SafetyEngine` interface. Core flow code does not inspect native rules directly.
 - All OS-specific path resolution lives in `internal/paths`. Don't hardcode `~/.config/...` or `%APPDATA%\...` elsewhere.
 - All config reads go through `internal/config.Load`, which validates JSON and applies defaults.
@@ -106,7 +106,7 @@ internal/
 - **Env vars.** Adapters take an `llm.Env` interface in their constructor. Never call `os.Getenv`/`os.LookupEnv` inside an adapter — pass `llm.OSEnv()` from `cmd/neoask`.
 - **Time.** Use `time.Now().UTC()` formatted as `time.RFC3339Nano` for any persisted timestamp.
 - **Filesystem writes.** Persisted files (config, history) are written `0o600` and then `os.Chmod`'d to `0o600` again to handle umask-stripping.
-- **Subprocess.** `os/exec` is wrapped behind the `Exec` interface in `internal/safety` and `internal/executor`. Tests inject a fake.
+- **Subprocess.** Production execution uses `os/exec` in `internal/executor` and `internal/runctx`. Tests inject fakes through `ask.Runtime.Execute` / `ExecuteContextProbe` and `runctx.ExecFunc`.
 
 ---
 
@@ -120,9 +120,9 @@ This is the most important section. Every change must satisfy all of it.
 - A `warn` verdict keeps `Run` available but it is **not** the default selection.
 - The proposal LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON Schema) does not contain risk fields, and the proposal system prompt forbids the model from emitting them.
 - The LLM reviewer returns `riskLevel`, `userAuthorization`, `outcome`, and `rationale` under a separately compiled schema. Its `allow` result is advisory; its `deny` result may only make the combined result stricter.
-- Deterministic Go policy combines the native and LLM results. Native `block` is final as a classification, native `warn` is a floor, and contradictory reviewer output fails closed. Numeric confirmation authorizes execution without changing that verdict. High risk plus high user authorization may be reviewer-allowed, but the reducer still produces at least `warn`.
+- Deterministic Go policy combines the native and LLM results. Native `block` is final as a classification, native `warn` is a floor, invalid or contradictory reviewer output fails closed to `error` or a stricter verdict (see `docs/CLASSIFICATION.md`). Numeric confirmation authorizes execution without changing that verdict. High risk plus high user authorization may be reviewer-allowed, but the reducer still produces at least `warn`.
 - `userAuthorization` describes evidence in the user's prompt or follow-up turns. It never replaces the explicit `Run` confirmation.
-- Any native check or required LLM review error is fail-closed: `Run` is not offered. A completed native `block` remains `block` even if the LLM review also errors and still requires numeric confirmation if execution is chosen.
+- A required LLM review error (when native is not already `block`) fails closed to combined `error`: `Run` is not offered. A completed native `block` remains `block` even if the LLM review also errors; `Run` stays available but never as the default and still requires numeric confirmation if execution is chosen.
 - All values that flow into history or stderr logs go through `internal/redact` first.
 - A `context_request` auto-runs only in an interactive, non-CI, non-dry-run session when it is one placeholder-free argv action, declared argv matches parsed argv, native and combined verdicts are `allow`, and the LLM review is low-risk `allow`. Limit to three unique probes, five seconds each, and 8 KB per output stream. Probe output is context, never user evidence.
 - LLM-bound payloads are scanned for known secrets, sensitive environment values, and high-entropy candidates. Redaction is the default. Selected raw values require explicit numeric confirmation and are approved for one provider/model request only; classifier prompts, debug output, stderr, and history remain redacted.
@@ -134,7 +134,7 @@ This is the most important section. Every change must satisfy all of it.
 The `CommandProposal`, `AnswerResponse`, and `ContextRequest` shapes are wire contracts with the LLM. Touching them is a deliberate, paired change.
 
 - Define / update the Go struct **and** the JSON Schema **and** the validator before writing the adapter or UI that consumes the new field.
-- All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when the SDK already enforces a schema* — provider-side schemas drift, and OpenAI-compatible servers may not honor them.
+- All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when a provider claims to enforce a schema* — provider-side schemas drift, and OpenAI-compatible servers may not honor them.
 - Validators are compiled once at startup (`sync.Once`) and reused; treat them as immutable.
 - Placeholder rules: `<PLACEHOLDER>` tokens never get safety-checked or executed until they're filled. Don't quote tokens in the proposed command — neoask quotes the entered values.
 - Classification rules: the LLM reviewer receives authoritative user turns plus the exact action. Model-generated explanations, tool output, and native findings are not authorization evidence.
@@ -197,7 +197,7 @@ Otherwise rich mode runs (bubbletea). The rich UI must:
 - Show visible progress immediately after `ask` starts, before any LLM response is available.
 - Render request, command, explanation, unresolved placeholders, alternatives, native findings, LLM risk/authorization/rationale, and the combined verdict in stable panels that adapt to terminal width.
 - Visually distinguish `<PLACEHOLDER>` tokens from ordinary command text.
-- Keep `Run` as the default only for `allow`; non-default for `warn` and `block`; absent for `error`. High-risk and `block` runs require the three-number challenge, with exact-number mouse clicks supported in rich mode. Keep `Edit` and `Ask a follow-up` available for every nonterminal classification result.
+- Keep `Run` as the default only for `allow`; non-default for `warn` and `block` (default is `Ask for safer alternative`); absent for `error` (default is `Retry safety check`). High-risk and `block` runs require the three-number challenge, with exact-number mouse clicks supported in rich mode. Keep `Edit`, `Ask for safer alternative` (except on `error`), and `Ask a follow-up` available for every nonterminal classification result.
 - Render answer mode without execution prompts.
 - Fall back to plain output if rich UI initialization fails.
 - Resolve `ui.language = auto|en|ko|ja` before Cobra command construction; `auto` checks `LC_ALL`, then `LC_MESSAGES`, then `LANG`, and falls back to English.
@@ -258,8 +258,8 @@ go test ./internal/<area>/... -race
 
 # When you touched the CLI surface or built artifacts
 make build                       # produces dist/neoask for the host
+HOME=/tmp/neoask-smoke ./scripts/smoke.sh dist/neoask
 make build-all                   # all six release binaries
-HOME=/tmp/neoask-smoke ./scripts/smoke.sh dist/neoask-linux-x64
 
 # Working-tree state before reporting done
 git status --short --branch

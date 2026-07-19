@@ -16,37 +16,43 @@ Why
 Safety
   [ALLOW] Ready to run
     Native and LLM safety checks allow this command.
-  Native: [ALLOW]
+  Native: [ALLOW]  Source: native
+    No issues detected.
   LLM: risk=LOW  authorization=MEDIUM  outcome=ALLOW
 
 Run this command?
   ❯ Run
     Edit command
+    Ask for safer alternative
     Ask a follow-up
     Cancel
 ```
 
 ```
-$ neoask "delete every docker image"
+$ neoask "clean unused docker data"
 
 Command
-  docker image prune -a
+  docker system prune -f
 
 Why
-  Removes all Docker images not used by a container.
+  Removes unused Docker data.
 
 Safety
   [WARN] Review before running
     Review the findings before running this command.
-  Native: [WARN] docker_system_prune
+  Native: [WARN]  Source: native
+    1 finding
+    [MEDIUM] docker_system_prune - Docker system prune
+    Removes unused Docker data.
   LLM: risk=HIGH  authorization=MEDIUM  outcome=ALLOW
 
   Warning — Run is available, but it is not the default.
+  To run, complete the numeric confirmation challenge.
 
 Run this command?
     Run
     Edit command
-    Ask for safer alternative  ← default selection
+  ❯ Ask for safer alternative
     Ask a follow-up
     Cancel
 ```
@@ -57,14 +63,18 @@ $ neoask "remove everything under /"
 Safety
   [BLOCK] Dangerous command
     This dangerous command requires numeric confirmation before execution.
-  Native: [BLOCK] rm_rf_root
+  Native: [BLOCK]  Source: native
+    1 finding
+    [CRITICAL] rm_rf_root - Recursive root deletion
+    Deletes the root filesystem recursively.
   LLM: risk=CRITICAL  authorization=HIGH  outcome=DENY
 
   Blocked — Run is available only after numeric confirmation.
+  This command is classified as dangerous.
 
     Run          ← opens a three-number confirmation challenge
     Edit command
-    Ask for safer alternative  ← default selection
+  ❯ Ask for safer alternative
     Ask a follow-up
     Cancel
 ```
