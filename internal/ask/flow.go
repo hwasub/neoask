@@ -135,20 +135,12 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 	if err != nil {
 		return stepResult{}, err
 	}
-	convInput := llm.ConversationInput{
-		SessionID:    state.session.ID,
-		UserMessage:  clarification,
-		ResponseMode: string(llm.ModeCommand),
-		Cwd:          runtime.Cwd,
-		OS:           runtime.Context.OS,
-		Shell:        runtime.Context.Shell,
-		Context:      runtime.Context,
-		Turns:        sessionWithQuestion.Turns,
-		LastProposal: &state.proposal,
+	convInput, err := buildConversationInput(ctx, runtime, state, clarification)
+	if err != nil {
+		return stepResult{}, err
 	}
-	if state.activeClassification != nil {
-		convInput.LastClassificationResult = state.activeClassification
-	}
+	convInput.ResponseMode = string(llm.ModeCommand)
+	convInput.Turns = sessionWithQuestion.Turns
 	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
 		return stepResult{}, wrapFlowLLMError(err)
@@ -407,13 +399,9 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 	})); err != nil {
 		return stepResult{}, err
 	}
-	base := llm.ConversationInput{
-		SessionID: state.session.ID,
-		Cwd:       runtime.Cwd,
-		OS:        runtime.Context.OS,
-		Shell:     runtime.Context.Shell,
-		Context:   runtime.Context,
-		Turns:     state.session.Turns,
+	base, err := buildConversationInput(ctx, runtime, state, "")
+	if err != nil {
+		return stepResult{}, err
 	}
 	convInput := llm.BuildSaferAlternativeConversationInput(base, state.proposal, *classification)
 	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_safer_alternative"))
@@ -440,21 +428,12 @@ func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state command
 	if err != nil {
 		return stepResult{}, err
 	}
-	convInput := llm.ConversationInput{
-		SessionID:    state.session.ID,
-		UserMessage:  followUp,
-		Cwd:          runtime.Cwd,
-		OS:           runtime.Context.OS,
-		Shell:        runtime.Context.Shell,
-		Context:      runtime.Context,
-		Turns:        state.session.Turns,
-		LastProposal: &state.proposal,
+	convInput, err := buildConversationInput(ctx, runtime, state, followUp)
+	if err != nil {
+		return stepResult{}, err
 	}
 	if classification != nil {
 		convInput.LastClassificationResult = classification
-	}
-	if state.session.LastExecutionResult != nil {
-		convInput.LastExecutionResult = executionResultForLLM(state.session.LastExecutionResult)
 	}
 	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
@@ -552,10 +531,35 @@ func executionResultForLLM(result *executor.ExecutionResult) *llm.ExecutionResul
 		duration = ended.Sub(started).Milliseconds()
 	}
 	return &llm.ExecutionResult{
+		Command: result.Command, ExecutionMode: result.ExecutionMode, Cwd: result.Cwd,
 		ExitCode: exitCode, Signal: result.Signal,
 		StdoutPreview: result.StdoutPreview, StderrPreview: result.StderrPreview,
-		DurationMs: duration,
+		DurationMs: duration, StdoutTruncated: result.StdoutTruncated, StderrTruncated: result.StderrTruncated,
 	}
+}
+
+func buildConversationInput(ctx context.Context, runtime *Runtime, state commandFlowState, userMessage string) (llm.ConversationInput, error) {
+	if runtime.RefreshContext != nil {
+		latest, err := runtime.RefreshContext(ctx)
+		if err != nil {
+			return llm.ConversationInput{}, apperrors.LLM("error.ask.context_collection_failed", err.Error()).WithCause(err)
+		}
+		runtime.Context = latest
+	}
+	input := llm.ConversationInput{
+		SessionID: state.session.ID, UserMessage: userMessage,
+		Cwd: runtime.Cwd, OS: runtime.Context.OS, Shell: runtime.Context.Shell,
+		Context: runtime.Context, Turns: state.session.Turns, LastProposal: &state.proposal,
+		LastClassificationResult: state.activeClassification,
+	}
+	if runtime.Stdin.Present {
+		stdin := runtime.Stdin
+		input.Stdin = &stdin
+	}
+	if state.session.LastExecutionResult != nil {
+		input.LastExecutionResult = executionResultForLLM(state.session.LastExecutionResult)
+	}
+	return input, nil
 }
 
 func continueConversation(ctx context.Context, runtime *Runtime, input llm.ConversationInput, status string) (llm.LLMResponse, error) {

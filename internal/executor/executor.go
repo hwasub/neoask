@@ -28,15 +28,17 @@ import (
 // ExitCode is *int so the absent value (process killed by signal before exit)
 // is distinguishable from exit code 0.
 type ExecutionResult struct {
-	Command       string `json:"command"`
-	ExecutionMode string `json:"executionMode"`
-	Cwd           string `json:"cwd"`
-	StartedAt     string `json:"startedAt"`
-	EndedAt       string `json:"endedAt"`
-	ExitCode      *int   `json:"exitCode"`
-	Signal        string `json:"signal,omitempty"`
-	StdoutPreview string `json:"stdoutPreview,omitempty"`
-	StderrPreview string `json:"stderrPreview,omitempty"`
+	Command         string `json:"command"`
+	ExecutionMode   string `json:"executionMode"`
+	Cwd             string `json:"cwd"`
+	StartedAt       string `json:"startedAt"`
+	EndedAt         string `json:"endedAt"`
+	ExitCode        *int   `json:"exitCode"`
+	Signal          string `json:"signal,omitempty"`
+	StdoutPreview   string `json:"stdoutPreview,omitempty"`
+	StderrPreview   string `json:"stderrPreview,omitempty"`
+	StdoutTruncated bool   `json:"stdoutTruncated,omitempty"`
+	StderrTruncated bool   `json:"stderrTruncated,omitempty"`
 }
 
 // Options configures a single ExecuteCommand call.
@@ -134,13 +136,15 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 	endedAt := time.Now().UTC().Format(time.RFC3339Nano)
 
 	result := &ExecutionResult{
-		Command:       proposal.Command,
-		ExecutionMode: executionModeFor(proposal.Command),
-		Cwd:           opts.Cwd,
-		StartedAt:     startedAt,
-		EndedAt:       endedAt,
-		StdoutPreview: redact.Text(redact.TruncateUTF8(string(stdoutCap.captured()), opts.MaxStdoutPreviewBytes)),
-		StderrPreview: redact.Text(redact.TruncateUTF8(string(stderrCap.captured()), opts.MaxStderrPreviewBytes)),
+		Command:         proposal.Command,
+		ExecutionMode:   executionModeFor(proposal.Command),
+		Cwd:             opts.Cwd,
+		StartedAt:       startedAt,
+		EndedAt:         endedAt,
+		StdoutPreview:   redact.Text(redact.TruncateUTF8(string(stdoutCap.captured()), opts.MaxStdoutPreviewBytes)),
+		StderrPreview:   redact.Text(redact.TruncateUTF8(string(stderrCap.captured()), opts.MaxStderrPreviewBytes)),
+		StdoutTruncated: stdoutCap.truncated(),
+		StderrTruncated: stderrCap.truncated(),
 	}
 
 	state := cmd.ProcessState
@@ -237,6 +241,12 @@ func (w *capturingWriter) captured() []byte {
 	out := make([]byte, len(w.cap))
 	copy(out, w.cap)
 	return out
+}
+
+func (w *capturingWriter) truncated() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.overage > 0
 }
 
 func defaultShell() string {

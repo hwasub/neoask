@@ -82,11 +82,14 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 
 	cwd, _ := os.Getwd()
 	env := envMap()
-	rctx, err := runctx.CollectRuntimeContext(ctx, cfg.Context, runctx.CollectOptions{
-		Cwd:        cwd,
-		Env:        env,
-		UserPrompt: request,
-	})
+	refreshContext := func(ctx context.Context) (llm.RuntimeContext, error) {
+		return runctx.CollectRuntimeContext(ctx, cfg.Context, runctx.CollectOptions{
+			Cwd:        cwd,
+			Env:        env,
+			UserPrompt: request,
+		})
+	}
+	rctx, err := refreshContext(ctx)
 	if err != nil {
 		return apperrors.LLM("error.ask.context_collection_failed", err.Error()).WithCause(err)
 	}
@@ -136,6 +139,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		PromptIO:         promptIO,
 		AppendHistory:    appendHistoryFn(cfg),
 		Execute:          executeFn(cfg),
+		RefreshContext:   refreshContext,
 		ProposalRenderer: proposalRenderer,
 		Renderer:         renderer,
 		AnswerRenderer:   answerRenderer,

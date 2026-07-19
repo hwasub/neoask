@@ -106,21 +106,81 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 	if env == nil {
 		env = platform.OSEnv()
 	}
+	now := time.Now()
+	if opts.Now != nil {
+		now = opts.Now()
+	}
+	zoneName, zoneOffset := now.Zone()
+	if zoneName == "" {
+		zoneName = now.Location().String()
+	}
+	osName := platform.DetectOS()
+	shellExecutable, _ := platform.DetectShellExecutable(env, osName)
+	locale := detectLocale(env)
 
 	return llm.RuntimeContext{
-		Cwd:         cwd,
-		OS:          platform.DetectOS(),
-		OSVersion:   collectOSVersion(ctx, ex),
-		Arch:        platform.DetectArch(),
-		Shell:       platform.DetectShell(env, platform.DetectOS()),
-		CwdExists:   cwdExists,
-		CwdWritable: cwdWritable,
-		Git:         gitCtx,
+		CapturedAt:      now.UTC().Format(time.RFC3339Nano),
+		Timezone:        zoneName,
+		TimezoneOffset:  formatTimezoneOffset(zoneOffset),
+		Locale:          locale,
+		Language:        languageFromLocale(locale),
+		Cwd:             cwd,
+		OS:              osName,
+		OSVersion:       collectOSVersion(ctx, ex),
+		Arch:            platform.DetectArch(),
+		Shell:           platform.DetectShell(env, osName),
+		ShellExecutable: shellExecutable,
+		CwdExists:       cwdExists,
+		CwdWritable:     cwdWritable,
+		Git:             gitCtx,
 		Project: llm.ProjectContext{
 			Markers:        markers,
 			PackageScripts: packageScripts,
 		},
 	}, nil
+}
+
+func detectLocale(env platform.Env) string {
+	if env == nil {
+		return ""
+	}
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if value, ok := env.Lookup(key); ok && strings.TrimSpace(value) != "" {
+			return redact.TruncateUTF8(strings.TrimSpace(value), 100)
+		}
+	}
+	return ""
+}
+
+func languageFromLocale(locale string) string {
+	if locale == "" {
+		return ""
+	}
+	end := len(locale)
+	for _, separator := range []string{"_", "-", ".", "@"} {
+		if index := strings.Index(locale, separator); index >= 0 && index < end {
+			end = index
+		}
+	}
+	return strings.ToLower(locale[:end])
+}
+
+func formatTimezoneOffset(seconds int) string {
+	sign := "+"
+	if seconds < 0 {
+		sign = "-"
+		seconds = -seconds
+	}
+	hours := seconds / 3600
+	minutes := (seconds % 3600) / 60
+	return sign + twoDigits(hours) + ":" + twoDigits(minutes)
+}
+
+func twoDigits(value int) string {
+	if value < 10 {
+		return "0" + strconv.Itoa(value)
+	}
+	return strconv.Itoa(value)
 }
 
 // ReadStdin returns an empty (Present false) StdinContext when the stream

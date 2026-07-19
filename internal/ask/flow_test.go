@@ -21,10 +21,11 @@ import (
 // ----- fakes -----
 
 type stubLLM struct {
-	queue        []llm.LLMResponse
-	reviewQueue  []classifier.Assessment
-	reviewErrors []error
-	reviewInputs []classifier.ReviewInput
+	queue              []llm.LLMResponse
+	reviewQueue        []classifier.Assessment
+	reviewErrors       []error
+	reviewInputs       []classifier.ReviewInput
+	conversationInputs []llm.ConversationInput
 }
 
 func (s *stubLLM) Provider() llm.Provider { return llm.ProviderOpenAI }
@@ -36,6 +37,7 @@ func (s *stubLLM) GenerateAnswer(ctx context.Context, input llm.CommandGeneratio
 	return llm.AnswerResponse{}, errors.New("not used")
 }
 func (s *stubLLM) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
+	s.conversationInputs = append(s.conversationInputs, input)
 	if len(s.queue) == 0 {
 		return llm.LLMResponse{}, errors.New("stubLLM: no canned response")
 	}
@@ -455,6 +457,38 @@ func TestExecutionFailureCanBeEditedAndRetried(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, h.executions, 2)
 	assert.Equal(t, "true", h.executions[1].Command)
+}
+
+func TestExecutionFailureFollowUpRefreshesContextAndIncludesExecution(t *testing.T) {
+	h := newHarness()
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	h.prompt.failureDecisions = []scriptedDecision{{decision: Decision{Type: DecisionFollowUp}}}
+	h.prompt.followUps = []string{"why did it fail?"}
+	h.llm.queue = []llm.LLMResponse{{Kind: llm.KindAnswer, Answer: &llm.AnswerResponse{Intent: "explain", Answer: "because"}}}
+	h.runtime.RefreshContext = func(context.Context) (llm.RuntimeContext, error) {
+		return llm.RuntimeContext{
+			CapturedAt: "2026-07-19T03:34:56Z", Language: "ko", OS: platform.OSLinux, Shell: platform.ShellZsh,
+			Git: llm.GitContext{IsRepository: true, StatusShort: " M changed.go"},
+		}, nil
+	}
+	h.runtime.Execute = func(_ context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error) {
+		exitCode := 2
+		return &executor.ExecutionResult{
+			Command: proposal.Command, ExecutionMode: proposal.ExecutionMode, Cwd: "/tmp/test", ExitCode: &exitCode,
+			StderrPreview: "bad flag", StderrTruncated: true,
+		}, nil
+	}
+
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("false"))
+	require.NoError(t, err)
+	require.Len(t, h.llm.conversationInputs, 1)
+	input := h.llm.conversationInputs[0]
+	assert.Equal(t, "2026-07-19T03:34:56Z", input.Context.CapturedAt)
+	assert.Equal(t, " M changed.go", input.Context.Git.StatusShort)
+	require.NotNil(t, input.LastExecutionResult)
+	assert.Equal(t, 2, input.LastExecutionResult.ExitCode)
+	assert.Equal(t, "bad flag", input.LastExecutionResult.StderrPreview)
+	assert.True(t, input.LastExecutionResult.StderrTruncated)
 }
 
 // FL7: follow_up returns answer → followUpNotes appended.

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,7 +36,7 @@ func (f *fakeExec) run(ctx context.Context, cwd, name string, args ...string) ([
 // CT1: cwd missing → CwdExists=false.
 func TestCT1CwdMissing(t *testing.T) {
 	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
-		Cwd: "/nonexistent-zzzzzz",
+		Cwd:         "/nonexistent-zzzzzz",
 		ExecCommand: (&fakeExec{}).run,
 	})
 	require.NoError(t, err)
@@ -138,12 +139,42 @@ func TestCT6PackageJsonOversizeIgnored(t *testing.T) {
 // SS-style sanity check: shell detection picks up SHELL env.
 func TestShellDetectionFromEnv(t *testing.T) {
 	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
-		Cwd: t.TempDir(),
-		Env: platform.MapEnv{"SHELL": "/usr/bin/zsh"},
+		Cwd:         t.TempDir(),
+		Env:         platform.MapEnv{"SHELL": "/usr/bin/zsh"},
 		ExecCommand: (&fakeExec{}).run,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, platform.ShellZsh, rc.Shell)
+}
+
+func TestRuntimeContextIncludesClockTimezoneLocaleAndShell(t *testing.T) {
+	now := time.Date(2026, 7, 19, 12, 34, 56, 789, time.FixedZone("KST", 9*60*60))
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd:         t.TempDir(),
+		Env:         platform.MapEnv{"SHELL": "/bin/zsh", "LANG": "ko_KR.UTF-8"},
+		ExecCommand: (&fakeExec{}).run,
+		Now:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "2026-07-19T03:34:56.000000789Z", rc.CapturedAt)
+	assert.Equal(t, "KST", rc.Timezone)
+	assert.Equal(t, "+09:00", rc.TimezoneOffset)
+	assert.Equal(t, "ko_KR.UTF-8", rc.Locale)
+	assert.Equal(t, "ko", rc.Language)
+	assert.Equal(t, "/bin/zsh", rc.ShellExecutable)
+}
+
+func TestLocalePrecedence(t *testing.T) {
+	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
+		Cwd: t.TempDir(),
+		Env: platform.MapEnv{
+			"LANG": "en_US.UTF-8", "LC_MESSAGES": "ja_JP.UTF-8", "LC_ALL": "ko_KR.UTF-8",
+		},
+		ExecCommand: (&fakeExec{}).run,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "ko_KR.UTF-8", rc.Locale)
+	assert.Equal(t, "ko", rc.Language)
 }
 
 // ReadStdin returns Present=false when IsTTY=true.

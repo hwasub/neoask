@@ -99,6 +99,7 @@ func BuildConversationMessages(input ConversationInput) []PromptMessage {
 		"arch":                     input.Context.Arch,
 		"shell":                    input.Shell,
 		"runtimeContext":           input.Context,
+		"stdin":                    buildStdinPayload(input.Stdin),
 		"lastProposal":             input.LastProposal,
 		"lastClassificationResult": input.LastClassificationResult,
 		"lastExecutionResult":      input.LastExecutionResult,

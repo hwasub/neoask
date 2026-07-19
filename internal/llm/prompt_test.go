@@ -77,7 +77,7 @@ func TestPromptPR4_RedactRuntimeContext(t *testing.T) {
 	require.GreaterOrEqual(t, len(messages), 2)
 	user := messages[1].Content
 	assert.NotContains(t, user, leaked, "user content must redact embedded secret")
-	assert.Contains(t, user, "[REDACTED]")
+	assert.Contains(t, user, "[REDACTED_SECRET:")
 }
 
 // PR5: turn content > 12000 bytes is truncated at a UTF-8 boundary.
@@ -228,7 +228,7 @@ func TestBuildConversationMessages_RedactsUserMessage(t *testing.T) {
 	last := messages[len(messages)-1]
 	assert.Equal(t, "user", last.Role)
 	assert.NotContains(t, last.Content, leaked)
-	assert.Contains(t, last.Content, "[REDACTED]")
+	assert.Contains(t, last.Content, "[REDACTED_SECRET:")
 }
 
 func TestBuildClassificationMessages_SeparatesInstructionsFromEvidence(t *testing.T) {
@@ -255,7 +255,33 @@ func TestBuildClassificationMessages_SeparatesInstructionsFromEvidence(t *testin
 	assert.Contains(t, messages[1].Content, `"command": "find . -size +100M"`)
 	assert.Contains(t, messages[1].Content, `"policyVersion": "v1"`)
 	assert.NotContains(t, messages[1].Content, leaked)
-	assert.Contains(t, messages[1].Content, "[REDACTED]")
+	assert.Contains(t, messages[1].Content, "[REDACTED_SECRET:")
+}
+
+func TestBuildConversationMessagesIncludesFreshRuntimeStdinAndExecution(t *testing.T) {
+	stdinText := "diagnostic input"
+	input := llm.ConversationInput{
+		SessionID: "s1", UserMessage: "why did it fail?", Cwd: "/tmp/work",
+		OS: platform.OSDarwin, Shell: platform.ShellZsh,
+		Context: llm.RuntimeContext{
+			CapturedAt: "2026-07-19T03:34:56Z", Timezone: "KST", TimezoneOffset: "+09:00",
+			Locale: "ko_KR.UTF-8", Language: "ko", Cwd: "/tmp/work",
+			OS: platform.OSDarwin, Shell: platform.ShellZsh,
+		},
+		Stdin: &llm.StdinContext{Present: true, Bytes: len(stdinText), Content: &stdinText},
+		LastExecutionResult: &llm.ExecutionResult{
+			Command: "false", ExecutionMode: "argv", Cwd: "/tmp/work", ExitCode: 1,
+			StderrPreview: "failed", StderrTruncated: true,
+		},
+	}
+	messages := llm.BuildConversationMessages(input)
+	require.GreaterOrEqual(t, len(messages), 2)
+	contextMessage := messages[1].Content
+	assert.Contains(t, contextMessage, `"capturedAt": "2026-07-19T03:34:56Z"`)
+	assert.Contains(t, contextMessage, `"language": "ko"`)
+	assert.Contains(t, contextMessage, `"content": "diagnostic input"`)
+	assert.Contains(t, contextMessage, `"exitCode": 1`)
+	assert.Contains(t, contextMessage, `"stderrTruncated": true`)
 }
 
 // Verify that BuildPromptMessages emits well-formed JSON for the runtime

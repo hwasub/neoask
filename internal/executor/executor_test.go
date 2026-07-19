@@ -133,6 +133,8 @@ func TestEX5StdoutPreviewBounded(t *testing.T) {
 	}, Options{Stdout: &stdout, Stderr: &stderr, Shell: "/bin/sh", MaxStdoutPreviewBytes: 1024})
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(r.StdoutPreview), 1024)
+	assert.True(t, r.StdoutTruncated)
+	assert.False(t, r.StderrTruncated)
 }
 
 // EX6: stderr preview bounded.
@@ -147,6 +149,7 @@ func TestEX6StderrPreviewBounded(t *testing.T) {
 	}, Options{Stdout: &stdout, Stderr: &stderr, Shell: "/bin/sh", MaxStderrPreviewBytes: 512})
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(r.StderrPreview), 512)
+	assert.True(t, r.StderrTruncated)
 }
 
 // EX7: cwd doesn't exist.

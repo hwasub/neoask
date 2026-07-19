@@ -54,8 +54,8 @@ type StdinContext struct {
 }
 
 type ProjectContext struct {
-	Markers         []string          `json:"markers"`
-	PackageScripts  map[string]string `json:"packageScripts,omitempty"`
+	Markers        []string          `json:"markers"`
+	PackageScripts map[string]string `json:"packageScripts,omitempty"`
 }
 
 type GitContext struct {
@@ -67,15 +67,21 @@ type GitContext struct {
 }
 
 type RuntimeContext struct {
-	Cwd          string         `json:"cwd"`
-	OS           platform.OS    `json:"os"`
-	OSVersion    string         `json:"osVersion"`
-	Arch         platform.Arch  `json:"arch"`
-	Shell        platform.Shell `json:"shell"`
-	CwdExists    bool           `json:"cwdExists"`
-	CwdWritable  bool           `json:"cwdWritable"`
-	Git          GitContext     `json:"git"`
-	Project      ProjectContext `json:"project"`
+	CapturedAt      string         `json:"capturedAt"`
+	Timezone        string         `json:"timezone"`
+	TimezoneOffset  string         `json:"timezoneOffset"`
+	Locale          string         `json:"locale"`
+	Language        string         `json:"language"`
+	Cwd             string         `json:"cwd"`
+	OS              platform.OS    `json:"os"`
+	OSVersion       string         `json:"osVersion"`
+	Arch            platform.Arch  `json:"arch"`
+	Shell           platform.Shell `json:"shell"`
+	ShellExecutable string         `json:"shellExecutable"`
+	CwdExists       bool           `json:"cwdExists"`
+	CwdWritable     bool           `json:"cwdWritable"`
+	Git             GitContext     `json:"git"`
+	Project         ProjectContext `json:"project"`
 }
 
 // ConversationTurn carries a single role/content pair. Roles are constrained
@@ -89,11 +95,14 @@ type ConversationTurn struct {
 // We re-declare it here so the LLM package keeps a no-side-effect surface
 // without importing internal/executor.
 type ExecutionResult struct {
-	ExitCode       int    `json:"exitCode"`
-	Signal         string `json:"signal,omitempty"`
-	StdoutPreview  string `json:"stdoutPreview"`
-	StderrPreview  string `json:"stderrPreview"`
-	DurationMs     int64  `json:"durationMs"`
+	Command         string `json:"command"`
+	ExecutionMode   string `json:"executionMode"`
+	Cwd             string `json:"cwd"`
+	ExitCode        int    `json:"exitCode"`
+	Signal          string `json:"signal,omitempty"`
+	StdoutPreview   string `json:"stdoutPreview"`
+	StderrPreview   string `json:"stderrPreview"`
+	DurationMs      int64  `json:"durationMs"`
 	StdoutTruncated bool   `json:"stdoutTruncated,omitempty"`
 	StderrTruncated bool   `json:"stderrTruncated,omitempty"`
 }
@@ -121,6 +130,7 @@ type ConversationInput struct {
 	OS                       platform.OS        `json:"os"`
 	Shell                    platform.Shell     `json:"shell"`
 	Context                  RuntimeContext     `json:"context"`
+	Stdin                    *StdinContext      `json:"stdin,omitempty"`
 	Turns                    []ConversationTurn `json:"turns"`
 	LastProposal             *CommandProposal   `json:"lastProposal,omitempty"`
 	LastClassificationResult *classifier.Result `json:"lastClassificationResult,omitempty"`
