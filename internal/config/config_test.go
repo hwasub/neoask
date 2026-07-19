@@ -15,6 +15,8 @@ func TestDefaultIsValid(t *testing.T) {
 	cfg := Default()
 	assert.Equal(t, DefaultProvider, cfg.LLM.Provider)
 	assert.Equal(t, "auto", cfg.UI.Mode)
+	assert.Equal(t, "auto", cfg.UI.Language)
+	assert.Equal(t, "auto", cfg.UI.Mouse)
 	assert.True(t, cfg.History.Enabled)
 	assert.NotEmpty(t, cfg.History.Path)
 	assert.Equal(t, cfg.LLM, ClassifierModel(cfg))
@@ -72,6 +74,18 @@ func TestParseValidatesUIColor(t *testing.T) {
 
 func TestParseValidatesUIMode(t *testing.T) {
 	_, err := parse([]byte(`{"ui":{"mode":"weird"}}`))
+	require.Error(t, err)
+}
+
+func TestParseValidatesUILanguageAndMouse(t *testing.T) {
+	cfg, err := parse([]byte(`{"ui":{"language":"ko","mouse":"off"}}`))
+	require.NoError(t, err)
+	assert.Equal(t, "ko", cfg.UI.Language)
+	assert.Equal(t, "off", cfg.UI.Mouse)
+
+	_, err = parse([]byte(`{"ui":{"language":"fr"}}`))
+	require.Error(t, err)
+	_, err = parse([]byte(`{"ui":{"mouse":"sometimes"}}`))
 	require.Error(t, err)
 }
 

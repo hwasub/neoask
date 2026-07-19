@@ -2,7 +2,6 @@ package ui
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -58,7 +57,7 @@ func RenderReport(sections []Section, styled bool) string {
 		lines = append(lines, title)
 		labelWidth := 0
 		for _, check := range section.Checks {
-			if n := utf8.RuneCountInString(check.Label); n > labelWidth {
+			if n := lipgloss.Width(check.Label); n > labelWidth {
 				labelWidth = n
 			}
 		}
@@ -143,7 +142,7 @@ func statusMarker(status CheckStatus, styled bool) string {
 }
 
 func padRight(value string, width int) string {
-	if pad := width - utf8.RuneCountInString(value); pad > 0 {
+	if pad := width - lipgloss.Width(value); pad > 0 {
 		return value + strings.Repeat(" ", pad)
 	}
 	return value

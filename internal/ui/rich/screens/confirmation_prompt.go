@@ -23,6 +23,7 @@ type ConfirmationModel struct {
 	clicked   bool
 	cancelled bool
 	mismatch  bool
+	mouse     bool
 }
 
 func NewConfirmationModel(heading, warning, subject, expected string, choices []string) ConfirmationModel {
@@ -31,8 +32,13 @@ func NewConfirmationModel(heading, warning, subject, expected string, choices []
 	input.CharLimit = 128
 	return ConfirmationModel{
 		expected: expected, choices: append([]string(nil), choices...),
-		heading: heading, warning: warning, subject: subject, input: input,
+		heading: heading, warning: warning, subject: subject, input: input, mouse: true,
 	}
+}
+
+func (m ConfirmationModel) WithMouse(enabled bool) ConfirmationModel {
+	m.mouse = enabled
+	return m
 }
 
 func (m ConfirmationModel) Init() tea.Cmd { return textinput.Blink }
@@ -97,19 +103,27 @@ func (m ConfirmationModel) View() string {
 	red := lipgloss.NewStyle().Foreground(theme.Block).Bold(true)
 	dim := lipgloss.NewStyle().Foreground(theme.Muted)
 	accent := lipgloss.NewStyle().Foreground(theme.Accent)
+	prompt := i18n.T("ui.shared.confirmation.prompt_typed")
+	if m.mouse {
+		prompt = i18n.T("ui.shared.confirmation.prompt")
+	}
 	parts := []string{
 		red.Render("■ " + m.heading),
 		"  " + m.warning,
 		accent.Render("❯ ") + m.subject,
 		"  " + i18n.T("ui.shared.confirmation.target", m.expected),
 		"  " + renderConfirmationChoices(m.choices, m.expected),
-		"  " + i18n.T("ui.shared.confirmation.prompt"),
+		"  " + prompt,
 		accent.Render("┃ ") + m.input.View(),
 	}
 	if m.mismatch {
 		parts = append(parts, "  "+red.Render(i18n.T("ui.shared.confirmation.mismatch")))
 	}
-	parts = append(parts, dim.Render(i18n.T("ui.rich.confirmation.help")))
+	help := i18n.T("ui.rich.confirmation.help_typed")
+	if m.mouse {
+		help = i18n.T("ui.rich.confirmation.help")
+	}
+	parts = append(parts, dim.Render(help))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
 }
 

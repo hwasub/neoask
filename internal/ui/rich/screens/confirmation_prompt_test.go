@@ -55,3 +55,10 @@ func TestConfirmationPromptWrongMouseClickStaysOpen(t *testing.T) {
 	require.Nil(t, cmd)
 	require.Contains(t, final.View(), "did not match")
 }
+
+func TestConfirmationPromptHidesMouseHelpWhenDisabled(t *testing.T) {
+	model := NewConfirmationModel("Confirm", "Warning", "rm -rf /tmp/example", "41", []string{"18", "41", "76"}).
+		WithMouse(false)
+	require.Contains(t, model.View(), "Type + Enter · Esc Go back")
+	require.NotContains(t, model.View(), "click")
+}

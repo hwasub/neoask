@@ -9,6 +9,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/ask"
 	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,6 +113,25 @@ func TestHelpFlagOnSubcommand(t *testing.T) {
 	require.NoError(t, root.Execute())
 	combined := stdout.String() + stderr.String()
 	assert.Contains(t, combined, "safety")
+}
+
+func TestGeneratedHelpUsesActiveLocale(t *testing.T) {
+	require.NoError(t, i18n.Load("ja"))
+	t.Cleanup(func() { require.NoError(t, i18n.Load(i18n.DefaultLocale)) })
+
+	var stdout, stderr bytes.Buffer
+	root := buildRoot(&stdout, &stderr)
+	root.SetArgs([]string{"--help"})
+	require.NoError(t, root.Execute())
+	combined := stdout.String() + stderr.String()
+
+	assert.Contains(t, combined, "使用方法")
+	assert.Contains(t, combined, "利用可能なコマンド")
+	assert.Contains(t, combined, "フラグ")
+	assert.NotContains(t, combined, "Usage:")
+	assert.NotContains(t, combined, "Available Commands:")
+	assert.NotContains(t, combined, "Generate an autocompletion")
+	assert.NotContains(t, combined, "Help about any command")
 }
 
 func TestValidateAskFlagsRejectsConflicts(t *testing.T) {

@@ -6,7 +6,8 @@ import (
 	"io"
 	"sync"
 	"time"
-	"unicode/utf8"
+
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/i18n"
 )
@@ -102,7 +103,7 @@ func writeStatusFrame(stream io.Writer, label, frame string) {
 
 func clearStatusLine(stream io.Writer, label string) {
 	// Space + one-cell glyph after the label; ANSI styling adds no cells.
-	pad := utf8.RuneCountInString(label) + 2
+	pad := lipgloss.Width(label) + 2
 	fmt.Fprintf(stream, "\r%*s\r", pad, "")
 }
 

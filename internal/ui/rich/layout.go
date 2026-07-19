@@ -67,17 +67,26 @@ func RenderCommand(command string) string {
 
 func RenderProposalPreview(
 	width int,
+	request string,
 	proposal *llm.CommandProposal,
 	stdin *llm.StdinContext,
 	notes []FollowUpNote,
 	change *ask.CommandChange,
 ) string {
 	contentWidth := renderWidth(width)
-	parts := []string{RenderHeader(), ""}
+	parts := []string{RenderHeader()}
+	if request != "" {
+		parts = append(parts,
+			"",
+			defaultStyles.Heading.Render(i18n.T("ui.rich.heading.request")),
+			lipgloss.NewStyle().Foreground(colorMuted).Width(contentWidth-2).MarginLeft(2).
+				Render("$ neoask "+strconv.Quote(request)),
+		)
+	}
 	if stdin != nil && stdin.Present {
-		parts = append(parts, defaultStyles.Muted.Render(
+		parts = append(parts, "", defaultStyles.Muted.Render(
 			i18n.T("ui.shared.stdin_received", formatBytes(stdin.Bytes)),
-		), "")
+		))
 	}
 
 	if change != nil && change.Kind == "alternative" {
@@ -88,13 +97,18 @@ func RenderProposalPreview(
 			defaultStyles.Muted.Render(i18n.T("ui.rich.label.alternative")),
 		)
 	}
+	parts = append(parts, "", defaultStyles.Heading.Render(i18n.T("ui.rich.heading.command")))
 	commandLine := lipgloss.JoinHorizontal(lipgloss.Top,
 		defaultStyles.Prompt.Render("❯ "),
 		lipgloss.NewStyle().Width(contentWidth-2).Render(RenderCommand(proposal.Command)),
 	)
 	parts = append(parts, commandLine)
 	if proposal.Explanation != "" {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(proposal.Explanation))
+		parts = append(parts,
+			"",
+			defaultStyles.Heading.Render(i18n.T("ui.rich.heading.why")),
+			lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(proposal.Explanation),
+		)
 	}
 	if change != nil && change.Kind == "edit" {
 		parts = append(parts, lipgloss.NewStyle().Foreground(colorMuted).Width(contentWidth-2).MarginLeft(2).
@@ -153,7 +167,10 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 
 	symbol, headline := verdictPresentation(result.Verdict)
 	verdictStyle := lipgloss.NewStyle().Foreground(verdictColor(string(result.Verdict))).Bold(true)
-	parts := []string{verdictStyle.Render(symbol + " " + headline)}
+	parts := []string{
+		defaultStyles.Heading.Render(i18n.T("ui.rich.heading.safety")),
+		verdictStyle.Render(symbol + " " + headline),
+	}
 	switch result.Verdict {
 	case classifier.VerdictWarn:
 		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).
@@ -239,13 +256,13 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 
 func RenderProposal(
 	width int,
-	_ string,
+	request string,
 	proposal *llm.CommandProposal,
 	result *classifier.Result,
 	stdin *llm.StdinContext,
 	notes []FollowUpNote,
 ) string {
-	parts := []string{RenderProposalPreview(width, proposal, stdin, notes, nil)}
+	parts := []string{RenderProposalPreview(width, request, proposal, stdin, notes, nil)}
 	if summary := RenderDecisionSummary(width, result, hasUnresolvedPlaceholders(proposal)); summary != "" {
 		parts = append(parts, "", summary)
 	}

@@ -1,0 +1,15 @@
+{
+  "config.set.persisted": "%s = %s 값을 %s에 저장했습니다",
+  "config.reset.removed": "%s 파일을 제거했습니다",
+  "config.reset.no_file": "%s에 설정 파일이 없습니다",
+  "config.error.unknown_key": "알 수 없는 설정 키입니다: %s\n\n알려진 키: %s",
+  "config.error.read_only_key": "설정 키를 직접 변경할 수 없습니다: %s",
+  "config.error.invalid_value": "%s에 잘못된 값입니다: %s",
+  "config.error.api_key_inline_forbidden": "셸 기록에 노출될 수 있으므로 API 키를 명령 인자로 받지 않습니다. `neoask onboard` 또는 `neoask model`을 실행하세요.",
+  "config.keys.header": "변경 가능한 설정 키:",
+  "shell.placeholder_prompt": "%s 값",
+  "shell.proposal.edited_explanation": "%s에 맞게 명령을 수정했습니다.",
+  "shell.proposal.detected_shell": "감지된 셸",
+  "shell.proposal.alternative_explanation": "대안 명령을 선택했습니다. 실행 전에 다시 검사합니다.",
+  "version.line": "neoask %s"
+}

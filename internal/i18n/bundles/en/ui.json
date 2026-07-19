@@ -31,6 +31,7 @@
   "ui.shared.confirmation.warning": "This action may be destructive or irreversible.",
   "ui.shared.confirmation.target": "Approval code: <%s>",
   "ui.shared.confirmation.prompt": "Type the approval code or click the matching number:",
+  "ui.shared.confirmation.prompt_typed": "Type the approval code:",
   "ui.shared.confirmation.mismatch": "That number did not match. Execution was not started.",
 
   "ui.shared.secret.detected": "%d suspected secret(s) were found before sending data to %s/%s.",
@@ -133,6 +134,10 @@
   "ui.plain.secret.selection_prompt": "Values to send once [numbers/all, Enter = redact all, q = cancel]:",
 
   "ui.rich.heading.values_required": "Values required",
+  "ui.rich.heading.request": "Request",
+  "ui.rich.heading.command": "Command",
+  "ui.rich.heading.why": "Why",
+  "ui.rich.heading.safety": "Safety",
   "ui.rich.heading.follow_up_answers": "Follow-up answers",
   "ui.rich.heading.alternatives": "Alternatives",
   "ui.rich.heading.answer": "Answer",
@@ -177,15 +182,19 @@
   "ui.rich.secret.title": "Suspected secret data",
   "ui.rich.secret.item_title": "Suspected value %d of %d",
 
-  "ui.rich.help.choice": "↑↓ Move · Enter Select · Esc Cancel",
-  "ui.rich.help.choice_details": "↑↓ Move · Enter Select · d Details · Esc Cancel",
-  "ui.rich.help.choice_details_hide": "↑↓ Move · Enter Select · d Hide details · Esc Cancel",
+  "ui.rich.help.choice": "↑↓/jk Move · hotkey Jump · Enter Select · Esc Cancel",
+  "ui.rich.help.choice_details": "↑↓/jk Move · hotkey Jump · Enter Select · d Details · Esc Cancel",
+  "ui.rich.help.choice_details_hide": "↑↓/jk Move · hotkey Jump · Enter Select · d Hide details · Esc Cancel",
+  "ui.rich.help.scroll": "PgUp/PgDn or wheel Scroll",
   "ui.rich.help.submit_hint": "Enter %s",
   "ui.rich.choice.recommended": "Recommended",
   "ui.rich.choice.confirmation_required": "numeric confirmation required",
+  "ui.rich.choice.click_again": "click again to continue",
+  "ui.rich.scroll.position": "↕ %d–%d of %d · wheel to scroll",
   "ui.rich.help.cancel_hint": "Esc/Ctrl+C: cancel",
 
   "ui.rich.confirmation.help": "Type + Enter or click the matching number · Esc Go back",
+  "ui.rich.confirmation.help_typed": "Type + Enter · Esc Go back",
 
   "ui.rich.placeholder_form.heading": "Fill in values",
   "ui.rich.placeholder_form.error_required": "All values are required.",

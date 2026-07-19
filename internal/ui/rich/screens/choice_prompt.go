@@ -18,11 +18,12 @@ import (
 
 // Choice is a single selectable option presented to the user.
 type Choice struct {
-	Label  string
-	Value  string
-	Hotkey string
-	Hint   string
-	Tone   string
+	Label        string
+	Value        string
+	Hotkey       string
+	Hint         string
+	Tone         string
+	ConfirmClick bool
 }
 
 // ChoiceModel is the bubbletea model for a discrete-decision prompt.
@@ -40,6 +41,9 @@ type ChoiceModel struct {
 	help        string
 	details     string
 	showDetails bool
+	height      int
+	scroll      int
+	armed       int
 }
 
 func (m ChoiceModel) WithDetails(details string) ChoiceModel {
@@ -65,6 +69,7 @@ func NewChoiceModel(header, title string, choices []Choice) ChoiceModel {
 		title:   title,
 		choices: choices,
 		help:    i18n.T("ui.rich.help.choice"),
+		armed:   -1,
 	}
 }
 
@@ -78,14 +83,48 @@ func (m ChoiceModel) Cancelled() bool { return m.cancel }
 
 func (m ChoiceModel) DetailsVisible() bool { return m.showDetails }
 
+func (m ChoiceModel) ScrollOffset() int { return m.scroll }
+
 func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.done {
 		return m, tea.Quit
 	}
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.height = size.Height
+		m.clampScroll()
+		return m, nil
+	}
 	if mouse, ok := msg.(tea.MouseMsg); ok {
+		switch mouse.Button {
+		case tea.MouseButtonWheelUp:
+			m.scroll -= 3
+			m.clampScroll()
+			return m, nil
+		case tea.MouseButtonWheelDown:
+			m.scroll += 3
+			m.clampScroll()
+			return m, nil
+		}
+		if mouse.Action == tea.MouseActionMotion {
+			if index, found := m.choiceAt(mouse.Y); found {
+				if m.cursor != index {
+					m.armed = -1
+				}
+				m.cursor = index
+			}
+			return m, nil
+		}
 		if mouse.Action == tea.MouseActionPress && mouse.Button == tea.MouseButtonLeft {
+			if m.detailToggleAt(mouse.Y) {
+				m.toggleDetails()
+				return m, nil
+			}
 			if index, found := m.choiceAt(mouse.Y); found {
 				m.cursor = index
+				if m.choices[index].ConfirmClick && m.armed != index {
+					m.armed = index
+					return m, nil
+				}
 				m.selected = index
 				m.done = true
 				return m, tea.Quit
@@ -103,6 +142,7 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.done = true
 		return m, tea.Quit
 	case "up", "left", "shift+tab", "k":
+		m.armed = -1
 		if m.cursor == 0 {
 			m.cursor = len(m.choices) - 1
 		} else {
@@ -110,7 +150,16 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "down", "right", "tab", "j":
+		m.armed = -1
 		m.cursor = (m.cursor + 1) % len(m.choices)
+		return m, nil
+	case "pgup", "ctrl+u":
+		m.scroll -= max(1, m.topLimit()-1)
+		m.clampScroll()
+		return m, nil
+	case "pgdown", "ctrl+d":
+		m.scroll += max(1, m.topLimit()-1)
+		m.clampScroll()
 		return m, nil
 	case "enter":
 		m.selected = m.cursor
@@ -118,7 +167,7 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "d":
 		if m.details != "" {
-			m.showDetails = !m.showDetails
+			m.toggleDetails()
 			return m, nil
 		}
 	}
@@ -128,9 +177,9 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		k := strings.ToLower(s)
 		for i, c := range m.choices {
 			if c.Hotkey != "" && c.Hotkey == k {
-				m.selected = i
-				m.done = true
-				return m, tea.Quit
+				m.cursor = i
+				m.armed = -1
+				return m, nil
 			}
 		}
 	}
@@ -139,11 +188,8 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m ChoiceModel) choiceAt(y int) (int, bool) {
 	start := 1
-	if m.header != "" {
-		start += lipgloss.Height(m.header)
-	}
-	if m.showDetails {
-		start += lipgloss.Height(m.details) + 1
+	if top := m.visibleTop(); top != "" {
+		start += lipgloss.Height(top) + 1
 	}
 	index := y - start
 	if index < 0 || index >= len(m.choices) {
@@ -152,13 +198,82 @@ func (m ChoiceModel) choiceAt(y int) (int, bool) {
 	return index, true
 }
 
-func (m ChoiceModel) View() string {
-	parts := []string{}
+func (m ChoiceModel) detailToggleAt(y int) bool {
+	top := m.visibleTop()
+	if top == "" || y < 0 {
+		return false
+	}
+	lines := strings.Split(top, "\n")
+	return y < len(lines) && strings.Contains(lines[y], i18n.T("ui.rich.detail.hint"))
+}
+
+func (m *ChoiceModel) toggleDetails() {
+	m.showDetails = !m.showDetails
+	if m.showDetails {
+		m.scroll = m.maxScroll()
+	} else {
+		m.clampScroll()
+	}
+}
+
+func (m ChoiceModel) topContent() string {
+	parts := make([]string, 0, 3)
 	if m.header != "" {
 		parts = append(parts, m.header)
 	}
 	if m.showDetails {
-		parts = append(parts, m.details, "")
+		if len(parts) > 0 {
+			parts = append(parts, "")
+		}
+		parts = append(parts, m.details)
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+}
+
+func (m ChoiceModel) visibleTop() string {
+	content := m.topContent()
+	if content == "" || m.height <= 0 {
+		return content
+	}
+	lines := strings.Split(content, "\n")
+	limit := m.topLimit()
+	if limit <= 0 || len(lines) <= limit {
+		return content
+	}
+	contentRows := max(1, limit-1)
+	start := min(m.scroll, max(0, len(lines)-contentRows))
+	end := min(len(lines), start+contentRows)
+	visible := append([]string(nil), lines[start:end]...)
+	visible = append(visible, lipgloss.NewStyle().Foreground(theme.Muted).Render(
+		i18n.T("ui.rich.scroll.position", start+1, end, len(lines)),
+	))
+	return strings.Join(visible, "\n")
+}
+
+func (m ChoiceModel) topLimit() int {
+	return max(1, m.height-len(m.choices)-4)
+}
+
+func (m ChoiceModel) maxScroll() int {
+	if m.height <= 0 {
+		return 0
+	}
+	lines := strings.Split(m.topContent(), "\n")
+	limit := m.topLimit()
+	if len(lines) <= limit {
+		return 0
+	}
+	return max(0, len(lines)-max(1, limit-1))
+}
+
+func (m *ChoiceModel) clampScroll() {
+	m.scroll = min(max(0, m.scroll), m.maxScroll())
+}
+
+func (m ChoiceModel) View() string {
+	parts := []string{}
+	if top := m.visibleTop(); top != "" {
+		parts = append(parts, top, "")
 	}
 	titleStyle := lipgloss.NewStyle().Foreground(theme.White).Bold(true)
 	parts = append(parts, titleStyle.Render(m.title))
@@ -177,17 +292,26 @@ func (m ChoiceModel) View() string {
 			line.WriteString(lipgloss.NewStyle().Foreground(theme.White).Bold(true).Render(c.Label))
 		} else if c.Tone == "warn" {
 			line.WriteString(lipgloss.NewStyle().Foreground(theme.Warn).Render(c.Label))
+		} else if c.Tone == "block" {
+			line.WriteString(lipgloss.NewStyle().Foreground(theme.Block).Render(c.Label))
 		} else {
 			line.WriteString(c.Label)
 		}
-		if c.Hint != "" {
-			line.WriteString(lipgloss.NewStyle().Foreground(theme.Muted).Render("  " + c.Hint))
+		hint := c.Hint
+		if i == m.armed {
+			hint = i18n.T("ui.rich.choice.click_again")
+		}
+		if hint != "" {
+			line.WriteString(lipgloss.NewStyle().Foreground(theme.Muted).Render("  " + hint))
 		}
 		parts = append(parts, line.String())
 	}
 	help := m.help
 	if m.showDetails {
 		help = i18n.T("ui.rich.help.choice_details_hide")
+	}
+	if m.maxScroll() > 0 {
+		help += " · " + i18n.T("ui.rich.help.scroll")
 	}
 	parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(help))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"

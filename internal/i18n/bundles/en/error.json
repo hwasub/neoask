@@ -13,6 +13,8 @@
   "error.config.history_stderr_preview_range": "history.maxStderrPreviewBytes must be between 1 and 1048576 (got %d)",
   "error.config.ui_mode_invalid": "ui.mode must be auto, rich, or plain",
   "error.config.ui_color_invalid": "ui.color must be auto, always, or never",
+  "error.config.ui_language_invalid": "ui.language must be auto, en, ko, or ja",
+  "error.config.ui_mouse_invalid": "ui.mouse must be auto, on, or off",
   "error.next_step.config": "Run `neoask onboard` to repair or configure neoask.",
   "error.next_step.schema": "Run `neoask --verbose` to inspect the provider response, or `neoask model` to reconfigure.",
   "error.next_step.safety": "Run `neoask safety status` to inspect the native safety engine.",

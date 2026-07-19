@@ -63,6 +63,8 @@ func TestWarnRunChoiceIsExplicitAndNotDefault(t *testing.T) {
 	for _, choice := range choices {
 		if choice.value == string(ask.DecisionRun) {
 			assert.Equal(t, "Run", choice.label)
+			assert.Equal(t, "warn", choice.tone)
+			assert.True(t, choice.confirmClick)
 			return
 		}
 	}
@@ -76,6 +78,8 @@ func TestBlockRunChoiceShowsNumericConfirmationHint(t *testing.T) {
 
 	require.Equal(t, string(ask.DecisionRun), choices[0].value)
 	require.Equal(t, i18n.T("ui.rich.choice.confirmation_required"), choices[0].hint)
+	require.Equal(t, "block", choices[0].tone)
+	require.True(t, choices[0].confirmClick)
 	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices, decisionpolicy.Options{})
 	require.Equal(t, string(ask.DecisionSaferAlternative), choices[defaultIndex].value)
 }

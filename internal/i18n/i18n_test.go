@@ -1,6 +1,9 @@
 package i18n
 
 import (
+	"regexp"
+	"sort"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -40,6 +43,26 @@ func TestLoadUnknownLocaleErrors(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestResolveLocaleUsesConfiguredLanguage(t *testing.T) {
+	assert.Equal(t, "ja", ResolveLocale("ja", map[string]string{"LANG": "ko_KR.UTF-8"}))
+}
+
+func TestResolveLocaleUsesEnvironmentPrecedence(t *testing.T) {
+	env := map[string]string{
+		"LC_ALL":      "ko_KR.UTF-8",
+		"LC_MESSAGES": "ja_JP.UTF-8",
+		"LANG":        "en_US.UTF-8",
+	}
+	assert.Equal(t, "ko", ResolveLocale("auto", env))
+	delete(env, "LC_ALL")
+	assert.Equal(t, "ja", ResolveLocale("auto", env))
+}
+
+func TestResolveLocaleFallsBackToEnglish(t *testing.T) {
+	assert.Equal(t, "en", ResolveLocale("auto", map[string]string{"LANG": "fr_FR.UTF-8"}))
+	assert.Equal(t, "en", ResolveLocale("auto", nil))
+}
+
 func TestLoadBundleDetectsDuplicateKeyAcrossFiles(t *testing.T) {
 	mfs := fstest.MapFS{
 		"bundles/test/a.json": &fstest.MapFile{Data: []byte(`{"shared.key":"first"}`)},
@@ -77,4 +100,35 @@ func TestLoadBundleRejectsInvalidJSON(t *testing.T) {
 	}
 	_, err := loadBundleFromFS(mfs, "test")
 	require.Error(t, err)
+}
+
+func TestLocalesCoverEveryUserFacingKey(t *testing.T) {
+	english, err := loadBundle("en")
+	require.NoError(t, err)
+	for _, locale := range []string{"ko", "ja"} {
+		t.Run(locale, func(t *testing.T) {
+			translated, err := loadBundle(locale)
+			require.NoError(t, err)
+			for key, pattern := range english {
+				if strings.HasPrefix(key, "llm.prompt.") {
+					continue
+				}
+				localized, ok := translated[key]
+				require.Truef(t, ok, "missing translated key %s", key)
+				assert.Equalf(t, formatSignature(pattern), formatSignature(localized), "format arguments changed for %s", key)
+			}
+		})
+	}
+}
+
+var formatDirectiveRE = regexp.MustCompile(`%(?:\[[0-9]+\])?[-+# 0-9.]*([a-zA-Z])`)
+
+func formatSignature(pattern string) []string {
+	matches := formatDirectiveRE.FindAllStringSubmatch(pattern, -1)
+	out := make([]string, 0, len(matches))
+	for _, match := range matches {
+		out = append(out, match[1])
+	}
+	sort.Strings(out)
+	return out
 }

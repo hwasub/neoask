@@ -10,8 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TUI4: hotkey "1" selects first option.
-func TestChoicePromptHotkeySelectsFirst(t *testing.T) {
+func TestChoicePromptHotkeyMovesThenEnterSelects(t *testing.T) {
 	t.Parallel()
 	choices := []Choice{
 		{Label: "Run", Value: "run", Hotkey: "r"},
@@ -22,6 +21,7 @@ func TestChoicePromptHotkeySelectsFirst(t *testing.T) {
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(120, 30))
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
 
 	final, ok := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(ChoiceModel)
@@ -120,4 +120,68 @@ func TestChoicePromptMouseClickSelectsRow(t *testing.T) {
 
 	require.Equal(t, 1, final.SelectedIndex())
 	require.NotNil(t, cmd)
+}
+
+func TestChoicePromptMouseHoverMovesCursor(t *testing.T) {
+	model := NewChoiceModel("", "Next action", []Choice{
+		{Label: "Run", Value: "run"},
+		{Label: "Edit", Value: "edit"},
+	})
+	updated, cmd := model.Update(tea.MouseMsg{X: 4, Y: 2, Action: tea.MouseActionMotion})
+	final := updated.(ChoiceModel)
+
+	require.Nil(t, cmd)
+	require.Contains(t, final.View(), "❯ Edit")
+}
+
+func TestChoicePromptRiskyMouseClickRequiresSecondClick(t *testing.T) {
+	model := NewChoiceModel("", "Next action", []Choice{
+		{Label: "Run", Value: "run", ConfirmClick: true},
+		{Label: "Cancel", Value: "cancel"},
+	})
+	updated, cmd := model.Update(tea.MouseMsg{X: 4, Y: 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	armed := updated.(ChoiceModel)
+
+	require.Nil(t, cmd)
+	require.Contains(t, armed.View(), "click again to continue")
+
+	updated, cmd = armed.Update(tea.MouseMsg{X: 4, Y: 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	final := updated.(ChoiceModel)
+	require.Equal(t, 0, final.SelectedIndex())
+	require.NotNil(t, cmd)
+}
+
+func TestChoicePromptMouseClickTogglesDetails(t *testing.T) {
+	model := NewChoiceModel("[d] Details", "Next action", []Choice{{Label: "Run", Value: "run"}}).
+		WithDetails("DETAIL CONTENT")
+	updated, cmd := model.Update(tea.MouseMsg{X: 2, Y: 0, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	final := updated.(ChoiceModel)
+
+	require.Nil(t, cmd)
+	require.True(t, final.DetailsVisible())
+	require.Contains(t, final.View(), "DETAIL CONTENT")
+}
+
+func TestChoicePromptWheelScrollsLongContent(t *testing.T) {
+	model := NewChoiceModel(strings.Join([]string{
+		"line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7",
+	}, "\n"), "Next action", []Choice{{Label: "Run", Value: "run"}})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
+	updated, _ = updated.(ChoiceModel).Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
+	final := updated.(ChoiceModel)
+
+	require.Greater(t, final.ScrollOffset(), 0)
+	require.Contains(t, final.View(), "wheel to scroll")
+}
+
+func TestChoicePromptKeyboardScrollsLongContent(t *testing.T) {
+	model := NewChoiceModel(strings.Join([]string{
+		"line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7",
+	}, "\n"), "Next action", []Choice{{Label: "Run", Value: "run"}})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
+	updated, _ = updated.(ChoiceModel).Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	final := updated.(ChoiceModel)
+
+	require.Greater(t, final.ScrollOffset(), 0)
+	require.Contains(t, final.View(), "PgUp/PgDn")
 }

@@ -37,6 +37,7 @@ type SelectOptions struct {
 	Plain       bool
 	Rich        bool
 	Width       int
+	Request     string
 	StdinCtx    *llm.StdinContext
 }
 
@@ -69,6 +70,8 @@ func SelectPromptIO(opts SelectOptions) (
 			StdoutIsTTY: opts.StdoutIsTTY,
 			StderrIsTTY: opts.StderrIsTTY,
 			Width:       opts.Width,
+			Request:     opts.Request,
+			Mouse:       opts.UI.Mouse != "off",
 			StdinCtx:    opts.StdinCtx,
 		})
 		if built.Mode == "rich" {

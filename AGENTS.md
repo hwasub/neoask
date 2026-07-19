@@ -200,6 +200,9 @@ Otherwise rich mode runs (bubbletea). The rich UI must:
 - Keep `Run` as the default only for `allow`; non-default for `warn` and `block`; absent for `error`. High-risk and `block` runs require the three-number challenge, with exact-number mouse clicks supported in rich mode. Keep `Edit` and `Ask a follow-up` available for every nonterminal classification result.
 - Render answer mode without execution prompts.
 - Fall back to plain output if rich UI initialization fails.
+- Resolve `ui.language = auto|en|ko|ja` before Cobra command construction; `auto` checks `LC_ALL`, then `LC_MESSAGES`, then `LANG`, and falls back to English.
+- Treat `ui.mouse = auto|on|off` as presentation only. `off` disables mouse reporting and AltScreen prompts but never changes available decisions or confirmation strength.
+- Keep keyboard operation complete when mouse input is enabled or disabled. Action hotkeys move the cursor; Enter selects. Mouse hover moves the cursor, and WARN/BLOCK Run needs a second click before the unchanged numeric gate.
 
 Plain renderers live in `internal/ui/plain/`; rich renderers in `internal/ui/rich/` and `internal/ui/rich/screens/`. The rich code never duplicates business logic from `internal/ask` — it consumes the same flow.
 

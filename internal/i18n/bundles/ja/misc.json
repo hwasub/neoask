@@ -1,0 +1,15 @@
+{
+  "config.set.persisted": "%s = %s を %s に保存しました",
+  "config.reset.removed": "%s を削除しました",
+  "config.reset.no_file": "%s に設定ファイルはありません",
+  "config.error.unknown_key": "不明な設定キーです: %s\n\n既知のキー: %s",
+  "config.error.read_only_key": "設定キーを直接変更できません: %s",
+  "config.error.invalid_value": "%s の値が不正です: %s",
+  "config.error.api_key_inline_forbidden": "シェル履歴に露出する可能性があるため、API キーをコマンド引数では受け取りません。`neoask onboard` または `neoask model` を実行してください。",
+  "config.keys.header": "変更可能な設定キー:",
+  "shell.placeholder_prompt": "%s の値",
+  "shell.proposal.edited_explanation": "%s 向けにコマンドを編集しました。",
+  "shell.proposal.detected_shell": "検出されたシェル",
+  "shell.proposal.alternative_explanation": "代替コマンドを選択しました。実行前に再検査します。",
+  "version.line": "neoask %s"
+}

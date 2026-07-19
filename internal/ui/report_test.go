@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -62,4 +63,21 @@ func TestReportHasFailure(t *testing.T) {
 	assert.True(t, ReportHasFailure(sampleSections()))
 	assert.False(t, ReportHasFailure([]Section{{Title: "S", Checks: []Check{{Status: CheckOK, Label: "A"}}}}))
 	assert.False(t, ReportHasFailure([]Section{{Title: "S", Checks: []Check{{Status: CheckWarn, Label: "A"}}}}))
+}
+
+func TestRenderReportAlignsCJKLabelCells(t *testing.T) {
+	out := RenderReport([]Section{{Title: "환경", Checks: []Check{
+		{Status: CheckOK, Label: "버전", Detail: "1.0"},
+		{Status: CheckOK, Label: "플랫폼 종류", Detail: "darwin"},
+	}}}, false)
+	lines := strings.Split(out, "\n")
+	var columns []int
+	for _, line := range lines {
+		for _, detail := range []string{"1.0", "darwin"} {
+			if index := strings.Index(line, detail); index >= 0 {
+				columns = append(columns, lipgloss.Width(line[:index]))
+			}
+		}
+	}
+	assert.Equal(t, []int{22, 22}, columns)
 }

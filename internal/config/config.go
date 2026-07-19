@@ -68,8 +68,10 @@ type HistoryConfig struct {
 }
 
 type UIConfig struct {
-	Mode  string `json:"mode"`
-	Color string `json:"color"`
+	Mode     string `json:"mode"`
+	Color    string `json:"color"`
+	Language string `json:"language"`
+	Mouse    string `json:"mouse"`
 }
 
 type Config struct {
@@ -159,8 +161,10 @@ func defaultHistory() HistoryConfig {
 
 func defaultUI() UIConfig {
 	return UIConfig{
-		Mode:  "auto",
-		Color: "auto",
+		Mode:     "auto",
+		Color:    "auto",
+		Language: "auto",
+		Mouse:    "auto",
 	}
 }
 
@@ -328,9 +332,11 @@ func parse(data []byte) (Config, error) {
 	// compact persists in config files written before the setting was removed;
 	// tolerate and ignore it.
 	rawUI := struct {
-		Mode    *string `json:"mode,omitempty"`
-		Color   *string `json:"color,omitempty"`
-		Compact *bool   `json:"compact,omitempty"`
+		Mode     *string `json:"mode,omitempty"`
+		Color    *string `json:"color,omitempty"`
+		Language *string `json:"language,omitempty"`
+		Mouse    *string `json:"mouse,omitempty"`
+		Compact  *bool   `json:"compact,omitempty"`
 	}{}
 	if raw.UI != nil {
 		if err := strictUnmarshal(*raw.UI, &rawUI); err != nil {
@@ -341,6 +347,12 @@ func parse(data []byte) (Config, error) {
 		}
 		if rawUI.Color != nil {
 			cfg.UI.Color = *rawUI.Color
+		}
+		if rawUI.Language != nil {
+			cfg.UI.Language = *rawUI.Language
+		}
+		if rawUI.Mouse != nil {
+			cfg.UI.Mouse = *rawUI.Mouse
 		}
 	}
 
@@ -439,6 +451,16 @@ func validate(cfg Config) error {
 	case "auto", "always", "never":
 	default:
 		return apperrors.Schema("error.config.ui_color_invalid")
+	}
+	switch cfg.UI.Language {
+	case "auto", "en", "ko", "ja":
+	default:
+		return apperrors.Schema("error.config.ui_language_invalid")
+	}
+	switch cfg.UI.Mouse {
+	case "auto", "on", "off":
+	default:
+		return apperrors.Schema("error.config.ui_mouse_invalid")
 	}
 	return nil
 }

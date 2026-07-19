@@ -100,7 +100,8 @@ Run the onboarding wizard before the first request:
 neoask onboard
 ```
 
-The wizard asks for the provider, model, API key, and an OpenAI-compatible
+The wizard first selects English, 한국어, or 日本語, then asks for the provider,
+model, API key, and an OpenAI-compatible
 base URL when applicable. API-key input is hidden on an interactive terminal,
 and the resulting config is written with `0600` permissions. If an existing
 config is invalid, neoask backs it up before saving the replacement.
@@ -108,6 +109,14 @@ config is invalid, neoask backs it up before saving the replacement.
 `neoask model` opens the same recoverable provider wizard for later changes.
 Passing a key through `neoask config set` is intentionally unsupported because
 command arguments can be retained in shell history.
+
+Rich mode supports keyboard and mouse together. Hotkeys move to an action and
+Enter confirms it; hovering moves the cursor, clicking selects, and the details
+panel can be clicked or scrolled. A WARN or BLOCK Run needs a second click
+before the unchanged numeric confirmation gate opens. Set `ui.mouse=off` to
+prefer native terminal text selection and inline prompts, or choose
+`ui.mouse=auto|on`. Runtime language is controlled by
+`ui.language=auto|en|ko|ja`; `auto` checks `LC_ALL`, `LC_MESSAGES`, then `LANG`.
 
 ## Build from source
 

@@ -35,6 +35,8 @@ type ModelOptions struct {
 	Validate bool
 	// LLMBuilder allows tests to inject a fake backend.
 	LLMBuilder func(cfg config.ModelConfig) (llm.LLMBackend, error)
+	scanner    *bufio.Scanner
+	language   string
 }
 
 // RunModel runs the model setup wizard.
@@ -78,7 +80,10 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 			newModel = applyProviderDefaults(provider, cfg.LLM)
 			fmt.Fprintln(stdout, i18n.T("model.non_interactive_default"))
 		} else {
-			scanner := bufio.NewScanner(stdin)
+			scanner := opts.scanner
+			if scanner == nil {
+				scanner = bufio.NewScanner(stdin)
+			}
 			provider = promptProvider(scanner, stdout, provider)
 			newModel, err = promptDetails(scanner, stdout, cfg.LLM, provider, opts.ReadSecret, opts.LookupEnv)
 			if err != nil {
@@ -115,6 +120,9 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 	}
 
 	merged := config.MergeModel(cfg, newModel)
+	if opts.language != "" {
+		merged.UI.Language = opts.language
+	}
 	if invalidConfig {
 		backupPath, err := backupInvalidConfig(configPath)
 		if err != nil {
@@ -131,6 +139,16 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 
 // RunOnboard configures a provider through the recoverable model wizard.
 func RunOnboard(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) error {
+	previousLocale := i18n.Locale()
+	if !opts.NonInteractive && opts.Stdin != nil {
+		scanner := bufio.NewScanner(opts.Stdin)
+		language := promptLanguage(scanner, stdout, previousLocale)
+		if err := i18n.Load(language); err != nil {
+			return err
+		}
+		opts.scanner = scanner
+		opts.language = language
+	}
 	fmt.Fprintln(stdout, i18n.T("onboard.welcome"))
 	if err := RunModel(ctx, opts, stdout, stderr); err != nil {
 		return err
@@ -145,6 +163,23 @@ func RunOnboard(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer
 	fmt.Fprintln(stdout)
 	fmt.Fprintln(stdout, i18n.T("onboard.complete"))
 	return nil
+}
+
+func promptLanguage(scanner *bufio.Scanner, stdout io.Writer, current string) string {
+	languages := []string{"en", "ko", "ja"}
+	defaultIndex := 0
+	for index, language := range languages {
+		if language == current {
+			defaultIndex = index
+			break
+		}
+	}
+	selected := plain.SelectOption(scanner, stdout, i18n.T("onboard.language.prompt"), []string{
+		i18n.T("onboard.language.english"),
+		i18n.T("onboard.language.korean"),
+		i18n.T("onboard.language.japanese"),
+	}, defaultIndex)
+	return languages[selected]
 }
 
 func backupInvalidConfig(configPath string) (string, error) {
@@ -353,4 +388,3 @@ func promptString(scanner *bufio.Scanner, stdout io.Writer, label, def string) s
 	}
 	return v
 }
-

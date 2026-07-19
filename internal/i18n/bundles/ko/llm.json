@@ -1,0 +1,15 @@
+{
+  "llm.error.unknown_provider": "알 수 없는 LLM 제공자입니다: %s",
+  "llm.error.api_key_missing": "모델 API 키가 없습니다.\n\n원인: %s가 설정되지 않았습니다.\n\n`neoask onboard`를 실행해 제공자를 설정하세요.",
+  "llm.error.schema_validation_failed": "%s",
+  "llm.error.schema_validation.detail_label": "스키마 상세: %s",
+  "llm.error.schema_validation.preview_label": "제공자 출력 미리보기: %s",
+  "llm.error.stream_truncated": "완전한 응답을 조립하기 전에 LLM 스트림이 끊어졌습니다.",
+  "llm.error.request_failed": "LLM 요청에 실패했습니다.\n\n원인: %s",
+  "llm.error.validation_failed": "모델 검증에 실패했습니다.\n\n원인: %s\n\n`neoask model`로 제공자를 구성하세요.",
+  "llm.error.client_unsupported": "%s 클라이언트가 지원되는 요청 메서드를 제공하지 않습니다.",
+  "llm.error.next_step.set_api_key": "API 키 환경 변수를 설정하거나 `neoask onboard`로 제공자를 구성하세요.",
+  "llm.error.next_step.check_provider_status": "제공자 상태 페이지를 확인하고 다시 시도하세요.",
+  "llm.error.next_step.review_model_id": "`neoask model`과 제공자 문서에서 모델 식별자를 확인하세요.",
+  "llm.error.next_step.update_neoask": "neoask를 업데이트하세요. 제공자 응답 형식이 변경되었을 수 있습니다."
+}

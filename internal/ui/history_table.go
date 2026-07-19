@@ -2,7 +2,6 @@ package ui
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -42,10 +41,10 @@ func RenderHistoryTable(rows []HistoryRow, styled bool) string {
 	all := append([]HistoryRow{header}, rows...)
 	var whenW, idW, decisionW, modeW int
 	for _, row := range all {
-		whenW = maxInt(whenW, utf8.RuneCountInString(row.When))
-		idW = maxInt(idW, utf8.RuneCountInString(row.ID))
-		decisionW = maxInt(decisionW, utf8.RuneCountInString(row.Decision))
-		modeW = maxInt(modeW, utf8.RuneCountInString(row.Mode))
+		whenW = maxInt(whenW, lipgloss.Width(row.When))
+		idW = maxInt(idW, lipgloss.Width(row.ID))
+		decisionW = maxInt(decisionW, lipgloss.Width(row.Decision))
+		modeW = maxInt(modeW, lipgloss.Width(row.Mode))
 	}
 
 	lines := make([]string, 0, len(all))

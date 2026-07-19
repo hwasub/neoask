@@ -279,8 +279,10 @@ var configKeySetters = map[string]keySetter{
 	"history.maxStdoutPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStdoutPreviewBytes = v }),
 	"history.maxStderrPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStderrPreviewBytes = v }),
 
-	"ui.mode":  setEnum(func(c *config.Config, v string) { c.UI.Mode = v }, "auto", "rich", "plain"),
-	"ui.color": setEnum(func(c *config.Config, v string) { c.UI.Color = v }, "auto", "always", "never"),
+	"ui.mode":     setEnum(func(c *config.Config, v string) { c.UI.Mode = v }, "auto", "rich", "plain"),
+	"ui.color":    setEnum(func(c *config.Config, v string) { c.UI.Color = v }, "auto", "always", "never"),
+	"ui.language": setEnum(func(c *config.Config, v string) { c.UI.Language = v }, "auto", "en", "ko", "ja"),
+	"ui.mouse":    setEnum(func(c *config.Config, v string) { c.UI.Mouse = v }, "auto", "on", "off"),
 }
 
 func parseBool(s string) (bool, error) {

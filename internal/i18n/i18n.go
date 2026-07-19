@@ -87,6 +87,36 @@ func Locale() string                   { return global.Locale() }
 func T(key string, args ...any) string { return global.T(key, args...) }
 func Has(key string) bool              { return global.Has(key) }
 
+func ResolveLocale(setting string, env map[string]string) string {
+	if setting != "" && setting != "auto" {
+		return normalizeLocale(setting)
+	}
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		value := env[key]
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		return normalizeLocale(value)
+	}
+	return DefaultLocale
+}
+
+func normalizeLocale(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if cut := strings.IndexAny(value, ".@"); cut >= 0 {
+		value = value[:cut]
+	}
+	if cut := strings.IndexAny(value, "_-"); cut >= 0 {
+		value = value[:cut]
+	}
+	switch value {
+	case "ko", "ja", "en":
+		return value
+	default:
+		return DefaultLocale
+	}
+}
+
 // loadBundle reads every `bundles/<locale>/*.json` file and merges them into
 // one map. Duplicate keys across files trigger an error naming both files —
 // silent overrides would make translation drift hard to spot.

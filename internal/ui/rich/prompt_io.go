@@ -27,14 +27,16 @@ import (
 // Static proposal output is rendered separately so it is not redrawn on every
 // key press.
 type PromptIO struct {
-	in    io.Reader
-	out   io.Writer
-	width int
+	in      io.Reader
+	out     io.Writer
+	width   int
+	request string
+	mouse   bool
 }
 
 // New constructs a PromptIO.
-func New(in io.Reader, out io.Writer, width int) *PromptIO {
-	return &PromptIO{in: in, out: out, width: width}
+func New(in io.Reader, out io.Writer, width int, request string, mouse bool) *PromptIO {
+	return &PromptIO{in: in, out: out, width: width, request: request, mouse: mouse}
 }
 
 // Decision implements ask.PromptIO.Decision.
@@ -59,22 +61,23 @@ func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, pr
 	if err := ctx.Err(); err != nil {
 		return ask.ConfirmationResult{}, err
 	}
-	final, err := runProgram(screens.NewConfirmationModel(
+	model := screens.NewConfirmationModel(
 		i18n.T("ui.shared.confirmation.heading"),
 		i18n.T("ui.shared.confirmation.warning"),
 		proposal.Command,
 		challenge.Expected,
 		challenge.Choices,
-	), mouseRunOptions(p.in, p.out))
+	).WithMouse(p.mouse)
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
 	if err != nil {
 		return ask.ConfirmationResult{}, err
 	}
-	model := final.(screens.ConfirmationModel)
-	if !model.Confirmed() || model.Cancelled() {
+	resultModel := final.(screens.ConfirmationModel)
+	if !resultModel.Confirmed() || resultModel.Cancelled() {
 		return ask.ConfirmationResult{}, nil
 	}
 	method := ask.ConfirmationTyped
-	if model.Clicked() {
+	if resultModel.Clicked() {
 		method = ask.ConfirmationClicked
 	}
 	return ask.ConfirmationResult{Confirmed: true, Method: method}, nil
@@ -126,22 +129,23 @@ func (p *PromptIO) ConfirmSecretDisclosure(ctx context.Context, request ask.Secr
 		return ask.ConfirmationResult{}, err
 	}
 	subject := i18n.T("ui.shared.secret.confirm_subject", len(selected), request.Provider, request.Model)
-	final, err := runProgram(screens.NewConfirmationModel(
+	model := screens.NewConfirmationModel(
 		i18n.T("ui.shared.secret.confirm_heading"),
 		i18n.T("ui.shared.secret.confirm_warning"),
 		subject,
 		challenge.Expected,
 		challenge.Choices,
-	), mouseRunOptions(p.in, p.out))
+	).WithMouse(p.mouse)
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
 	if err != nil {
 		return ask.ConfirmationResult{}, err
 	}
-	model := final.(screens.ConfirmationModel)
-	if !model.Confirmed() || model.Cancelled() {
+	resultModel := final.(screens.ConfirmationModel)
+	if !resultModel.Confirmed() || resultModel.Cancelled() {
 		return ask.ConfirmationResult{}, nil
 	}
 	method := ask.ConfirmationTyped
-	if model.Clicked() {
+	if resultModel.Clicked() {
 		method = ask.ConfirmationClicked
 	}
 	return ask.ConfirmationResult{Confirmed: true, Method: method}, nil
@@ -149,7 +153,7 @@ func (p *PromptIO) ConfirmSecretDisclosure(ctx context.Context, request ask.Secr
 
 func (p *PromptIO) runSecretChoice(header, title string, choices []screens.Choice, defaultIndex int) (int, bool, error) {
 	model := screens.NewChoiceModel(header, title, choices).WithCursor(defaultIndex)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
 	if err != nil {
 		return 0, false, err
 	}
@@ -194,7 +198,7 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 
 func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, proposal *llm.CommandProposal, details string, defaultIndex int) (ask.Decision, error) {
 	if proposal != nil {
-		preview := RenderProposalPreview(p.width, proposal, nil, nil, nil)
+		preview := RenderProposalPreview(p.width, p.request, proposal, nil, nil, nil)
 		if header == "" {
 			header = preview
 		} else {
@@ -203,7 +207,10 @@ func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, prop
 	}
 	view := make([]screens.Choice, len(choices))
 	for i, c := range choices {
-		view[i] = screens.Choice{Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value), Tone: c.tone, Hint: c.hint}
+		view[i] = screens.Choice{
+			Label: c.label, Value: c.value, Hotkey: decisionHotkey(c.value),
+			Tone: c.tone, Hint: c.hint, ConfirmClick: c.confirmClick,
+		}
 	}
 	if defaultIndex >= 0 && defaultIndex < len(view) {
 		view[defaultIndex].Hint = i18n.T("ui.rich.choice.recommended")
@@ -212,7 +219,7 @@ func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, prop
 	if details != "" {
 		model = model.WithDetails(details)
 	}
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
 	if err != nil {
 		return ask.Decision{}, err
 	}
@@ -247,7 +254,7 @@ func (p *PromptIO) selectAlternative(proposal *llm.CommandProposal) (int, error)
 		}
 	}
 	model := screens.NewChoiceModel("", i18n.T("ui.rich.prompt.alternative_title"), view)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
 	if err != nil {
 		return 0, err
 	}
@@ -324,7 +331,7 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 		Hotkey: strconv.Itoa(len(options) + 1),
 	})
 	model := screens.NewChoiceModel("", question, view)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out))
+	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
 	if err != nil {
 		return "", err
 	}
@@ -414,33 +421,41 @@ func (p *PromptIO) FollowUp(ctx context.Context) (string, error) {
 // the rich-UI labels + canonical hotkeys.
 
 type choiceEntry struct {
-	label string
-	value string
-	tone  string
-	hint  string
+	label        string
+	value        string
+	tone         string
+	hint         string
+	confirmClick bool
 }
 
 func decisionChoices(result *classifier.Result, policyChoices []decisionpolicy.Choice) []choiceEntry {
 	choices := adaptDecisionChoices(policyChoices)
-	if result != nil && ask.RequiresHighRiskConfirmation(result) {
+	if result != nil {
 		for index := range choices {
 			if ask.DecisionType(choices[index].value) == ask.DecisionRun {
-				choices[index].hint = i18n.T("ui.rich.choice.confirmation_required")
+				switch result.Verdict {
+				case classifier.VerdictWarn:
+					choices[index].tone = "warn"
+					choices[index].confirmClick = true
+				case classifier.VerdictBlock:
+					choices[index].tone = "block"
+					choices[index].confirmClick = true
+				}
+				if ask.RequiresHighRiskConfirmation(result) {
+					choices[index].hint = i18n.T("ui.rich.choice.confirmation_required")
+				}
 			}
 		}
 	}
 	return choices
 }
 
-func mouseRunOptions(in io.Reader, out io.Writer) runOptions {
-	return runOptions{
-		in:  in,
-		out: out,
-		teaOpt: []tea.ProgramOption{
-			tea.WithAltScreen(),
-			tea.WithMouseCellMotion(),
-		},
+func mouseRunOptions(in io.Reader, out io.Writer, enabled bool) runOptions {
+	options := runOptions{in: in, out: out}
+	if enabled {
+		options.teaOpt = []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion()}
 	}
+	return options
 }
 
 func placeholderDecisionChoices(proposal *llm.CommandProposal) []choiceEntry {

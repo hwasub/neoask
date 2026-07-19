@@ -18,6 +18,7 @@ import (
 	"github.com/hwasub/neoask/internal/config"
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/history"
+	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/safety"
 )
@@ -199,6 +200,20 @@ func TestConfig_CFG3_SetValidValuePersisted(t *testing.T) {
 	loaded, err := config.Load(cfgPath)
 	require.NoError(t, err)
 	assert.Equal(t, "plain", loaded.UI.Mode)
+}
+
+func TestConfigSetLanguageAndMousePersisted(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, config.Save(cfgPath, config.Default()))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "ui.language", "ja", &stdout, &stderr))
+	require.NoError(t, RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "ui.mouse", "off", &stdout, &stderr))
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, "ja", loaded.UI.Language)
+	assert.Equal(t, "off", loaded.UI.Mouse)
 }
 
 func TestConfig_CFG4_SetInvalidValueFileUnchanged(t *testing.T) {
@@ -553,7 +568,7 @@ func TestModelRecoversInvalidConfigWithBackup(t *testing.T) {
 
 func TestOnboardUsesHiddenSecretReader(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	stdin := strings.NewReader("1\ngpt-test\nn\n")
+	stdin := strings.NewReader("1\n1\ngpt-test\nn\n")
 	var stdout, stderr bytes.Buffer
 	require.NoError(t, RunOnboard(context.Background(), ModelOptions{
 		ConfigPath: cfgPath,
@@ -574,7 +589,7 @@ func TestOnboardUsesHiddenSecretReader(t *testing.T) {
 
 func TestOnboardPrintsNextStepsAfterSuccess(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	stdin := strings.NewReader("1\ngpt-test\nn\n")
+	stdin := strings.NewReader("1\n1\ngpt-test\nn\n")
 	var stdout, stderr bytes.Buffer
 	require.NoError(t, RunOnboard(context.Background(), ModelOptions{
 		ConfigPath: cfgPath,
@@ -587,6 +602,24 @@ func TestOnboardPrintsNextStepsAfterSuccess(t *testing.T) {
 	assert.Contains(t, out, "propose → check safety → confirm → run → record")
 	assert.Contains(t, out, "neoask doctor")
 	assert.Contains(t, out, "history.jsonl")
+}
+
+func TestOnboardSwitchesLanguageAndPersistsSelection(t *testing.T) {
+	t.Cleanup(func() { require.NoError(t, i18n.Load("en")) })
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	stdin := strings.NewReader("2\n1\ngpt-test\nn\n")
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunOnboard(context.Background(), ModelOptions{
+		ConfigPath: cfgPath,
+		Stdin:      stdin,
+		ReadSecret: func() (string, error) { return "hidden-key", nil },
+	}, &stdout, &stderr))
+
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, "ko", loaded.UI.Language)
+	assert.Contains(t, stdout.String(), "neoask에 오신 것을 환영합니다")
+	assert.Contains(t, stdout.String(), "온보딩 완료")
 }
 
 func TestModelProviderPromptShowsDisplayNameDefault(t *testing.T) {
@@ -626,7 +659,7 @@ func TestOnboardRequiresAPIKeyOnInteractiveInput(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := RunOnboard(context.Background(), ModelOptions{
 		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
-		Stdin:      strings.NewReader("1\ngpt-test\n"),
+		Stdin:      strings.NewReader("1\n1\ngpt-test\n"),
 		ReadSecret: func() (string, error) {
 			return "", nil
 		},
@@ -639,7 +672,7 @@ func TestOnboardRequiresAPIKeyOnInteractiveInput(t *testing.T) {
 
 func TestOnboardAcceptsAPIKeyFromEnvironment(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	stdin := strings.NewReader("1\ngpt-test\nn\n")
+	stdin := strings.NewReader("1\n1\ngpt-test\nn\n")
 	var stdout, stderr bytes.Buffer
 	require.NoError(t, RunOnboard(context.Background(), ModelOptions{
 		ConfigPath: cfgPath,
@@ -673,7 +706,7 @@ func TestOnboardLeavesInvalidConfigUntouchedWhenSetupFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := RunOnboard(context.Background(), ModelOptions{
 		ConfigPath: cfgPath,
-		Stdin:      strings.NewReader("1\ngpt-test\n"),
+		Stdin:      strings.NewReader("1\n1\ngpt-test\n"),
 		ReadSecret: func() (string, error) {
 			return "", nil
 		},

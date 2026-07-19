@@ -39,7 +39,7 @@ func TestRenderProposalUsesSingleColumnDecisionSheet(t *testing.T) {
 	require.Contains(t, out, "❯ ls -la | sort")
 	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.allow"))
 	require.Contains(t, out, "native allow · llm allow · auth medium")
-	require.NotContains(t, out, `ask "list files"`)
+	require.Contains(t, out, `$ neoask "list files"`)
 	require.NotContains(t, out, "┌")
 	require.Less(t, strings.Index(out, "❯ ls -la"), strings.Index(out, i18n.T("ui.shared.verdict.headline.allow")))
 }
@@ -85,8 +85,8 @@ func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {
 
 func TestAlternativeAndEditPresentationsKeepTheNewCommandPrimary(t *testing.T) {
 	proposal := sampleProposal()
-	alternative := RenderProposalPreview(100, proposal, nil, nil, &ask.CommandChange{Kind: "alternative", PreviousCommand: "find . -exec du {} +"})
-	edited := RenderProposalPreview(100, proposal, nil, nil, &ask.CommandChange{Kind: "edit", PreviousCommand: "ls"})
+	alternative := RenderProposalPreview(100, "find large files", proposal, nil, nil, &ask.CommandChange{Kind: "alternative", PreviousCommand: "find . -exec du {} +"})
+	edited := RenderProposalPreview(100, "list files", proposal, nil, nil, &ask.CommandChange{Kind: "edit", PreviousCommand: "ls"})
 
 	require.Contains(t, alternative, i18n.T("ui.rich.label.original"))
 	require.Contains(t, alternative, "✕ find . -exec du {} +")
@@ -121,6 +121,21 @@ func TestRenderProposalStaysWithinTerminalWidth(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestKoreanRenderStaysWithinTerminalWidth(t *testing.T) {
+	require.NoError(t, i18n.Load("ko"))
+	t.Cleanup(func() { require.NoError(t, i18n.Load("en")) })
+	proposal := sampleProposal()
+	proposal.Explanation = strings.Repeat("현재 디렉터리를 안전하게 확인합니다. ", 5)
+	result := richClassification(classifier.VerdictWarn, safety.SafetyCheckResult{Verdict: safety.VerdictWarn})
+
+	out := RenderProposal(60, "현재 폴더에서 큰 파일을 찾아줘", proposal, result, nil, nil)
+	for _, line := range strings.Split(out, "\n") {
+		require.LessOrEqual(t, lipgloss.Width(line), 60)
+	}
+	require.Contains(t, out, "요청")
+	require.Contains(t, out, "실행 전 검토하세요")
 }
 
 func TestAllowSummaryDefersRationaleToDetails(t *testing.T) {

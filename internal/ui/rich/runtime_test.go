@@ -20,6 +20,8 @@ func TestBuildRichPromptIOSplitsProposalAndDecisionSummary(t *testing.T) {
 		StdoutIsTTY: true,
 		StderrIsTTY: true,
 		Width:       120,
+		Request:     "list files",
+		Mouse:       true,
 	})
 
 	require.Equal(t, "rich", built.Mode)
@@ -27,9 +29,16 @@ func TestBuildRichPromptIOSplitsProposalAndDecisionSummary(t *testing.T) {
 	summary := built.Renderer(sampleProposal(), richClassification("allow", safetyAllow()), nil)
 	require.Contains(t, preview, "neoask")
 	require.Contains(t, preview, "ls -la")
-	require.NotContains(t, preview, `ask "list files"`)
+	require.Contains(t, preview, `$ neoask "list files"`)
 	require.Empty(t, summary)
 	require.NotContains(t, summary, "ls -la")
+}
+
+func TestMouseRunOptionsOnlyUsesAlternateScreenWhenEnabled(t *testing.T) {
+	var in bytes.Buffer
+	var out bytes.Buffer
+	require.Empty(t, mouseRunOptions(&in, &out, false).teaOpt)
+	require.Len(t, mouseRunOptions(&in, &out, true).teaOpt, 2)
 }
 
 func safetyAllow() safety.SafetyCheckResult {

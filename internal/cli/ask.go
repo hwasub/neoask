@@ -112,6 +112,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		Plain:       options.Plain,
 		Rich:        options.Rich,
 		Width:       terminalWidth(),
+		Request:     request,
 		StdinCtx:    &stdinCtx,
 	}
 	promptIO, proposalRenderer, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
