@@ -41,7 +41,7 @@ func TestCT1CwdMissing(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, rc.CwdExists)
-	assert.False(t, rc.CwdWritable)
+	assert.Equal(t, new(false), rc.CwdWritable)
 }
 
 // CT2: cwd exists but read-only → CwdWritable=false. We approximate by using
@@ -54,7 +54,7 @@ func TestCT2CwdReadOnly(t *testing.T) {
 	require.NoError(t, err)
 	if rc.CwdExists {
 		// /proc on Linux exists and is not writable for non-root.
-		assert.False(t, rc.CwdWritable)
+		assert.Equal(t, new(false), rc.CwdWritable)
 	}
 }
 
@@ -212,7 +212,30 @@ func TestReadStdinTruncates(t *testing.T) {
 	out, err := ReadStdin(cfg, ReadStdinOptions{Reader: r})
 	require.NoError(t, err)
 	assert.True(t, out.Truncated)
-	assert.Equal(t, 100, out.Bytes)
+	assert.Equal(t, cfg.MaxBytes, out.Bytes)
+	assert.Equal(t, 89, r.Len())
+	assert.Equal(t, "aaaaaaaaaa", *out.Content)
+}
+
+func TestReadStdinUTF8Boundary(t *testing.T) {
+	for _, tc := range []struct {
+		input, want string
+		truncated   bool
+	}{
+		{"한", "한", false},
+		{"한a", "한a", false},
+		{"한글", "한", true},
+		{"a\xff", "a?", false},
+	} {
+		cfg := config.Default().Stdin
+		cfg.MaxBytes = 4
+		out, err := ReadStdin(cfg, ReadStdinOptions{Reader: strings.NewReader(tc.input)})
+		require.NoError(t, err)
+		require.NotNil(t, out.Content)
+		assert.Equal(t, tc.want, *out.Content)
+		assert.Equal(t, len(tc.want), out.Bytes)
+		assert.Equal(t, tc.truncated, out.Truncated)
+	}
 }
 
 // ----- helpers -----
@@ -227,4 +250,29 @@ func writeFile(path, contents string) error {
 		return err
 	}
 	return f.Close()
+}
+
+func TestContextOutputDrainsAfterLimit(t *testing.T) {
+	var output contextOutput
+	data := []byte(strings.Repeat("x", 10000))
+	for range 3 {
+		n, err := output.Write(data)
+		require.NoError(t, err)
+		require.Equal(t, len(data), n)
+	}
+	require.Len(t, output.data, 16384)
+}
+
+func TestDisabledContextOmitsUnverifiedWritabilityAndGit(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, writeFile(filepath.Join(dir, "go.mod"), "module x"))
+	rc, err := CollectRuntimeContext(t.Context(), config.ContextConfig{IncludeGit: true}, CollectOptions{
+		Cwd: dir, Env: platform.MapEnv{}, ExecCommand: func(_ context.Context, _, name string, _ ...string) ([]byte, int, error) {
+			require.NotEqual(t, "git", name)
+			return nil, 1, nil
+		},
+	})
+	require.NoError(t, err)
+	require.Nil(t, rc.CwdWritable)
+	require.Empty(t, rc.Project.Markers)
 }

@@ -1,0 +1,16 @@
+{
+  "diagnostics.proposal": "proposal",
+  "diagnostics.review": "review",
+  "diagnostics.answer": "answer",
+  "diagnostics.transient": "transient retry",
+  "diagnostics.schema": "schema retry",
+  "diagnostics.fallback": "fallback",
+  "diagnostics.no_response": "no HTTP response",
+  "diagnostics.tokens": "%d tokens",
+  "diagnostics.transport": "Could not reach the model provider.",
+  "diagnostics.timeout": "The model request timed out.",
+  "diagnostics.invalid_response": "Could not read the model response.",
+  "diagnostics.schema_failure": "The model response still failed validation after one repair attempt.",
+  "diagnostics.missing": "Missing required fields: %s",
+  "diagnostics.auth": "Authentication failed (HTTP %d)"
+}

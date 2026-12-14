@@ -1,0 +1,5 @@
+{
+  "ui.shared.decision.copy": "Copy command",
+  "ui.shared.copy.requested": "Copy requested (requires OSC 52)",
+  "ui.shared.copy.failed": "Could not request clipboard access"
+}

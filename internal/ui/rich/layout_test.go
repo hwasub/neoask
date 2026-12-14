@@ -174,3 +174,9 @@ func richClassification(verdict classifier.Verdict, native safety.SafetyCheckRes
 		},
 	}
 }
+
+func TestExecutionStatusShowsSignal(t *testing.T) {
+	out := RenderExecutionResult(80, &executor.ExecutionResult{Signal: "SIGINT"})
+	require.Contains(t, out, "Stopped by SIGINT")
+	require.NotContains(t, out, "exit code")
+}

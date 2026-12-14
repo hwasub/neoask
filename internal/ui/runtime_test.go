@@ -122,3 +122,25 @@ func TestSelectModeUIPlainSelectsPlain(t *testing.T) {
 	_, _, _, _, mode := SelectPromptIO(opts)
 	require.Equal(t, ModePlain, mode)
 }
+
+func TestInteractiveRequiresLocalTerminal(t *testing.T) {
+	for _, key := range []string{"CI", "GITHUB_ACTIONS"} {
+		for _, value := range []string{"true", "1", "TRUE", "yes", "unknown"} {
+			opts := makeOpts(func(o *SelectOptions) { o.Env[key] = value })
+			require.False(t, opts.Interactive(), "%s=%q", key, value)
+			require.False(t, useRichUI(opts))
+		}
+		for _, value := range []string{"", "false", " FALSE "} {
+			opts := makeOpts(func(o *SelectOptions) { o.Env[key] = value })
+			require.True(t, opts.Interactive())
+		}
+	}
+	for _, mod := range []func(*SelectOptions){
+		func(o *SelectOptions) { o.StdinIsTTY = false },
+		func(o *SelectOptions) { o.StdoutIsTTY = false },
+		func(o *SelectOptions) { o.StderrIsTTY = false },
+		func(o *SelectOptions) { o.Env["TERM"] = "dumb" },
+	} {
+		require.False(t, makeOpts(mod).Interactive())
+	}
+}

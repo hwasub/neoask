@@ -25,6 +25,18 @@ import (
 
 func TestE2EProposalThroughCombinedClassification(t *testing.T) {
 	t.Parallel()
+	checkProposalAndReview(t)
+}
+
+func BenchmarkOfflineProposalAndReview(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		checkProposalAndReview(b)
+	}
+}
+
+func checkProposalAndReview(t testing.TB) {
+	t.Helper()
 	requestedSchemas := []string{}
 	client := &http.Client{Transport: e2eRoundTripper(func(r *http.Request) (*http.Response, error) {
 		var request map[string]any
@@ -116,6 +128,8 @@ func TestE2EProposalThroughCombinedClassification(t *testing.T) {
 
 	assert.Equal(t, []string{"propose_command", "classify_command"}, requestedSchemas)
 	require.Len(t, entries, 1)
+	require.NotNil(t, entries[0].Proposal)
+	assert.Equal(t, "find . -type f -size +100M -print", entries[0].Proposal.Command)
 	require.NotNil(t, entries[0].Classification)
 	assert.Equal(t, classifier.VerdictAllow, entries[0].Classification.Verdict)
 	assert.Equal(t, safety.VerdictAllow, entries[0].Classification.Native.Verdict)

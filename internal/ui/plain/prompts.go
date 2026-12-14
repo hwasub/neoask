@@ -25,6 +25,14 @@ import (
 // os.Stdin / os.Stderr. The writer is the place prompts are emitted; the
 // banner / proposal output goes through the runtime's Output writer.
 func New(in io.Reader, out io.Writer) ask.PromptIO {
+	return newPrompter(in, out, false)
+}
+
+func NewInteractive(in io.Reader, out io.Writer) ask.PromptIO {
+	return newPrompter(in, out, true)
+}
+
+func newPrompter(in io.Reader, out io.Writer, canCopy bool) *prompter {
 	if in == nil {
 		in = os.Stdin
 	}
@@ -32,36 +40,45 @@ func New(in io.Reader, out io.Writer) ask.PromptIO {
 		out = os.Stderr
 	}
 	return &prompter{
-		in:  bufio.NewReader(in),
-		out: out,
+		in:      bufio.NewReader(in),
+		out:     out,
+		canCopy: canCopy,
 	}
 }
 
 type prompter struct {
-	in  *bufio.Reader
-	out io.Writer
+	canCopy bool
+	in      *bufio.Reader
+	out     io.Writer
 }
 
 func (p *prompter) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, options ask.DecisionContext) (ask.Decision, error) {
-	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack}
+	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack, CanCopy: p.canCopy}
 	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
 	choices := adaptDecisionChoices(policyChoices)
 	if result != nil && ask.RequiresHighRiskConfirmation(result) {
 		fmt.Fprintln(p.out, i18n.T("ui.shared.numeric_confirmation"))
 	}
-	idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices, decisionpolicy.DefaultIndex(result, policyChoices, policyOptions))
-	if err != nil {
-		return ask.Decision{}, err
-	}
-	chosen := choices[idx]
-	if chosen.value == "run_alternative" {
-		altIdx, err := p.selectAlternative(ctx, proposal)
+	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices)
+	for {
+		idx, err := p.selectChoice(ctx, i18n.T("ui.plain.decision.message"), choices, defaultIndex)
 		if err != nil {
 			return ask.Decision{}, err
 		}
-		return ask.Decision{Type: ask.DecisionType(chosen.value), Index: altIdx}, nil
+		chosen := policyChoices[idx].Value
+		switch chosen {
+		case decisionpolicy.Copy:
+			fmt.Fprintln(p.out, decisionpolicy.RequestCopy(p.out, proposal.Command))
+		case ask.DecisionRunAlternative:
+			altIdx, err := p.selectAlternative(ctx, proposal)
+			if err != nil {
+				return ask.Decision{}, err
+			}
+			return ask.Decision{Type: chosen, Index: altIdx}, nil
+		default:
+			return ask.Decision{Type: chosen}, nil
+		}
 	}
-	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
 }
 
 func (p *prompter) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, _ *llm.CommandProposal, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {

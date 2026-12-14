@@ -12,12 +12,15 @@ func RenderExecutionResult(result *executor.ExecutionResult) string {
 	if result == nil {
 		return ""
 	}
+	if result.Signal != "" {
+		return i18n.T("ui.shared.execution.signal", result.Signal, executionDuration(result))
+	}
 	exit := "—"
 	if result.ExitCode != nil {
 		exit = strconv.Itoa(*result.ExitCode)
 	}
 	status := i18n.T("ui.shared.execution.failed", exit, executionDuration(result))
-	if result.ExitCode != nil && *result.ExitCode == 0 && result.Signal == "" {
+	if result.ExitCode != nil && *result.ExitCode == 0 {
 		status = i18n.T("ui.shared.execution.completed", exit, executionDuration(result))
 	}
 	return status

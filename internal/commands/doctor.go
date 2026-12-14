@@ -14,6 +14,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/config"
 	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/paths"
@@ -29,8 +30,9 @@ type DoctorOptions struct {
 	Offline bool
 	// Styled enables glyph + color rendering; badges and plain text otherwise.
 	Styled bool
-	// ConfigPath optionally overrides the default location.
-	ConfigPath string
+	// Optional configuration and history file overrides.
+	ConfigPath  string
+	HistoryPath string
 	// LookupEnv optionally overrides os.LookupEnv (used by tests).
 	LookupEnv func(key string) (string, bool)
 	// LLMBuilder allows tests to inject a fake backend.
@@ -142,11 +144,12 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, _ io.Writer) (Do
 		})
 	}
 
+	if opts.HistoryPath != "" {
+		cfg.History.Path = opts.HistoryPath
+	}
 	storage := ui.Section{
-		Title: i18n.T("doctor.section.storage"),
-		Checks: []ui.Check{
-			{Status: ui.CheckOK, Label: i18n.T("doctor.check.history_path"), Detail: cfg.History.Path},
-		},
+		Title:  i18n.T("doctor.section.storage"),
+		Checks: []ui.Check{historyFileCheck(cfg.History.Path)},
 	}
 	if err := probeHistoryWritable(cfg.History.Path); err != nil {
 		storage.Checks = append(storage.Checks, ui.Check{
@@ -221,15 +224,33 @@ func failedProbe(label, message string) ui.Check {
 	}
 }
 
+func historyFileCheck(path string) ui.Check {
+	check := ui.Check{Status: ui.CheckOK, Label: i18n.T("doctor.check.history_path"), Detail: path}
+	report, err := history.ScanNewest(path, func(history.Entry) bool { return true })
+	switch {
+	case err != nil:
+		check.Status = ui.CheckFail
+		check.Hint = i18n.T("doctor.hint.history_unreadable", redact.Text(err.Error()))
+	case report.Skipped > 0:
+		check.Status = ui.CheckWarn
+		check.Hint = i18n.T("history.warning.skipped", report.Skipped, report.FirstInvalidLine)
+	}
+	return check
+}
+
 func probeHistoryWritable(historyPath string) error {
 	dir := filepath.Dir(historyPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	probe := filepath.Join(dir, ".neoask-write-test")
-	if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+	probe, err := os.CreateTemp(dir, ".neoask-write-test-*")
+	if err != nil {
 		return err
 	}
-	_ = os.Remove(probe)
-	return nil
+	defer os.Remove(probe.Name())
+	if _, err := probe.WriteString("ok"); err != nil {
+		_ = probe.Close()
+		return err
+	}
+	return probe.Close()
 }

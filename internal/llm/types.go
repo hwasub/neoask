@@ -79,7 +79,7 @@ type RuntimeContext struct {
 	Shell           platform.Shell `json:"shell"`
 	ShellExecutable string         `json:"shellExecutable"`
 	CwdExists       bool           `json:"cwdExists"`
-	CwdWritable     bool           `json:"cwdWritable"`
+	CwdWritable     *bool          `json:"cwdWritable,omitempty"`
 	Git             GitContext     `json:"git"`
 	Project         ProjectContext `json:"project"`
 }
@@ -150,6 +150,7 @@ type ConversationInput struct {
 	LastProposal               *CommandProposal     `json:"lastProposal,omitempty"`
 	LastClassificationResult   *classifier.Result   `json:"lastClassificationResult,omitempty"`
 	LastExecutionResult        *ExecutionResult     `json:"lastExecutionResult,omitempty"`
+	RemainingContextProbes     int                  `json:"-"`
 	ContextResults             []ContextProbeResult `json:"contextResults,omitempty"`
 	ApprovedSecretFingerprints []string             `json:"-"`
 }

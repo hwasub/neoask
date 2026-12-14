@@ -1,0 +1,7 @@
+{
+  "cli.ask.examples": "  neoask \"100MBを超えるファイルを探す\"\n  cat app.log | neoask --dry-run \"このログを調べるコマンドを提案\"\n  cat app.log | neoask --answer \"このエラーを説明して\"\n  neoask doctor --offline",
+  "llm.prompt.probes.remaining": "自動確認の残り回数は%d回です。同じ確認を繰り返さず、拒否されたら質問を一つするかプレースホルダーを使ってください。",
+  "llm.prompt.probes.disabled": "自動確認は利用できません。context_requestを返さず、必要なら質問を一つするかプレースホルダーを使ってください。",
+  "error.ask.context_unavailable": "モデルが利用できない自動確認を繰り返しました。必要なローカル情報を依頼に含めてください。",
+  "cli.collecting_context": "ローカル情報を確認中"
+}

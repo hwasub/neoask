@@ -27,7 +27,7 @@ type HistoryOptions struct {
 }
 
 // RunHistoryList renders the most-recent N entries (default 20).
-func RunHistoryList(opts HistoryOptions, stdout, _ io.Writer) error {
+func RunHistoryList(opts HistoryOptions, stdout, stderr io.Writer) error {
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
 		return err
@@ -41,15 +41,6 @@ func RunHistoryList(opts HistoryOptions, stdout, _ io.Writer) error {
 		limit = 20
 	}
 
-	entries, err := history.Read(cfg.History.Path)
-	if err != nil {
-		return apperrors.Config("history.error.read_failed", err).WithCause(err)
-	}
-	if len(entries) == 0 {
-		fmt.Fprintln(stdout, i18n.T("history.empty"))
-		return nil
-	}
-
 	var sinceTime time.Time
 	if opts.Since != "" {
 		t, err := parseSinceTimestamp(opts.Since)
@@ -60,36 +51,18 @@ func RunHistoryList(opts HistoryOptions, stdout, _ io.Writer) error {
 	}
 	grep := strings.ToLower(opts.Grep)
 
-	filtered := make([]history.Entry, 0, len(entries))
-	for _, e := range entries {
-		if !sinceTime.IsZero() {
-			t, err := time.Parse(time.RFC3339Nano, e.Timestamp)
-			if err != nil {
-				continue
-			}
-			if t.Before(sinceTime) {
-				continue
-			}
-		}
-		if grep != "" && !strings.Contains(strings.ToLower(e.UserPrompt), grep) {
-			continue
-		}
-		filtered = append(filtered, e)
-	}
-
-	if len(filtered) == 0 {
-		fmt.Fprintln(stdout, i18n.T("history.error.no_entries_match"))
-		return nil
-	}
-
-	// Take the last `limit` entries, render newest-first.
-	if len(filtered) > limit {
-		filtered = filtered[len(filtered)-limit:]
-	}
 	nowAt := now()
-	rows := make([]ui.HistoryRow, 0, len(filtered))
-	for i := len(filtered) - 1; i >= 0; i-- {
-		entry := filtered[i]
+	var rows []ui.HistoryRow
+	report, err := history.ScanNewest(cfg.History.Path, func(entry history.Entry) bool {
+		if !sinceTime.IsZero() {
+			t, err := time.Parse(time.RFC3339Nano, entry.Timestamp)
+			if err != nil || t.Before(sinceTime) {
+				return true
+			}
+		}
+		if grep != "" && !strings.Contains(strings.ToLower(entry.UserPrompt), grep) {
+			return true
+		}
 		rows = append(rows, ui.HistoryRow{
 			When:     FormatRelativeTime(entry.Timestamp, nowAt),
 			ID:       shortHistoryID(entry.ID),
@@ -98,8 +71,29 @@ func RunHistoryList(opts HistoryOptions, stdout, _ io.Writer) error {
 			Prompt:   truncate(entry.UserPrompt, 80),
 			Tone:     decisionTone(entry.Decision),
 		})
+		return len(rows) < limit
+	})
+	if err := checkHistoryRead(report, err, stderr); err != nil {
+		return err
 	}
-	fmt.Fprintln(stdout, ui.RenderHistoryTable(rows, opts.Styled))
+	switch {
+	case report.Valid == 0 && report.Skipped == 0:
+		fmt.Fprintln(stdout, i18n.T("history.empty"))
+	case len(rows) == 0:
+		fmt.Fprintln(stdout, i18n.T("history.error.no_entries_match"))
+	default:
+		fmt.Fprintln(stdout, ui.RenderHistoryTable(rows, opts.Styled))
+	}
+	return nil
+}
+
+func checkHistoryRead(report history.ScanReport, err error, stderr io.Writer) error {
+	if err != nil {
+		return apperrors.Config("history.error.read_failed", redact.Text(err.Error())).WithCause(err)
+	}
+	if report.Skipped > 0 {
+		fmt.Fprintln(stderr, i18n.T("history.warning.skipped", report.Skipped, report.FirstInvalidLine))
+	}
 	return nil
 }
 
@@ -117,26 +111,28 @@ func decisionTone(decision history.Decision) string {
 }
 
 // RunHistoryShow renders one entry by ID or unambiguous prefix.
-func RunHistoryShow(opts HistoryOptions, id string, stdout, _ io.Writer) error {
+func RunHistoryShow(opts HistoryOptions, id string, stdout, stderr io.Writer) error {
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
 		return err
 	}
-	entries, err := history.Read(cfg.History.Path)
-	if err != nil {
-		return apperrors.Config("history.error.read_failed", err).WithCause(err)
-	}
-	var matches []history.Entry
-	for _, e := range entries {
-		if historyIDMatches(e.ID, id) {
-			matches = append(matches, e)
+	var match history.Entry
+	matches := 0
+	report, err := history.ScanNewest(cfg.History.Path, func(entry history.Entry) bool {
+		if historyIDMatches(entry.ID, id) {
+			matches++
+			match = entry
 		}
+		return matches < 2
+	})
+	if err := checkHistoryRead(report, err, stderr); err != nil {
+		return err
 	}
-	switch len(matches) {
+	switch matches {
 	case 0:
 		return apperrors.Usage("history.error.not_found", id)
 	case 1:
-		body, _ := json.MarshalIndent(matches[0], "", "  ")
+		body, _ := json.MarshalIndent(match, "", "  ")
 		fmt.Fprintln(stdout, redact.Text(string(body)))
 		return nil
 	default:

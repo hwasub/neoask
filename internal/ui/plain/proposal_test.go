@@ -154,3 +154,10 @@ func TestRenderAnswerFormatsCitationsAndWarnings(t *testing.T) {
 	assert.Contains(t, out, i18n.T("ui.plain.section.citations"))
 	assert.Contains(t, out, i18n.T("ui.plain.section.warnings"))
 }
+
+func TestAnswerShowsTruncatedInputAlongsideModelSummary(t *testing.T) {
+	summary := "Log excerpt"
+	output := RenderAnswer(&llm.AnswerResponse{InputSummary: &summary}, &llm.StdinContext{Present: true, Truncated: true, Bytes: 65536})
+	assert.Contains(t, output, summary)
+	assert.Contains(t, output, i18n.T("ui.plain.proposal.stdin_truncated_suffix"))
+}

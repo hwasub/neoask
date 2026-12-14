@@ -151,7 +151,7 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 	}
 	if handled.kind == "answer" {
 		fmt.Fprintln(runtime.Output, runtime.Renderer(&state.proposal, nil, append(append([]FollowUpNote{}, state.followUpNotes...), handled.note)))
-		return stepResult{done: true}, nil
+		return finishCommand(state, nil)
 	}
 	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceClarification, clarification)
 	return stepResult{state: resetForNewProposal(state, handled.proposal, handled.session)}, nil
@@ -187,7 +187,9 @@ func handlePlaceholderDecision(ctx context.Context, runtime *Runtime, state comm
 			proposal,
 		)
 		state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidencePlaceholder, "filled placeholders: "+joinPlaceholderNames(values))
-		return stepResult{state: resetForNewProposal(state, proposal, newSession)}, nil
+		next := resetForNewProposal(state, proposal, newSession)
+		next.returnProposal = state.returnProposal
+		return stepResult{state: next}, nil
 	case DecisionEdit:
 		return handleEditDecision(ctx, runtime, state)
 	case DecisionRunAlternative:
@@ -199,7 +201,7 @@ func handlePlaceholderDecision(ctx context.Context, runtime *Runtime, state comm
 			Proposal: &state.proposal,
 			Decision: history.DecisionCancelled,
 		}))
-		return stepResult{done: true}, err
+		return finishCommand(state, err)
 	}
 }
 
@@ -234,6 +236,9 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 			Classification: classification,
 			Decision:       history.DecisionCancelled,
 		}))
+		if err == nil && classification.Verdict == classifier.VerdictError {
+			err = apperrors.ReportedExit(1)
+		}
 		return stepResult{done: true}, err
 	}
 
@@ -271,6 +276,10 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		}
 		execution, err := runtime.Execute(ctx, &state.proposal)
 		if err != nil {
+			var typed *apperrors.Error
+			if errors.As(err, &typed) {
+				return stepResult{}, typed
+			}
 			return stepResult{}, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
 		}
 		state.session = session.RecordExecution(
@@ -293,10 +302,13 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		if hErr != nil {
 			return stepResult{}, hErr
 		}
-		if executionSucceeded(execution) {
-			return stepResult{done: true}, nil
+		if execution.Signal != "" || executionSucceeded(execution) {
+			return finishCommand(state, nil)
 		}
 		failureDecision, err := runtime.PromptIO.ExecutionFailure(ctx, execution, &state.proposal)
+		if errors.Is(err, io.EOF) || apperrors.IsUserCancelled(err) {
+			return finishCommand(state, nil)
+		}
 		if err != nil {
 			return stepResult{}, err
 		}
@@ -306,7 +318,7 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 		case DecisionFollowUp:
 			return handleFollowUpDecision(ctx, runtime, state, classification)
 		default:
-			return stepResult{done: true}, nil
+			return finishCommand(state, nil)
 		}
 	case DecisionEdit:
 		return handleEditDecision(ctx, runtime, state)
@@ -337,7 +349,32 @@ func handleClassificationDecision(ctx context.Context, runtime *Runtime, state c
 			Classification: classification,
 			Decision:       dec,
 		}))
-		return stepResult{done: true}, hErr
+		return finishCommand(state, hErr)
+	}
+}
+
+func finishCommand(state commandFlowState, err error) (stepResult, error) {
+	done := stepResult{done: true}
+	last := state.session.LastExecutionResult
+	if err != nil || last == nil || executionSucceeded(last) {
+		return done, err
+	}
+	if last.ExitCode != nil && *last.ExitCode > 0 {
+		return done, apperrors.ReportedExit(*last.ExitCode)
+	}
+	switch last.Signal {
+	case "SIGHUP":
+		return done, apperrors.ReportedExit(129)
+	case "SIGINT":
+		return done, apperrors.ReportedExit(130)
+	case "SIGQUIT":
+		return done, apperrors.ReportedExit(131)
+	case "SIGKILL":
+		return done, apperrors.ReportedExit(137)
+	case "SIGTERM":
+		return done, apperrors.ReportedExit(143)
+	default:
+		return done, apperrors.ReportedExit(1)
 	}
 }
 
@@ -498,10 +535,11 @@ func handleContinuationResponse(runtime *Runtime, response llm.LLMResponse, sess
 func applyContinuation(state commandFlowState, handled continuationResult, changeKind string) commandFlowState {
 	if handled.kind == "answer" {
 		return commandFlowState{
-			proposal:      state.proposal,
-			session:       handled.session,
-			userEvidence:  append([]classifier.UserEvidence(nil), state.userEvidence...),
-			followUpNotes: append(append([]FollowUpNote{}, state.followUpNotes...), handled.note),
+			proposal:       state.proposal,
+			returnProposal: state.returnProposal,
+			session:        handled.session,
+			userEvidence:   append([]classifier.UserEvidence(nil), state.userEvidence...),
+			followUpNotes:  append(append([]FollowUpNote{}, state.followUpNotes...), handled.note),
 		}
 	}
 	if changeKind == "alternative" {

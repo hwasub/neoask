@@ -1,0 +1,7 @@
+{
+  "cli.ask.examples": "  neoask \"Find files larger than 100 MB\"\n  cat app.log | neoask --dry-run \"Suggest a command to inspect this log\"\n  cat app.log | neoask --answer \"Explain this error\"\n  neoask doctor --offline",
+  "llm.prompt.probes.remaining": "Automatic inspections remaining: %d. Never repeat an inspection. If denied, ask one clarifying question or use a placeholder.",
+  "llm.prompt.probes.disabled": "Automatic inspections are unavailable. Do not return context_request. Ask one clarifying question or use a placeholder if needed.",
+  "error.ask.context_unavailable": "The model repeated an unavailable inspection. Include the missing local details in your request.",
+  "cli.collecting_context": "Reading local context"
+}

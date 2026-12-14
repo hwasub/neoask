@@ -1,0 +1,5 @@
+{
+  "ui.shared.decision.copy": "コマンドをコピー",
+  "ui.shared.copy.requested": "コピーを要求しました（OSC 52 対応が必要）",
+  "ui.shared.copy.failed": "クリップボードへのコピーを要求できませんでした"
+}

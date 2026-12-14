@@ -63,9 +63,10 @@ func TestDoctor_DC1_OfflineNoConfig(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	outcome, err := RunDoctor(context.Background(), DoctorOptions{
-		Offline:    true,
-		ConfigPath: cfgPath,
-		LookupEnv:  func(string) (string, bool) { return "", false },
+		Offline:     true,
+		ConfigPath:  cfgPath,
+		HistoryPath: filepath.Join(tmp, "history.jsonl"),
+		LookupEnv:   func(string) (string, bool) { return "", false },
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 	out := stdout.String()
@@ -85,9 +86,10 @@ func TestDoctor_DC2_OfflineWithValidConfigAndKey(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	outcome, err := RunDoctor(context.Background(), DoctorOptions{
-		Offline:    true,
-		ConfigPath: cfgPath,
-		LookupEnv:  func(string) (string, bool) { return "sk-test", true },
+		Offline:     true,
+		ConfigPath:  cfgPath,
+		HistoryPath: filepath.Join(tmp, "history.jsonl"),
+		LookupEnv:   func(string) (string, bool) { return "sk-test", true },
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 	out := stdout.String()
@@ -103,9 +105,10 @@ func TestDoctor_DC3_OnlineBadAPIKey(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	outcome, err := RunDoctor(context.Background(), DoctorOptions{
-		Offline:    false,
-		ConfigPath: cfgPath,
-		LookupEnv:  func(string) (string, bool) { return "", false },
+		Offline:     false,
+		ConfigPath:  cfgPath,
+		HistoryPath: filepath.Join(tmp, "history.jsonl"),
+		LookupEnv:   func(string) (string, bool) { return "", false },
 		LLMBuilder: func(_ config.ModelConfig) (llm.LLMBackend, error) {
 			return &fakeBackend{ok: false, message: "OPENROUTER_API_KEY is not set"}, nil
 		},
@@ -126,9 +129,10 @@ func TestDoctor_DC4_OnlineNetworkDownDoesNotHang(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	start := time.Now()
 	outcome, err := RunDoctor(context.Background(), DoctorOptions{
-		Offline:    false,
-		ConfigPath: cfgPath,
-		LookupEnv:  func(string) (string, bool) { return "", false },
+		Offline:     false,
+		ConfigPath:  cfgPath,
+		HistoryPath: filepath.Join(tmp, "history.jsonl"),
+		LookupEnv:   func(string) (string, bool) { return "", false },
 		LLMBuilder: func(_ config.ModelConfig) (llm.LLMBackend, error) {
 			return &fakeBackend{err: fmt.Errorf("network down")}, nil
 		},
@@ -147,10 +151,11 @@ func TestDoctor_SummaryCountsAndStyledGlyphs(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	outcome, err := RunDoctor(context.Background(), DoctorOptions{
-		Offline:    true,
-		Styled:     true,
-		ConfigPath: cfgPath,
-		LookupEnv:  func(string) (string, bool) { return "sk-test", true },
+		Offline:     true,
+		Styled:      true,
+		ConfigPath:  cfgPath,
+		HistoryPath: filepath.Join(tmp, "history.jsonl"),
+		LookupEnv:   func(string) (string, bool) { return "sk-test", true },
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 	out := stdout.String()

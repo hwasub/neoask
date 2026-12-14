@@ -12,8 +12,9 @@ func RenderAnswer(answer *llm.AnswerResponse, stdin *llm.StdinContext) string {
 	var inputSummary string
 	if answer.InputSummary != nil {
 		inputSummary = *answer.InputSummary
-	} else if stdin != nil && stdin.Present {
-		inputSummary = stdinSummary(stdin)
+	}
+	if stdin != nil && stdin.Present && (inputSummary == "" || stdin.Truncated) {
+		inputSummary = strings.TrimSpace(stdinSummary(stdin) + "\n" + inputSummary)
 	}
 	if inputSummary != "" {
 		lines = append(lines, i18n.T("ui.plain.section.input"), inputSummary, "")

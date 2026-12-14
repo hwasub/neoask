@@ -3,7 +3,6 @@
   "llm.error.api_key_missing": "모델 API 키가 없습니다.\n\n원인: %s가 설정되지 않았습니다.\n\n`neoask onboard`를 실행해 제공자를 설정하세요.",
   "llm.error.schema_validation_failed": "%s",
   "llm.error.schema_validation.detail_label": "스키마 상세: %s",
-  "llm.error.schema_validation.preview_label": "제공자 출력 미리보기: %s",
   "llm.error.stream_truncated": "완전한 응답을 조립하기 전에 LLM 스트림이 끊어졌습니다.",
   "llm.error.request_failed": "LLM 요청에 실패했습니다.\n\n원인: %s",
   "llm.error.validation_failed": "모델 검증에 실패했습니다.\n\n원인: %s\n\n`neoask model`로 제공자를 구성하세요.",

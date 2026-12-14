@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/hwasub/neoask/internal/i18n"
 )
 
 func TestKindsExposeKind(t *testing.T) {
@@ -33,15 +36,37 @@ func TestFormatUserFacingAddsNextStepWhenMissing(t *testing.T) {
 func TestFormatUserFacingSkipsNextStepWhenAlreadyActionable(t *testing.T) {
 	e := Execution("error.next_step.execution")
 	out := FormatUserFacing(e)
-	occurrences := strings.Count(out, "Inspect the command output")
-	assert.Equal(t, 1, occurrences)
+	assert.Equal(t, i18n.T("error.next_step.execution"), out)
 }
 
-func TestFormatUserFacingApiKeyMissingPointsAtOnboardOnce(t *testing.T) {
-	e := LLM("llm.error.api_key_missing", "OPENROUTER_API_KEY")
-	out := FormatUserFacing(e)
-	assert.Contains(t, out, "neoask onboard")
-	assert.Equal(t, 1, strings.Count(out, "Run `neoask"))
+func TestFormatUserFacingLocalizesNextStepsOnce(t *testing.T) {
+	locale := i18n.Locale()
+	t.Cleanup(func() { require.NoError(t, i18n.Load(locale)) })
+	for _, lang := range []string{"en", "ko", "ja"} {
+		t.Run(lang, func(t *testing.T) {
+			require.NoError(t, i18n.Load(lang))
+			for _, tc := range []struct {
+				err  error
+				want string
+			}{
+				{LLM("llm.error.api_key_missing", "OPENROUTER_API_KEY"), "neoask onboard"},
+				{LLM("llm.error.validation_failed", "timeout"), "neoask model"},
+				{LLM("llm.error.request_failed", "timeout"), "neoask doctor"},
+				{Config("history.error.read_failed", "EOF"), "neoask doctor"},
+				{Schema("error.config.ui_mode_invalid"), "neoask onboard"},
+				{Config("config.error.unknown_key", "oops", "ui.mode"), ""},
+				{LLM("error.ask.context_probe_limit", 3), ""},
+			} {
+				out := FormatUserFacing(tc.err)
+				if tc.want != "" {
+					assert.Equal(t, 1, strings.Count(out, tc.want), out)
+				}
+				if tc.want != "neoask onboard" {
+					assert.NotContains(t, out, "neoask onboard")
+				}
+			}
+		})
+	}
 }
 
 func TestUsageErrorsHaveNoNextStep(t *testing.T) {

@@ -13,6 +13,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+
 	"github.com/hwasub/neoask/internal/config"
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/i18n"
@@ -21,8 +24,6 @@ import (
 )
 
 const (
-	schemaCauseTailBytes     = 400
-	schemaPreviewTailBytes   = 200
 	validationProbeMaxTokens = 128
 	validationProbePrompt    = "Reply with only OK."
 )
@@ -35,10 +36,6 @@ type AdapterValidationResult[T any] struct {
 	Err   error
 }
 
-// DebugEmitter is the per-adapter debug callback: phase + message + optional
-// structured data.
-type DebugEmitter func(phase, message string, data any)
-
 // SchemaRepairOptions bundles every knob requestAndValidateWithRepair needs.
 //
 // `Request` is invoked once with InitialInput and (on first failure) again
@@ -46,17 +43,12 @@ type DebugEmitter func(phase, message string, data any)
 // message. `Validate` re-validates the assembled provider output against the
 // expected schema and returns the typed result on success.
 type SchemaRepairOptions[TInput any, TOutput any, TValue any] struct {
-	Provider             string
-	Model                string
-	InitialInput         TInput
-	RepairInput          TInput
-	Request              func(ctx context.Context, in TInput) (TOutput, error)
-	Validate             func(out TOutput) AdapterValidationResult[TValue]
-	FirstFailureMessage  string
-	RepairFailureMessage string
-	FinalFailureMessage  string
-	Debug                DebugEmitter
-	SummarizeOutput      func(out TOutput) any
+	Provider     string
+	Model        string
+	InitialInput TInput
+	RepairInput  TInput
+	Request      func(ctx context.Context, in TInput) (TOutput, error)
+	Validate     func(out TOutput) AdapterValidationResult[TValue]
 }
 
 // RequestAndValidateWithRepair runs Request once; on validation failure it
@@ -76,9 +68,8 @@ func RequestAndValidateWithRepair[TInput any, TOutput any, TValue any](
 	if firstResult.OK {
 		return firstResult.Value, nil
 	}
-	emitValidationDebug(opts.Debug, opts.FirstFailureMessage, firstResult.Err, first, opts.SummarizeOutput)
 
-	second, err := opts.Request(ctx, opts.RepairInput)
+	second, err := opts.Request(context.WithValue(ctx, retryKey{}, llm.SchemaRetry), opts.RepairInput)
 	if err != nil {
 		return zero, err
 	}
@@ -86,70 +77,26 @@ func RequestAndValidateWithRepair[TInput any, TOutput any, TValue any](
 	if secondResult.OK {
 		return secondResult.Value, nil
 	}
-	emitValidationDebug(opts.Debug, opts.RepairFailureMessage, secondResult.Err, second, opts.SummarizeOutput)
-
-	finalMsg := composeSchemaFailureMessage(opts.FinalFailureMessage, secondResult.Err, opts.SummarizeOutput, second)
+	message := i18n.T("diagnostics.schema_failure")
+	var validation *jsonschema.ValidationError
+	if errors.As(secondResult.Err, &validation) {
+		// Only schema-defined field names may be printed. The validator's full
+		// error can contain values copied from the model response.
+		for len(validation.Causes) != 0 {
+			validation = validation.Causes[0]
+		}
+		if required, ok := validation.ErrorKind.(*kind.Required); ok {
+			detail := i18n.T("diagnostics.missing", strings.Join(required.Missing, ", "))
+			message += "\n" + i18n.T("llm.error.schema_validation.detail_label", detail)
+		}
+	}
+	if out, ok := any(second).(providerOutput); ok && out.Dropped != 0 {
+		message += fmt.Sprintf(" (sse_drops=%d)", out.Dropped)
+	}
 	return zero, llm.WithProviderModel(
-		llm.NewSchemaError("llm.error.schema_validation_failed", finalMsg),
+		llm.NewSchemaError("llm.error.schema_validation_failed", message),
 		opts.Provider, opts.Model,
 	).WithCause(secondResult.Err)
-}
-
-// composeSchemaFailureMessage builds the user-facing message for a final
-// schema-validation failure. The base message is augmented with the (redacted,
-// bounded) schema-validator error and a (redacted, bounded) tail of the
-// provider output so users have something actionable beyond "invalid output".
-func composeSchemaFailureMessage[TOutput any](base string, cause error, summarize func(TOutput) any, output TOutput) string {
-	parts := []string{base}
-	if cause != nil {
-		detail := redact.Text(redact.TruncateUTF8(cause.Error(), schemaCauseTailBytes))
-		if detail != "" {
-			parts = append(parts, "", i18n.T("llm.error.schema_validation.detail_label", detail))
-		}
-	}
-	if summarize != nil {
-		if preview := outputPreview(summarize(output)); preview != "" {
-			parts = append(parts, i18n.T("llm.error.schema_validation.preview_label", preview))
-		}
-	}
-	return strings.Join(parts, "\n")
-}
-
-func outputPreview(summary any) string {
-	if summary == nil {
-		return ""
-	}
-	blob, err := json.Marshal(summary)
-	if err != nil {
-		return ""
-	}
-	return redact.Text(redact.TruncateUTF8(string(blob), schemaPreviewTailBytes))
-}
-
-func emitValidationDebug[TOutput any](
-	debug DebugEmitter,
-	message string,
-	err error,
-	output TOutput,
-	summarize func(TOutput) any,
-) {
-	if debug == nil {
-		return
-	}
-	data := map[string]any{
-		"error": errorMessage(err),
-	}
-	if summarize != nil {
-		data["output"] = summarize(output)
-	}
-	debug("validation", message, data)
-}
-
-func errorMessage(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // WithTransientRetry runs op once; on a transient error (network, timeout,
@@ -169,7 +116,7 @@ func WithTransientRetry[T any](
 	if IsAuthError(err) || !IsTransientError(err) {
 		return zero, mapError(err)
 	}
-	value, err = op(ctx)
+	value, err = op(context.WithValue(ctx, retryKey{}, llm.TransientRetry))
 	if err == nil {
 		return value, nil
 	}
@@ -186,19 +133,14 @@ type HTTPStatusCarrier interface {
 }
 
 type httpStatusError struct {
-	status int
-	cause  error
+	schemaRejected bool
+	status         int
+	cause          error
 }
 
-// NewHTTPStatusError attaches an HTTP status to an underlying error so the
-// retry helper can introspect it. The error's message comes from the cause.
-func NewHTTPStatusError(status int, cause error) error {
-	return &httpStatusError{status: status, cause: cause}
-}
-
-func (e *httpStatusError) Error() string     { return e.cause.Error() }
-func (e *httpStatusError) Unwrap() error     { return e.cause }
-func (e *httpStatusError) HTTPStatus() int   { return e.status }
+func (e *httpStatusError) Error() string   { return e.cause.Error() }
+func (e *httpStatusError) Unwrap() error   { return e.cause }
+func (e *httpStatusError) HTTPStatus() int { return e.status }
 
 // IsAuthError reports whether err carries a 401 or 403 status.
 func IsAuthError(err error) bool {
@@ -220,12 +162,12 @@ func IsTransientError(err error) bool {
 	if status, ok := errorStatus(err); ok {
 		return status == 408 || status == 409 || status == 429 || status >= 500
 	}
-	msg := err.Error()
-	if matchTransient.MatchString(msg) {
-		return true
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		if matchTransient.MatchString(cause.Error()) {
+			return true
+		}
 	}
-	// Go net.OpError values are detected via the error-message regex above.
-	return false
+	return requestTimedOut(err)
 }
 
 var matchTransient = regexp.MustCompile(`(?i)timeout|network|temporar`)

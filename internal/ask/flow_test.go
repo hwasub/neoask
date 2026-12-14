@@ -3,6 +3,7 @@ package ask
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
+	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/llm"
@@ -451,6 +453,58 @@ func TestSaferAlternativeCanReturnToOriginalCommand(t *testing.T) {
 	assert.Equal(t, "rm -rf /", h.prompt.lastDecisionProposal.Command)
 }
 
+func TestExecutionSetupErrorRetainsOriginalReason(t *testing.T) {
+	h := newHarness()
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	failure := apperrors.Execution("error.ask.execution_failed", "executable missing")
+	h.runtime.Execute = func(context.Context, *llm.CommandProposal) (*executor.ExecutionResult, error) {
+		return nil, failure
+	}
+	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+	require.Same(t, failure, err)
+	assert.Empty(t, h.history)
+}
+
+func TestExecutionFailureReportsChildStatusAfterRecording(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		signal    string
+		promptErr error
+		want      apperrors.ReportedExit
+	}{
+		{name: "close", want: 42},
+		{name: "end of input", promptErr: io.EOF, want: 42},
+		{name: "cancel", promptErr: apperrors.UserCancelled(""), want: 42},
+		{name: "interrupt", signal: "SIGINT", want: 130},
+		{name: "termination", signal: "SIGTERM", want: 143},
+		{name: "unknown signal", signal: "unknown", want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness()
+			h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+			h.prompt.failureDecisions = []scriptedDecision{{decision: Decision{Type: DecisionCancel}, err: tc.promptErr}}
+			h.runtime.Execute = func(_ context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error) {
+				result := &executor.ExecutionResult{Command: proposal.Command, Signal: tc.signal}
+				if tc.signal == "" {
+					code := 42
+					result.ExitCode = &code
+				}
+				return result, nil
+			}
+			err := RunCommandMode(context.Background(), h.runtime, basicProposal("false"))
+			require.ErrorIs(t, err, tc.want)
+			require.Len(t, h.history, 1)
+			assert.Equal(t, history.DecisionRan, h.history[0].Decision)
+			require.NotNil(t, h.history[0].Execution)
+			assert.Equal(t, tc.signal, h.history[0].Execution.Signal)
+			if tc.signal != "" {
+				assert.Nil(t, h.history[0].Execution.ExitCode)
+				assert.Len(t, h.prompt.failureDecisions, 1)
+			}
+		})
+	}
+}
+
 func TestExecutionFailureCanBeEditedAndRetried(t *testing.T) {
 	h := newHarness()
 	h.safety.queue = []safety.SafetyCheckResult{
@@ -501,7 +555,7 @@ func TestExecutionFailureFollowUpRefreshesContextAndIncludesExecution(t *testing
 	}
 
 	err := RunCommandMode(context.Background(), h.runtime, basicProposal("false"))
-	require.NoError(t, err)
+	require.ErrorIs(t, err, apperrors.ReportedExit(2))
 	require.Len(t, h.llm.conversationInputs, 1)
 	input := h.llm.conversationInputs[0]
 	assert.Equal(t, "2026-07-19T03:34:56Z", input.Context.CapturedAt)
@@ -618,6 +672,30 @@ func TestFL12DryRunCancels(t *testing.T) {
 	require.Len(t, h.history, 1)
 	assert.Equal(t, history.DecisionCancelled, h.history[0].Decision)
 	assert.Equal(t, 0, h.prompt.decisionCalls)
+}
+
+func TestDryRunReviewErrorReturnsFailureUnlessNativeBlockIsFinal(t *testing.T) {
+	for _, verdict := range []safety.SafetyVerdict{safety.VerdictAllow, safety.VerdictBlock} {
+		t.Run(string(verdict), func(t *testing.T) {
+			h := newHarness()
+			h.runtime.Options.DryRun = true
+			h.safety.queue = []safety.SafetyCheckResult{{Verdict: verdict, Source: "stub"}}
+			h.llm.reviewErrors = []error{errors.New("review unavailable")}
+			err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+			require.Len(t, h.history, 1)
+			require.NotNil(t, h.history[0].Classification)
+			if verdict == safety.VerdictBlock {
+				require.NoError(t, err)
+				assert.Equal(t, classifier.VerdictBlock, h.history[0].Classification.Verdict)
+			} else {
+				require.ErrorIs(t, err, apperrors.ReportedExit(1))
+				assert.Equal(t, classifier.VerdictError, h.history[0].Classification.Verdict)
+			}
+			assert.Empty(t, h.executions)
+			assert.Zero(t, h.prompt.decisionCalls)
+			assert.Equal(t, history.DecisionCancelled, h.history[0].Decision)
+		})
+	}
 }
 
 // FL13: cancel → history records cancelled.

@@ -1,21 +1,29 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/hwasub/neoask/internal/cli"
 	apperrors "github.com/hwasub/neoask/internal/errors"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 func main() {
 	if err := cli.Execute(); err != nil {
-		if cli.IsSafetyVerdictBlocking(err) || cli.IsDoctorFailure(err) {
-			// `safety check` / `doctor` already rendered their result to
-			// stdout; we just need a non-zero exit.
-			os.Exit(1)
-		}
-		fmt.Fprintln(os.Stderr, apperrors.FormatUserFacing(err))
-		os.Exit(1)
+		os.Exit(reportFailure(os.Stderr, err))
 	}
+}
+
+func reportFailure(stderr io.Writer, err error) int {
+	var status apperrors.ReportedExit
+	if errors.As(err, &status) {
+		return int(status)
+	}
+	if !cli.IsSafetyVerdictBlocking(err) && !cli.IsDoctorFailure(err) {
+		fmt.Fprintln(stderr, redact.Text(apperrors.FormatUserFacing(err)))
+	}
+	return 1
 }

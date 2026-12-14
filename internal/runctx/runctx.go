@@ -5,7 +5,6 @@
 package runctx
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,10 +74,11 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 		cwd = wd
 	}
 	cwdExists := dirExists(cwd)
-	cwdWritable := cwdExists && dirWritable(cwd)
-
+	var cwdWritable *bool
 	var markers []string
 	if cfg.Enabled {
+		writable := cwdExists && dirWritable(cwd)
+		cwdWritable = &writable
 		markers = detectProjectMarkers(cwd)
 	}
 
@@ -197,65 +197,26 @@ func ReadStdin(cfg config.StdinConfig, opts ReadStdinOptions) (llm.StdinContext,
 		}
 		r = os.Stdin
 	}
-	var buf bytes.Buffer
-	bytesRead := 0
-	truncated := false
-	tmp := make([]byte, 4096)
-	for {
-		n, err := r.Read(tmp)
-		if n > 0 {
-			bytesRead += n
-			remaining := cfg.MaxBytes - buf.Len()
-			if remaining > 0 {
-				if n <= remaining {
-					buf.Write(tmp[:n])
-				} else {
-					buf.Write(tmp[:remaining])
-					truncated = true
-				}
-			} else {
-				truncated = true
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			return llm.StdinContext{}, err
-		}
+	// One extra byte distinguishes a full buffer from a truncated stream without waiting for EOF.
+	data, err := io.ReadAll(io.LimitReader(r, int64(cfg.MaxBytes)+1))
+	if err != nil || len(data) == 0 {
+		return llm.StdinContext{}, err
 	}
-	decoded := buf.String()
-	preview := redact.TruncateUTF8(redact.Text(decoded), cfg.HistoryPreviewBytes)
-	out := llm.StdinContext{
-		Present:        bytesRead > 0,
-		Bytes:          bytesRead,
-		Truncated:      truncated,
-		ContentPreview: preview,
-	}
-	if bytesRead > 0 {
-		c := decoded
-		out.Content = &c
-	}
-	if truncated {
-		notice := "stdin exceeded " + strconv.Itoa(cfg.MaxBytes) + " bytes and was truncated."
-		out.Notice = &notice
-	}
-	return out, nil
+	content := strings.ToValidUTF8(redact.TruncateUTF8(string(data), cfg.MaxBytes), "?")
+	return llm.StdinContext{
+		Present:        true,
+		Bytes:          len(content),
+		Truncated:      len(data) > cfg.MaxBytes,
+		ContentPreview: redact.TruncateUTF8(redact.Text(content), cfg.HistoryPreviewBytes),
+		Content:        &content,
+	}, nil
 }
 
 func detectProjectMarkers(cwd string) []string {
-	entries, err := os.ReadDir(cwd)
-	if err != nil {
-		return nil
-	}
-	have := make(map[string]struct{}, len(entries))
-	for _, e := range entries {
-		have[e.Name()] = struct{}{}
-	}
 	out := make([]string, 0, len(projectMarkers))
-	for _, m := range projectMarkers {
-		if _, ok := have[m]; ok {
-			out = append(out, m)
+	for _, marker := range projectMarkers {
+		if _, err := os.Lstat(filepath.Join(cwd, marker)); err == nil {
+			out = append(out, marker)
 		}
 	}
 	return out
@@ -392,13 +353,24 @@ func readBoundedPackageScripts(path string) map[string]string {
 	return out
 }
 
+type contextOutput struct{ data []byte }
+
+func (w *contextOutput) Write(p []byte) (int, error) {
+	const limit = 16 * 1024
+	w.data = append(w.data, p[:min(len(p), limit-len(w.data))]...)
+	return len(p), nil
+}
+
 // realExec is the default ExecFunc — runs the child via os/exec.
 func realExec(ctx context.Context, cwd, name string, args ...string) ([]byte, int, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
-	out, err := cmd.Output()
+	var capture contextOutput
+	cmd.Stdout = &capture
+	err := cmd.Run()
+	out := capture.data
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {

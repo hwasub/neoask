@@ -22,6 +22,7 @@
   "ui.shared.decision.edit_retry": "수정 후 재시도",
   "ui.shared.decision.close": "닫기",
   "ui.shared.execution.completed": "완료 · 종료 코드 %s · %s",
+  "ui.shared.execution.signal": "%s 신호로 종료 · %s",
   "ui.shared.execution.failed": "실패 · 종료 코드 %s · %s",
   "ui.shared.confirmation.heading": "이 명령을 정말 실행할까요?",
   "ui.shared.confirmation.warning": "이 작업은 파괴적이거나 되돌릴 수 없을 수 있습니다.",

@@ -19,6 +19,7 @@ import (
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
 	"github.com/hwasub/neoask/internal/ui/plain"
 	"github.com/hwasub/neoask/internal/ui/rich"
 )
@@ -89,7 +90,11 @@ func buildPlain(opts SelectOptions) (
 	func(*llm.AnswerResponse) string,
 	Mode,
 ) {
-	plainIO := plain.New(opts.Stdin, opts.Stderr)
+	newPrompt := plain.New
+	if opts.Interactive() {
+		newPrompt = plain.NewInteractive
+	}
+	plainIO := newPrompt(opts.Stdin, opts.Stderr)
 	proposalRenderer := func(proposal *llm.CommandProposal, notes []ask.FollowUpNote, _ *ask.CommandChange) string {
 		return plain.RenderProposal(proposal, nil, opts.StdinCtx, notes)
 	}
@@ -101,7 +106,7 @@ func buildPlain(opts SelectOptions) (
 		return plain.RenderClassification(*result)
 	}
 	answerRenderer := func(answer *llm.AnswerResponse) string {
-		return plain.RenderAnswer(answer, nil)
+		return plain.RenderAnswer(answer, opts.StdinCtx)
 	}
 	return plainIO, proposalRenderer, renderer, answerRenderer, ModePlain
 }
@@ -118,20 +123,10 @@ func useRichUI(opts SelectOptions) bool {
 	if opts.UI.Mode == "plain" {
 		return false
 	}
-	if opts.Env != nil {
-		if v := opts.Env["CI"]; v != "" && v != "false" {
-			return false
-		}
-		if v := opts.Env["GITHUB_ACTIONS"]; v != "" && v != "false" {
-			return false
-		}
-		if opts.Env["TERM"] == "dumb" {
-			return false
-		}
-	}
-	tty := opts.StdinIsTTY && opts.StdoutIsTTY && opts.StderrIsTTY
-	if !tty {
-		return false
-	}
-	return opts.UI.Mode == "rich" || opts.Rich || opts.UI.Mode == "auto" || opts.UI.Mode == ""
+	return opts.Interactive() && (opts.UI.Mode == "rich" || opts.Rich || opts.UI.Mode == "auto" || opts.UI.Mode == "")
+}
+
+func (opts SelectOptions) Interactive() bool {
+	return opts.StdinIsTTY && opts.StdoutIsTTY && opts.StderrIsTTY &&
+		!platform.IsCI(opts.Env) && opts.Env["TERM"] != "dumb"
 }

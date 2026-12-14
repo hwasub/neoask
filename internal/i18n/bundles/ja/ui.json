@@ -22,6 +22,7 @@
   "ui.shared.decision.edit_retry": "編集して再試行",
   "ui.shared.decision.close": "閉じる",
   "ui.shared.execution.completed": "完了 · 終了コード %s · %s",
+  "ui.shared.execution.signal": "%s シグナルで終了 · %s",
   "ui.shared.execution.failed": "失敗 · 終了コード %s · %s",
   "ui.shared.confirmation.heading": "このコマンドを本当に実行しますか?",
   "ui.shared.confirmation.warning": "この操作は破壊的、または元に戻せない可能性があります。",

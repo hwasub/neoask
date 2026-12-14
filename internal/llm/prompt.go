@@ -103,6 +103,12 @@ func buildRawConversationMessages(input ConversationInput) []PromptMessage {
 		system = BuildContinuationSystemInstruction()
 	}
 
+	if input.RemainingContextProbes > 0 {
+		system += "\n" + i18n.T("llm.prompt.probes.remaining", input.RemainingContextProbes)
+	} else {
+		system += "\n" + i18n.T("llm.prompt.probes.disabled")
+	}
+
 	contextPayload := map[string]any{
 		"cwd":                      input.Cwd,
 		"os":                       input.OS,
@@ -211,19 +217,14 @@ func SchemaRepairInstruction() PromptMessage {
 	}
 }
 
-// buildStdinPayload returns `{ "present": false }` when stdin is absent.
-// Otherwise it includes the byte count, truncation flag, and a UTF-8-bounded
-// content slice (preview length + 65 536 cap).
 func buildStdinPayload(stdin *StdinContext) any {
 	if stdin == nil || !stdin.Present {
 		return map[string]any{"present": false}
 	}
-	source := stdin.ContentPreview
+	content := stdin.ContentPreview
 	if stdin.Content != nil {
-		source = *stdin.Content
+		content = *stdin.Content
 	}
-	cap := len(stdin.ContentPreview) + 65536
-	content := redact.TruncateUTF8(source, cap)
 	return map[string]any{
 		"bytes":     stdin.Bytes,
 		"truncated": stdin.Truncated,

@@ -3,7 +3,6 @@
   "llm.error.api_key_missing": "モデル API キーがありません。\n\n理由: %s が設定されていません。\n\n`neoask onboard` でプロバイダを設定してください。",
   "llm.error.schema_validation_failed": "%s",
   "llm.error.schema_validation.detail_label": "スキーマ詳細: %s",
-  "llm.error.schema_validation.preview_label": "プロバイダ出力プレビュー: %s",
   "llm.error.stream_truncated": "完全な応答を組み立てる前に LLM ストリームが途切れました。",
   "llm.error.request_failed": "LLM リクエストに失敗しました。\n\n理由: %s",
   "llm.error.validation_failed": "モデル検証に失敗しました。\n\n理由: %s\n\n`neoask model` でプロバイダを設定してください。",

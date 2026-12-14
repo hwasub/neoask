@@ -50,6 +50,8 @@ type Runtime struct {
 	NewConfirmationChallenge func() (ConfirmationChallenge, error)
 	SecretDisclosureGate     *SecretDisclosureGate
 	AutoContextEnabled       bool
+	probeCount               int
+	seenProbes               map[string]struct{}
 	ExecuteContextProbe      func(ctx context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error)
 
 	// ProposalRenderer renders a validated proposal before classification.

@@ -25,6 +25,7 @@ Run this command?
     Edit command
     Ask for safer alternative
     Ask a follow-up
+    Copy command
     Cancel
 ```
 
@@ -127,6 +128,30 @@ before the unchanged numeric confirmation gate opens. Set `ui.mouse=off` to
 prefer native terminal text selection and inline prompts, or choose
 `ui.mouse=auto|on`. Runtime language is controlled by
 `ui.language=auto|en|ko|ja`; `auto` checks `LC_ALL`, `LC_MESSAGES`, then `LANG`.
+
+## Preview commands and inspect logs
+
+```sh
+neoask "find files larger than 100 MB"
+cat app.log | neoask --dry-run "suggest a command to investigate this log"
+cat app.log | neoask --answer "explain the last error"
+neoask doctor --offline
+```
+
+- `--dry-run` requests a proposal and reviews concrete commands. It skips execution and automatic inspections. A review error exits with status 1. A completed warning or block still produces a preview.
+- `--answer` asks the model for an explanation without an execution prompt. Only `doctor --offline` in these examples skips all model calls.
+- Piped data is context. To approve an execution with a pipe, keep stdout and stderr on the terminal. Outside CI, neoask reads decisions from the controlling terminal. Without one, use a preview or answer. Piped previews and answers redact suspected secrets automatically. Use `--no-stdin` to reserve stdin for decisions.
+- `stdin.maxBytes` limits captured input to 64 KiB by default. When more arrives, neoask marks the truncated input and closes the pipe. `stdin.historyPreviewBytes` only limits the saved preview.
+- On an interactive terminal, **Copy command** requests clipboard access via OSC 52 and returns to the menu. In rich mode press **C**, then **Enter**. Copy appears for single-line `allow` commands without control characters, suspected secrets or a numeric challenge. Terminal support is required.
+- Closing after a failed command returns the child's exit status. An interrupt returns 130. A successful retry or cancelling before execution returns 0.
+
+## Diagnose a request
+
+Add `--verbose` to print request numbers, phases, retries, HTTP status, elapsed time and provider-reported token counts to stderr. Request and response bodies stay out of diagnostics.
+
+Use `neoask config set context.enabled false` to disable project discovery, Git collection and automatic inspections. CI, a non-terminal stream and `TERM=dumb` also prevent automatic inspections. A nonempty `CI` or `GITHUB_ACTIONS` value other than `false` counts as CI.
+
+`neoask history --limit 20` reads recent entries first. If it encounters damaged rows it shows readable entries and warns on stderr. Run `neoask doctor --offline` to check the full history without changing it.
 
 ## Build from source
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 )
 
@@ -35,7 +36,7 @@ type providerOutput struct {
 	Tool any
 	// Dropped is the number of SSE delta payloads that failed to parse as
 	// JSON during stream assembly. Non-zero values are surfaced via the
-	// schema-repair debug emitter so a stream-corruption case is
+	// final schema error so a stream-corruption case is
 	// distinguishable from a model that emitted bad structured output.
 	Dropped int
 }
@@ -91,23 +92,20 @@ func (a *OpenAICompatibleAdapter) Model() string { return a.cfg.Model }
 // returned JSON against the CommandProposal schema.
 func (a *OpenAICompatibleAdapter) GenerateCommandProposal(ctx context.Context, input llm.CommandGenerationInput) (llm.CommandProposal, error) {
 	messages := llm.BuildPromptMessages(input)
-	return requestAndValidateOpenAICompatible(ctx, a, messages, proposeCommandTool, llm.ValidateCommandProposal,
-		"OpenAI-compatible provider returned invalid CommandProposal after one repair retry.")
+	return requestAndValidateOpenAICompatible(ctx, a, messages, proposeCommandTool, llm.ValidateCommandProposal)
 }
 
 // GenerateAnswer sends an answer-mode prompt and validates the returned JSON
 // against the AnswerResponse schema.
 func (a *OpenAICompatibleAdapter) GenerateAnswer(ctx context.Context, input llm.CommandGenerationInput) (llm.AnswerResponse, error) {
 	messages := llm.BuildPromptMessages(input)
-	return requestAndValidateOpenAICompatible(ctx, a, messages, answerResponseTool, llm.ValidateAnswerResponse,
-		"OpenAI-compatible provider returned invalid AnswerResponse after one repair retry.")
+	return requestAndValidateOpenAICompatible(ctx, a, messages, answerResponseTool, llm.ValidateAnswerResponse)
 }
 
 // ContinueConversation sends a multi-turn prompt and parses either a
 // CommandProposal or an AnswerResponse out of the result.
 func (a *OpenAICompatibleAdapter) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
 	messages := llm.BuildConversationMessages(input)
-	debug := a.debugEmitter()
 	opts := SchemaRepairOptions[[]llm.PromptMessage, providerOutput, llm.LLMResponse]{
 		Provider:     string(a.Provider()),
 		Model:        a.Model(),
@@ -131,19 +129,13 @@ func (a *OpenAICompatibleAdapter) ContinueConversation(ctx context.Context, inpu
 			}
 			return ValidateContinuationText(out.Text)
 		},
-		FirstFailureMessage:  "First continuation output failed schema validation; retrying with repair instruction.",
-		RepairFailureMessage: "Repaired continuation output failed schema validation.",
-		FinalFailureMessage:  "OpenAI-compatible provider returned invalid continuation output after one repair retry.",
-		Debug:                debug,
-		SummarizeOutput:      summarizeProviderOutput,
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
 }
 
 func (a *OpenAICompatibleAdapter) ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error) {
 	messages := llm.BuildClassificationMessages(input)
-	return requestAndValidateOpenAICompatible(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment,
-		"OpenAI-compatible provider returned an invalid classifier assessment after one repair retry.")
+	return requestAndValidateOpenAICompatible(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment)
 }
 
 // ValidateConfig probes the provider with a minimal request and reports OK
@@ -173,23 +165,6 @@ func (a *OpenAICompatibleAdapter) ListModels(ctx context.Context) ([]llm.ModelIn
 	return nil, nil
 }
 
-func (a *OpenAICompatibleAdapter) debugEmitter() DebugEmitter {
-	if a.debug == nil {
-		return nil
-	}
-	provider := string(a.Provider())
-	model := a.Model()
-	return func(phase, message string, data any) {
-		a.debug(llm.DebugEvent{
-			Provider: provider,
-			Model:    model,
-			Phase:    phase,
-			Message:  message,
-			Data:     data,
-		})
-	}
-}
-
 // requestOutput builds, dispatches, and decodes one chat-completions request.
 func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []llm.PromptMessage, toolName string) (providerOutput, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.TimeoutMs)*time.Millisecond)
@@ -198,12 +173,9 @@ func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []
 	if err != nil {
 		return providerOutput{}, err
 	}
-	resp, err := a.dispatch(req)
-	if err != nil {
-		return providerOutput{}, err
-	}
-	defer resp.Body.Close()
-	return a.decodeResponse(resp, toolName)
+	return dispatchModelRequest(req, a.client, a.cfg, a.debug, toolName, func(resp *http.Response, event *llm.DebugEvent) (providerOutput, error) {
+		return a.decodeResponse(resp, toolName, event)
+	})
 }
 
 func (a *OpenAICompatibleAdapter) buildHTTPRequest(ctx context.Context, messages []llm.PromptMessage, toolName string) (*http.Request, error) {
@@ -221,62 +193,18 @@ func (a *OpenAICompatibleAdapter) buildHTTPRequest(ctx context.Context, messages
 		return nil, fmt.Errorf("marshal request body: %w", err)
 	}
 
-	if emit := a.debugEmitter(); emit != nil {
-		emit("request", "Sending chat completion request.", map[string]any{
-			"url":          url,
-			"path":         requestPath(a.cfg.Capabilities, toolName),
-			"capabilities": a.cfg.Capabilities,
-			"body":         body,
-		})
-	}
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBody))
 	if err != nil {
-		return nil, fmt.Errorf("build HTTP request: %w", err)
+		return nil, transportError(a.cfg, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+a.apiKey)
 	return req, nil
 }
 
-func (a *OpenAICompatibleAdapter) dispatch(req *http.Request) (*http.Response, error) {
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return nil, llm.WithProviderModel(
-			llm.NewLLMError("llm.error.request_failed", err.Error()),
-			string(a.Provider()), a.Model(),
-		).WithCause(err)
-	}
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
-		_ = resp.Body.Close()
-		if emit := a.debugEmitter(); emit != nil {
-			emit("response", "Provider returned non-OK HTTP response.", map[string]any{
-				"status": resp.StatusCode,
-				"body":   string(body),
-			})
-		}
-		return nil, httpLLMError(string(a.Provider()), a.Model(), resp.StatusCode, string(body))
-	}
-	if emit := a.debugEmitter(); emit != nil {
-		emit("response", "Provider returned HTTP response.", map[string]any{
-			"status":      resp.StatusCode,
-			"contentType": resp.Header.Get("Content-Type"),
-		})
-	}
-	return resp, nil
-}
-
-func (a *OpenAICompatibleAdapter) decodeResponse(resp *http.Response, toolName string) (providerOutput, error) {
+func (a *OpenAICompatibleAdapter) decodeResponse(resp *http.Response, toolName string, event *llm.DebugEvent) (providerOutput, error) {
 	if a.cfg.Capabilities.Streaming && isEventStream(resp) {
-		out, err := readStreamingOutput(resp.Body, a.cfg.Capabilities.ToolUse && toolName != continueResponseTool)
-		if err != nil {
-			return providerOutput{}, err
-		}
-		if emit := a.debugEmitter(); emit != nil {
-			emit("response", "Assembled streaming provider output.", summarizeProviderOutput(out))
-		}
-		return out, nil
+		return readStreamingOutput(resp.Body, a.cfg.Capabilities.ToolUse && toolName != continueResponseTool, event)
 	}
 
 	respBody, err := io.ReadAll(resp.Body)
@@ -287,30 +215,17 @@ func (a *OpenAICompatibleAdapter) decodeResponse(resp *http.Response, toolName s
 	if err := json.Unmarshal(respBody, &responseJSON); err != nil {
 		return providerOutput{}, fmt.Errorf("parse provider JSON envelope: %w", err)
 	}
-	if emit := a.debugEmitter(); emit != nil {
-		emit("response", "Parsed JSON provider response envelope.", responseJSON)
-	}
 
+	event.Tokens = reportedTokens(getPath(responseJSON, []any{"usage"}))
 	if a.cfg.Capabilities.ToolUse && toolName != continueResponseTool {
 		toolValue, err := extractToolInput(responseJSON, toolName)
 		if err == nil {
-			out := providerOutput{Kind: "tool", Tool: toolValue}
-			if emit := a.debugEmitter(); emit != nil {
-				emit("response", "Extracted tool-call arguments.", summarizeProviderOutput(out))
-			}
-			return out, nil
-		}
-		if emit := a.debugEmitter(); emit != nil {
-			emit("response", "Tool-call arguments were missing.", map[string]any{"error": err.Error()})
+			return providerOutput{Kind: "tool", Tool: toolValue}, nil
 		}
 		return providerOutput{Kind: "text", Text: ""}, nil
 	}
 
-	out := providerOutput{Kind: "text", Text: extractTextFromResponse(responseJSON)}
-	if emit := a.debugEmitter(); emit != nil {
-		emit("response", "Extracted text content from response envelope.", summarizeProviderOutput(out))
-	}
-	return out, nil
+	return providerOutput{Kind: "text", Text: extractTextFromResponse(responseJSON)}, nil
 }
 
 // validationProbe issues a bounded completion to confirm the model accepts
@@ -330,13 +245,13 @@ func (a *OpenAICompatibleAdapter) validationProbe(ctx context.Context, cfg confi
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return err
+		return transportError(cfg, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return err
+		return transportError(cfg, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -354,9 +269,7 @@ func requestAndValidateOpenAICompatible[T any](
 	messages []llm.PromptMessage,
 	toolName string,
 	validate func(any) (T, error),
-	finalFailureMessage string,
 ) (T, error) {
-	debug := a.debugEmitter()
 	opts := SchemaRepairOptions[[]llm.PromptMessage, providerOutput, T]{
 		Provider:     string(a.Provider()),
 		Model:        a.Model(),
@@ -380,11 +293,6 @@ func requestAndValidateOpenAICompatible[T any](
 			}
 			return ValidateProviderText(out.Text, validate)
 		},
-		FirstFailureMessage:  "First provider output failed schema validation; retrying with repair instruction.",
-		RepairFailureMessage: "Repaired provider output failed schema validation.",
-		FinalFailureMessage:  finalFailureMessage,
-		Debug:                debug,
-		SummarizeOutput:      summarizeProviderOutput,
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
 }
@@ -486,47 +394,6 @@ func toolSchemaJSON(name string) []byte {
 	}
 }
 
-func summarizeProviderOutput(out providerOutput) any {
-	summary := map[string]any{}
-	if out.Kind == "tool" {
-		summary["kind"] = "tool"
-		summary["input"] = out.Tool
-	} else {
-		summary["kind"] = "text"
-		summary["text"] = out.Text
-	}
-	if out.Dropped > 0 {
-		summary["sse_drops"] = out.Dropped
-	}
-	return summary
-}
-
-func requestPath(caps config.ProviderCapabilities, toolName string) string {
-	streaming := caps.Streaming
-	if toolName == continueResponseTool {
-		if streaming {
-			return "json_object_streaming"
-		}
-		return "json_object"
-	}
-	if caps.ToolUse {
-		if streaming {
-			return "tool_use_streaming"
-		}
-		return "tool_use"
-	}
-	if caps.StructuredOutput {
-		if streaming {
-			return "json_schema_streaming"
-		}
-		return "json_schema"
-	}
-	if streaming {
-		return "json_object_streaming"
-	}
-	return "json_object"
-}
-
 // extractToolInput pulls choices[0].message.tool_calls[*] entries that match
 // `name` and decodes their `arguments` (a JSON-encoded string) into a value.
 func extractToolInput(response any, toolName string) (any, error) {
@@ -574,7 +441,7 @@ func parseToolArguments(value any) (any, error) {
 // We use bufio.Reader.ReadBytes('\n') so the buffer can grow past the default
 // 64 KB (some providers emit single chunks > 64 KB). The reader's internal
 // buffer expands as needed; the only bound is process memory.
-func readStreamingOutput(body io.Reader, toolUse bool) (providerOutput, error) {
+func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent) (providerOutput, error) {
 	reader := bufio.NewReader(body)
 	var (
 		eventBuf      bytes.Buffer
@@ -602,6 +469,9 @@ func readStreamingOutput(body io.Reader, toolUse bool) (providerOutput, error) {
 				// "model emitted invalid JSON" from "stream was corrupted".
 				droppedDeltas++
 				continue
+			}
+			if tokens := reportedTokens(getPath(parsed, []any{"usage"})); tokens != nil {
+				event.Tokens = tokens
 			}
 			text.WriteString(stringDelta(parsed, []any{"choices", 0, "delta", "content"}))
 			toolArguments.WriteString(stringDelta(parsed, []any{"choices", 0, "delta", "tool_calls", 0, "function", "arguments"}))
@@ -683,15 +553,20 @@ func httpLLMError(provider, model string, status int, body string) error {
 	var reason string
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		reason = fmt.Sprintf("authentication failed (HTTP %d)", status)
+		reason = i18n.T("diagnostics.auth", status)
 	case http.StatusRequestTimeout:
-		reason = fmt.Sprintf("timeout (HTTP %d)", status)
+		reason = fmt.Sprintf("%s (HTTP %d)", i18n.T("diagnostics.timeout"), status)
 	default:
-		reason = strings.TrimSpace(fmt.Sprintf("HTTP %d %s", status, body))
+		reason = fmt.Sprintf("HTTP %d", status)
 	}
 	err := llm.WithProviderModel(
 		llm.NewLLMError("llm.error.request_failed", reason),
 		provider, model,
 	)
-	return NewHTTPStatusError(status, err)
+	body = strings.ToLower(body)
+	return &httpStatusError{
+		status:         status,
+		cause:          err,
+		schemaRejected: strings.Contains(body, "schema") || strings.Contains(body, "responses"),
+	}
 }

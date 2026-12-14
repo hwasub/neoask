@@ -35,12 +35,15 @@ This result is advisory input to the reducer, not a direct execution permission.
 
 `context_request` is a third structured response kind alongside `command` and `answer`. It contains one command, a matching argv plan, and a reason. neoask may execute it without a Run prompt only when all of these hold:
 
-- the session is interactive, not CI, not `TERM=dumb`, and not dry-run;
+- `context.enabled` is true, stdin/stdout/stderr are terminals, `TERM` is not `dumb`, and dry-run is off;
+- `CI` and `GITHUB_ACTIONS` are both empty or `false` (case-insensitive);
 - the command is one placeholder-free argv action and its declared argv exactly matches parsed execution;
 - native classification is `allow`;
 - the LLM assessment is low-risk with `outcome=allow`;
 - the deterministic combined verdict is `allow`;
 - the request is not repeated and no more than three probes have been requested.
+
+The request budget spans follow-ups, and denied requests count toward it. The model receives the remaining budget before every proposal. When inspections are unavailable, neoask returns one denial and stops if the model asks again on the same turn.
 
 Each probe has a five-second timeout and 8 KB stdout/stderr previews. It does not inherit terminal stdin and does not stream output. Warning, blocked, error, shell-mode, repeated, or unavailable probes are returned to the proposal model as denied observations rather than executed. Probe output is never added to reviewer authorization evidence. History rows use `purpose: "context_probe"` and persist only redacted previews.
 
@@ -77,6 +80,8 @@ Classification results are bound to a SHA-256 action key covering the policy ver
 - `warn`: Run remains available but is not the default (Ask for safer alternative is). A high-risk or critical LLM assessment, or a high/critical native finding, also requires the numeric challenge before execution.
 - `block`: Run remains available but is never the default and always requires the numeric challenge; Ask for safer alternative is the default. Edit, Follow-up, Cancel, and any proposal alternatives remain available.
 - `error`: Run is absent; Retry safety check is the default. Edit, Follow-up, and Cancel remain available.
+
+Alternative choices keep the normal actions and defaults, with Back added. Copy is available only for eligible single-line allow commands in an interactive terminal. It returns to the decision menu without authorizing or executing anything.
 
 The command-mode core checks the final result again before execution and enforces numeric confirmation independently of menu rendering. Three unique two-digit numbers are shown; approval requires typing the displayed target or clicking the exact matching number in rich mode. Confirmation method is recorded, but challenge numbers are not. Confirmation does not change or erase the `block` verdict.
 

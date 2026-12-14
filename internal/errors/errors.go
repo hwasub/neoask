@@ -2,13 +2,17 @@ package errors
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/hwasub/neoask/internal/i18n"
 )
 
 type Kind string
+
+// ReportedExit carries the process status when the UI already displayed the outcome.
+type ReportedExit int
+
+func (e ReportedExit) Error() string { return i18n.T("error.exit_status", int(e)) }
 
 const (
 	KindConfig           Kind = "ConfigError"
@@ -134,8 +138,7 @@ func FormatUserFacing(err error) string {
 		if ne.model != "" {
 			lines = append(lines, i18n.T("error.label.model", ne.model))
 		}
-		next := nextStepFor(ne.kind)
-		if next != "" && !hasActionableStep(ne.message()) {
+		if next := nextStepFor(ne); next != "" {
 			lines = append(lines, "", next)
 		}
 		return strings.Join(lines, "\n")
@@ -146,23 +149,31 @@ func FormatUserFacing(err error) string {
 	return ""
 }
 
-func nextStepFor(kind Kind) string {
-	switch kind {
-	case KindConfig, KindLLM:
-		return i18n.T("error.next_step.config")
+func nextStepFor(e *Error) string {
+	if strings.HasPrefix(e.msgKey, "error.next_step.") {
+		return ""
+	}
+	switch e.kind {
+	case KindConfig:
+		if strings.HasPrefix(e.msgKey, "error.config.") || e.msgKey == "llm.error.unknown_provider" {
+			return i18n.T("error.next_step.config")
+		}
+	case KindLLM:
+		switch e.msgKey {
+		case "llm.error.request_failed", "error.ask.proposal_failed", "llm.error.stream_truncated":
+			return i18n.T("error.next_step.connection")
+		}
 	case KindSchemaValidation:
+		if strings.HasPrefix(e.msgKey, "error.config.") {
+			return i18n.T("error.next_step.config")
+		}
 		return i18n.T("error.next_step.schema")
 	case KindSafety:
 		return i18n.T("error.next_step.safety")
 	case KindExecution:
-		return i18n.T("error.next_step.execution")
-	default:
-		return ""
+		if e.msgKey == "error.ask.execution_failed" {
+			return i18n.T("error.next_step.execution")
+		}
 	}
-}
-
-var actionablePattern = regexp.MustCompile(`(?i)\b(?:Run|Inspect)\s+` + "`?" + `neoask\b|Inspect the command output`)
-
-func hasActionableStep(msg string) bool {
-	return actionablePattern.MatchString(msg)
+	return ""
 }

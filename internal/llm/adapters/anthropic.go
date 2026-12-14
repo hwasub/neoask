@@ -82,23 +82,20 @@ func (a *AnthropicAdapter) Model() string { return a.cfg.Model }
 // CommandProposal schema and validates the assembled tool input.
 func (a *AnthropicAdapter) GenerateCommandProposal(ctx context.Context, input llm.CommandGenerationInput) (llm.CommandProposal, error) {
 	messages := llm.BuildPromptMessages(input)
-	return requestAndValidateAnthropic(ctx, a, messages, proposeCommandTool, llm.ValidateCommandProposal,
-		"Anthropic returned invalid CommandProposal tool output after one repair retry.")
+	return requestAndValidateAnthropic(ctx, a, messages, proposeCommandTool, llm.ValidateCommandProposal)
 }
 
 // GenerateAnswer emits a tool-use request constrained to the AnswerResponse
 // schema and validates the assembled tool input.
 func (a *AnthropicAdapter) GenerateAnswer(ctx context.Context, input llm.CommandGenerationInput) (llm.AnswerResponse, error) {
 	messages := llm.BuildPromptMessages(input)
-	return requestAndValidateAnthropic(ctx, a, messages, answerResponseTool, llm.ValidateAnswerResponse,
-		"Anthropic returned invalid AnswerResponse tool output after one repair retry.")
+	return requestAndValidateAnthropic(ctx, a, messages, answerResponseTool, llm.ValidateAnswerResponse)
 }
 
 // ContinueConversation declares both proposal and answer tools and lets the
 // model pick one (`tool_choice: {type:"auto"}`).
 func (a *AnthropicAdapter) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
 	messages := llm.BuildConversationMessages(input)
-	debug := a.debugEmitter()
 	opts := SchemaRepairOptions[[]llm.PromptMessage, anthropicResponse, llm.LLMResponse]{
 		Provider:     string(a.Provider()),
 		Model:        a.Model(),
@@ -107,7 +104,7 @@ func (a *AnthropicAdapter) ContinueConversation(ctx context.Context, input llm.C
 		Request: func(ctx context.Context, in []llm.PromptMessage) (anthropicResponse, error) {
 			return WithTransientRetry(ctx,
 				func(ctx context.Context) (anthropicResponse, error) {
-					return a.requestContinuationTool(ctx, in)
+					return a.requestContinuationTool(ctx, in, input.RemainingContextProbes > 0)
 				},
 				func(err error) error { return NormalizeLLMError(err, string(a.Provider()), a.Model()) },
 			)
@@ -148,21 +145,13 @@ func (a *AnthropicAdapter) ContinueConversation(ctx context.Context, input llm.C
 				}
 			}
 		},
-		FirstFailureMessage:  "First continuation tool output failed schema validation; retrying with repair instruction.",
-		RepairFailureMessage: "Repaired continuation tool output failed schema validation.",
-		FinalFailureMessage:  "Anthropic returned invalid continuation tool output after one repair retry.",
-		Debug:                debug,
-		SummarizeOutput: func(r anthropicResponse) any {
-			return map[string]any{"content": r.Content}
-		},
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
 }
 
 func (a *AnthropicAdapter) ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error) {
 	messages := llm.BuildClassificationMessages(input)
-	return requestAndValidateAnthropic(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment,
-		"Anthropic returned an invalid classifier assessment after one repair retry.")
+	return requestAndValidateAnthropic(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment)
 }
 
 // ValidateConfig probes the API with a single-token request.
@@ -191,32 +180,13 @@ func (a *AnthropicAdapter) ListModels(ctx context.Context) ([]llm.ModelInfo, err
 	return nil, nil
 }
 
-func (a *AnthropicAdapter) debugEmitter() DebugEmitter {
-	if a.debug == nil {
-		return nil
-	}
-	provider := string(a.Provider())
-	model := a.Model()
-	return func(phase, message string, data any) {
-		a.debug(llm.DebugEvent{
-			Provider: provider,
-			Model:    model,
-			Phase:    phase,
-			Message:  message,
-			Data:     data,
-		})
-	}
-}
-
 func requestAndValidateAnthropic[T any](
 	ctx context.Context,
 	a *AnthropicAdapter,
 	messages []llm.PromptMessage,
 	toolName string,
 	validate func(any) (T, error),
-	finalFailureMessage string,
 ) (T, error) {
-	debug := a.debugEmitter()
 	opts := SchemaRepairOptions[[]llm.PromptMessage, anthropicResponse, T]{
 		Provider:     string(a.Provider()),
 		Model:        a.Model(),
@@ -241,23 +211,12 @@ func requestAndValidateAnthropic[T any](
 			}
 			return AdapterValidationResult[T]{OK: true, Value: v}
 		},
-		FirstFailureMessage:  "First tool output failed schema validation; retrying with repair instruction.",
-		RepairFailureMessage: "Repaired tool output failed schema validation.",
-		FinalFailureMessage:  finalFailureMessage,
-		Debug:                debug,
-		SummarizeOutput: func(r anthropicResponse) any {
-			return map[string]any{"content": r.Content}
-		},
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
 }
 
-// anthropicResponse is the trimmed Messages API response shape we care about.
-//
-// The full SDK response carries usage metrics, stop_reason, etc.; for our
-// purposes only `content` (the array of content blocks) matters because that's
-// where tool_use blocks live.
 type anthropicResponse struct {
+	Usage   any                     `json:"usage"`
 	Content []anthropicContentBlock `json:"content"`
 }
 
@@ -281,33 +240,27 @@ func (a *AnthropicAdapter) requestTool(ctx context.Context, messages []llm.Promp
 			"name": toolName,
 		},
 	}
-	return a.dispatch(ctx, payload, "messages_tool_use")
+	return a.dispatch(ctx, payload, toolName)
 }
 
-func (a *AnthropicAdapter) requestContinuationTool(ctx context.Context, messages []llm.PromptMessage) (anthropicResponse, error) {
+func (a *AnthropicAdapter) requestContinuationTool(ctx context.Context, messages []llm.PromptMessage, allowContext bool) (anthropicResponse, error) {
 	system, body := splitSystemAndBody(messages)
+	tools := []map[string]any{buildAnthropicTool(proposeCommandTool), buildAnthropicTool(answerResponseTool)}
+	if allowContext {
+		tools = append(tools, buildAnthropicTool(contextRequestTool))
+	}
 	payload := map[string]any{
-		"model":      a.cfg.Model,
-		"max_tokens": anthropicMaxTokens,
-		"system":     system,
-		"messages":   body,
-		"tools": []map[string]any{
-			buildAnthropicTool(proposeCommandTool),
-			buildAnthropicTool(answerResponseTool),
-			buildAnthropicTool(contextRequestTool),
-		},
+		"model":       a.cfg.Model,
+		"max_tokens":  anthropicMaxTokens,
+		"system":      system,
+		"messages":    body,
+		"tools":       tools,
 		"tool_choice": map[string]any{"type": "auto"},
 	}
-	return a.dispatch(ctx, payload, "messages_continuation_tools")
+	return a.dispatch(ctx, payload, continueResponseTool)
 }
 
-func (a *AnthropicAdapter) dispatch(ctx context.Context, payload map[string]any, debugPath string) (anthropicResponse, error) {
-	if emit := a.debugEmitter(); emit != nil {
-		emit("request", "Sending Messages API tool-use request.", map[string]any{
-			"path": debugPath,
-			"body": payload,
-		})
-	}
+func (a *AnthropicAdapter) dispatch(ctx context.Context, payload map[string]any, toolName string) (anthropicResponse, error) {
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return anthropicResponse{}, fmt.Errorf("marshal request body: %w", err)
@@ -318,32 +271,18 @@ func (a *AnthropicAdapter) dispatch(ctx context.Context, payload map[string]any,
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return anthropicResponse{}, fmt.Errorf("build HTTP request: %w", err)
+		return anthropicResponse{}, transportError(a.cfg, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-api-key", a.apiKey)
 	req.Header.Set("anthropic-version", anthropicAPIVersion)
 
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return anthropicResponse{}, llm.WithProviderModel(
-			llm.NewLLMError("llm.error.request_failed", err.Error()),
-			string(a.Provider()), a.Model(),
-		).WithCause(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
-		return anthropicResponse{}, httpLLMError(string(a.Provider()), a.Model(), resp.StatusCode, string(body))
-	}
-	var parsed anthropicResponse
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		return anthropicResponse{}, fmt.Errorf("decode Anthropic response: %w", err)
-	}
-	if emit := a.debugEmitter(); emit != nil {
-		emit("response", "Provider returned Messages API response.", parsed)
-	}
-	return parsed, nil
+	return dispatchModelRequest(req, a.client, a.cfg, a.debug, toolName, func(resp *http.Response, event *llm.DebugEvent) (anthropicResponse, error) {
+		var parsed anthropicResponse
+		err := json.NewDecoder(resp.Body).Decode(&parsed)
+		event.Tokens = reportedTokens(parsed.Usage)
+		return parsed, err
+	})
 }
 
 func (a *AnthropicAdapter) validationProbe(ctx context.Context, cfg config.ModelConfig, apiKey string) error {
@@ -363,14 +302,14 @@ func (a *AnthropicAdapter) validationProbe(ctx context.Context, cfg config.Model
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return err
+		return transportError(cfg, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-api-key", apiKey)
 	req.Header.Set("anthropic-version", anthropicAPIVersion)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return err
+		return transportError(cfg, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {

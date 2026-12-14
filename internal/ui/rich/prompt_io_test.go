@@ -3,6 +3,7 @@ package rich
 import (
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
 	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
+	"github.com/hwasub/neoask/internal/ui/rich/screens"
 )
 
 // allDecisionTypes is the canonical roster checked by the exhaustiveness
@@ -28,6 +30,7 @@ var allDecisionTypes = []ask.DecisionType{
 	ask.DecisionBack,
 	ask.DecisionRetryClassification,
 	ask.DecisionCancel,
+	decisionpolicy.Copy,
 }
 
 // Every defined ask.DecisionType maps to a unique single-character hotkey.
@@ -80,7 +83,7 @@ func TestBlockRunChoiceShowsNumericConfirmationHint(t *testing.T) {
 	require.Equal(t, i18n.T("ui.rich.choice.confirmation_required"), choices[0].hint)
 	require.Equal(t, "block", choices[0].tone)
 	require.True(t, choices[0].confirmClick)
-	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices, decisionpolicy.Options{})
+	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices)
 	require.Equal(t, string(ask.DecisionSaferAlternative), choices[defaultIndex].value)
 }
 
@@ -96,4 +99,23 @@ func TestSecretFindingSummaryContainsMetadataOnly(t *testing.T) {
 	require.Contains(t, rendered, "openai-compatible/test-model")
 	require.Contains(t, rendered, "fp_12345678")
 	require.NotContains(t, rendered, "secret-raw-value")
+}
+
+func TestAlternativeActionsByKeyboardAndMouse(t *testing.T) {
+	result := &classifier.Result{Verdict: classifier.VerdictAllow}
+	policy := decisionpolicy.Choices(result, &llm.CommandProposal{Command: "pwd"}, decisionpolicy.Options{CanGoBack: true, CanCopy: true})
+	index := decisionpolicy.DefaultIndex(result, policy)
+	view := decisionView(decisionChoices(result, policy), index)
+	menu := screens.NewChoiceModel("", "title", view).WithCursor(index)
+	for key, action := range map[string]ask.DecisionType{"c": decisionpolicy.Copy, "b": ask.DecisionBack, "s": ask.DecisionSaferAlternative, "f": ask.DecisionFollowUp} {
+		updated, cmd := menu.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		require.Nil(t, cmd)
+		selected, cmd := updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		require.NotNil(t, cmd)
+		row := selected.(screens.ChoiceModel).SelectedIndex()
+		require.Equal(t, action, policy[row].Value)
+		clicked, cmd := menu.Update(tea.MouseMsg{X: 2, Y: row + 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		require.NotNil(t, cmd)
+		require.Equal(t, row, clicked.(screens.ChoiceModel).SelectedIndex())
+	}
 }

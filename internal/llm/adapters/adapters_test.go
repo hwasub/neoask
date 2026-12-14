@@ -173,7 +173,7 @@ func TestAnthropicContinuationAcceptsContextRequestTool(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	response, err := adapter.ContinueConversation(context.Background(), llm.ConversationInput{UserMessage: "inspect"})
+	response, err := adapter.ContinueConversation(context.Background(), llm.ConversationInput{UserMessage: "inspect", RemainingContextProbes: 3})
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindContextRequest, response.Kind)
 	require.NotNil(t, response.ContextRequest)
@@ -197,7 +197,7 @@ func TestOpenAICompatibleContinuationAcceptsContextRequest(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	response, err := adapter.ContinueConversation(context.Background(), llm.ConversationInput{UserMessage: "inspect"})
+	response, err := adapter.ContinueConversation(context.Background(), llm.ConversationInput{UserMessage: "inspect", RemainingContextProbes: 3})
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindContextRequest, response.Kind)
 }

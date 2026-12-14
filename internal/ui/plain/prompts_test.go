@@ -129,3 +129,34 @@ func TestSecretDisclosureConfirmationUsesNumericChallenge(t *testing.T) {
 	require.Equal(t, ask.ConfirmationTyped, result.Method)
 	assert.Contains(t, out.String(), "sent to the configured LLM provider")
 }
+
+func TestInteractiveCopyRequestsClipboardThenReturnsToDecision(t *testing.T) {
+	var out bytes.Buffer
+	p := plain.NewInteractive(strings.NewReader("5\n6\n"), &out)
+	decision, err := p.Decision(context.Background(), &classifier.Result{Verdict: classifier.VerdictAllow}, &llm.CommandProposal{Command: "pwd"}, ask.DecisionContext{})
+	require.NoError(t, err)
+	require.Equal(t, ask.DecisionCancel, decision.Type)
+	require.Contains(t, out.String(), "\x1b]52;c;cHdk\x07")
+	require.Contains(t, out.String(), "Copy requested")
+	require.Equal(t, 2, strings.Count(out.String(), "5) Copy command"))
+}
+
+func TestNonInteractiveCancelNeverCopies(t *testing.T) {
+	var out bytes.Buffer
+	p := plain.New(strings.NewReader("5\n"), &out)
+	decision, err := p.Decision(context.Background(), &classifier.Result{Verdict: classifier.VerdictAllow}, &llm.CommandProposal{Command: "pwd"}, ask.DecisionContext{})
+	require.NoError(t, err)
+	require.Equal(t, ask.DecisionCancel, decision.Type)
+	require.NotContains(t, out.String(), "\x1b]52")
+	require.NotContains(t, out.String(), "Copy command")
+}
+
+func TestAlternativePromptRetainsWarnDefault(t *testing.T) {
+	var out bytes.Buffer
+	p := plain.New(strings.NewReader("\n"), &out)
+	decision, err := p.Decision(context.Background(), &classifier.Result{Verdict: classifier.VerdictWarn}, &llm.CommandProposal{Command: "pwd"}, ask.DecisionContext{CanGoBack: true})
+	require.NoError(t, err)
+	require.Equal(t, ask.DecisionSaferAlternative, decision.Type)
+	require.Contains(t, out.String(), "Ask a follow-up")
+	require.Contains(t, out.String(), "Return to original command")
+}

@@ -1,0 +1,4 @@
+{
+  "error.ask.stdin_no_terminal": "Command approval needs an interactive terminal when stdin is used as context. Use --dry-run to preview the command or --answer to get an explanation.",
+  "error.ask.stdin_clarification": "This preview needs clarification. Include the missing details in your request or run again in an interactive terminal."
+}

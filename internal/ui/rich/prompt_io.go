@@ -44,7 +44,7 @@ func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, prop
 	if err := ctx.Err(); err != nil {
 		return ask.Decision{}, err
 	}
-	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack}
+	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack, CanCopy: true}
 	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
 	choices := decisionChoices(result, policyChoices)
 	return p.runDecision(
@@ -53,7 +53,7 @@ func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, prop
 		choices,
 		proposal,
 		RenderClassificationDetails(p.width, result),
-		decisionpolicy.DefaultIndex(result, policyChoices, policyOptions),
+		decisionpolicy.DefaultIndex(result, policyChoices),
 	)
 }
 
@@ -205,6 +205,41 @@ func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, prop
 			header = preview + "\n\n" + header
 		}
 	}
+	view := decisionView(choices, defaultIndex)
+	prompt := title
+	for {
+		model := screens.NewChoiceModel(header, prompt, view).WithCursor(defaultIndex)
+		if details != "" {
+			model = model.WithDetails(details)
+		}
+		final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
+		if err != nil {
+			return ask.Decision{}, err
+		}
+		cm := final.(screens.ChoiceModel)
+		if cm.Cancelled() {
+			return ask.Decision{Type: ask.DecisionCancel}, nil
+		}
+		chosen := ask.DecisionType(choices[cm.SelectedIndex()].value)
+		switch chosen {
+		case decisionpolicy.Copy:
+			prompt = title + " · " + decisionpolicy.RequestCopy(p.out, proposal.Command)
+		case ask.DecisionRunAlternative:
+			alternativeIndex, err := p.selectAlternative(proposal)
+			if err != nil {
+				return ask.Decision{}, err
+			}
+			if alternativeIndex < 0 {
+				continue
+			}
+			return ask.Decision{Type: chosen, Index: alternativeIndex}, nil
+		default:
+			return ask.Decision{Type: chosen}, nil
+		}
+	}
+}
+
+func decisionView(choices []choiceEntry, defaultIndex int) []screens.Choice {
 	view := make([]screens.Choice, len(choices))
 	for i, c := range choices {
 		view[i] = screens.Choice{
@@ -215,27 +250,7 @@ func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, prop
 	if defaultIndex >= 0 && defaultIndex < len(view) {
 		view[defaultIndex].Hint = i18n.T("ui.rich.choice.recommended")
 	}
-	model := screens.NewChoiceModel(header, title, view).WithCursor(defaultIndex)
-	if details != "" {
-		model = model.WithDetails(details)
-	}
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
-	if err != nil {
-		return ask.Decision{}, err
-	}
-	cm := final.(screens.ChoiceModel)
-	if cm.Cancelled() {
-		return ask.Decision{Type: ask.DecisionCancel}, nil
-	}
-	chosen := choices[cm.SelectedIndex()]
-	if chosen.value == "run_alternative" {
-		alternativeIndex, err := p.selectAlternative(proposal)
-		if err != nil {
-			return ask.Decision{}, err
-		}
-		return ask.Decision{Type: ask.DecisionType(chosen.value), Index: alternativeIndex}, nil
-	}
-	return ask.Decision{Type: ask.DecisionType(chosen.value)}, nil
+	return view
 }
 
 func (p *PromptIO) selectAlternative(proposal *llm.CommandProposal) (int, error) {
@@ -260,7 +275,7 @@ func (p *PromptIO) selectAlternative(proposal *llm.CommandProposal) (int, error)
 	}
 	cm := final.(screens.ChoiceModel)
 	if cm.Cancelled() {
-		return 0, nil
+		return -1, nil
 	}
 	return cm.SelectedIndex(), nil
 }
@@ -478,6 +493,8 @@ func decisionHotkey(value string) string {
 	switch ask.DecisionType(value) {
 	case ask.DecisionRun:
 		return "r"
+	case decisionpolicy.Copy:
+		return "c"
 	case ask.DecisionRunAlternative:
 		return "a"
 	case ask.DecisionBack:

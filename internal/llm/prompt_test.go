@@ -105,19 +105,6 @@ func TestFindConversationSecretsDeduplicatesRepeatedValue(t *testing.T) {
 	require.Len(t, findings, 1)
 }
 
-func TestApprovedSecretIsStillRedactedFromDebugOutput(t *testing.T) {
-	leaked := "sk-approved-debug-secret-abcdefghijklm"
-	formatted := llm.FormatDebugEvent(llm.DebugEvent{
-		Provider: "openai-compatible",
-		Model:    "test-model",
-		Phase:    "request",
-		Message:  "sending",
-		Data:     map[string]any{"content": leaked},
-	})
-	assert.NotContains(t, formatted, leaked)
-	assert.Contains(t, formatted, "[REDACTED_SECRET:")
-}
-
 // PR5: turn content > 12000 bytes is truncated at a UTF-8 boundary.
 func TestPromptPR5_TurnContentTruncation(t *testing.T) {
 	// Build a string of ~13000 bytes that ends mid-rune to force the
@@ -140,32 +127,29 @@ func TestPromptPR5_TurnContentTruncation(t *testing.T) {
 	}
 }
 
-// PR6: stdin content cap = preview length + 65536 bytes.
-func TestPromptPR6_StdinTruncationCap(t *testing.T) {
-	preview := strings.Repeat("a", 4096)
-	full := strings.Repeat("a", 200000)
-	stdin := &llm.StdinContext{
-		Present:        true,
-		Bytes:          200000,
-		Truncated:      true,
-		ContentPreview: preview,
-		Content:        &full,
+func TestStdinPayloadUsesCapturedContentRegardlessOfHistoryPreview(t *testing.T) {
+	content := strings.Repeat("log line\n", 10000) + "LASTLINE"
+	for _, preview := range []string{"", content[:4096]} {
+		stdin := &llm.StdinContext{
+			Present:        true,
+			Bytes:          len(content),
+			ContentPreview: preview,
+			Content:        &content,
+		}
+		messages := llm.BuildConversationMessages(llm.ConversationInput{Stdin: stdin})
+		var context struct {
+			Stdin llm.StdinContext `json:"stdin"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(messages[1].Content), &context))
+		require.NotNil(t, context.Stdin.Content)
+		assert.Equal(t, content, *context.Stdin.Content)
+		assert.Equal(t, len(content), context.Stdin.Bytes)
+		assert.False(t, context.Stdin.Truncated)
+		stdin.Truncated = true
+		messages = llm.BuildPromptMessages(llm.CommandGenerationInput{ResponseMode: llm.ModeAnswer, Stdin: stdin})
+		assert.Contains(t, messages[1].Content, "LASTLINE")
+		assert.Contains(t, messages[1].Content, `"truncated": true`)
 	}
-	input := llm.CommandGenerationInput{
-		UserPrompt:   "summarize",
-		ResponseMode: llm.ModeAnswer,
-		Stdin:        stdin,
-	}
-	messages := llm.BuildPromptMessages(input)
-	require.GreaterOrEqual(t, len(messages), 2)
-	user := messages[1].Content
-	// Locate the embedded JSON content; its `content` field must be exactly
-	// preview + 65536 bytes.
-	target := preview + strings.Repeat("a", 65536)
-	require.Contains(t, user, target)
-	// And must NOT contain a longer version.
-	tooLong := target + "a"
-	assert.NotContains(t, user, tooLong)
 }
 
 // A 200 KB UserPrompt is truncated to 12 000 UTF-8 bytes before composition,
@@ -222,7 +206,7 @@ func TestPromptPR7_SchemaRepairSnapshot(t *testing.T) {
 // non-empty content matching the i18n key (multi-line).
 func TestSaferAlternativeUserMessage(t *testing.T) {
 	got := llm.SaferAlternativeUserMessage()
-	assert.Contains(t, got, "blocked by neoask's combined classification")
+	assert.Contains(t, got, "user requested a safer alternative")
 	assert.Contains(t, got, "Return only the structured command proposal.")
 }
 

@@ -25,6 +25,7 @@
   "ui.shared.decision.close": "Close",
 
   "ui.shared.execution.completed": "Completed · exit code %s · %s",
+  "ui.shared.execution.signal": "Stopped by %s · %s",
   "ui.shared.execution.failed": "Failed · exit code %s · %s",
 
   "ui.shared.confirmation.heading": "Really run this command?",

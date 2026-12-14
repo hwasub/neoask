@@ -22,8 +22,14 @@ const (
 )
 
 func ContinueWithContext(ctx context.Context, runtime *Runtime, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
-	seen := map[string]struct{}{}
-	for probeCount := 0; ; probeCount++ {
+	if runtime.seenProbes == nil {
+		runtime.seenProbes = make(map[string]struct{})
+	}
+	for {
+		input.RemainingContextProbes = 0
+		if runtime.AutoContextEnabled {
+			input.RemainingContextProbes = maxContextProbes - runtime.probeCount
+		}
 		if runtime.SecretDisclosureGate != nil {
 			prepared, err := runtime.SecretDisclosureGate.PrepareConversation(ctx, input)
 			if err != nil {
@@ -41,15 +47,16 @@ func ContinueWithContext(ctx context.Context, runtime *Runtime, input llm.Conver
 		if response.ContextRequest == nil {
 			return llm.LLMResponse{}, apperrors.Schema("error.ask.unknown_response_kind")
 		}
-		if probeCount >= maxContextProbes {
+		if !runtime.AutoContextEnabled && len(input.ContextResults) > 0 {
+			return llm.LLMResponse{}, apperrors.LLM("error.ask.context_unavailable")
+		}
+		if runtime.probeCount >= maxContextProbes {
 			return llm.LLMResponse{}, apperrors.LLM("error.ask.context_probe_limit", maxContextProbes)
 		}
-		result, fingerprint, err := handleContextRequest(ctx, runtime, input, *response.ContextRequest, seen)
+		runtime.probeCount++
+		result, err := handleContextRequest(ctx, runtime, input, *response.ContextRequest)
 		if err != nil {
 			return llm.LLMResponse{}, err
-		}
-		if fingerprint != "" {
-			seen[fingerprint] = struct{}{}
 		}
 		input.ContextResults = append(input.ContextResults, result)
 		input.ApprovedSecretFingerprints = nil
@@ -69,43 +76,43 @@ func handleContextRequest(
 	runtime *Runtime,
 	input llm.ConversationInput,
 	request llm.ContextRequest,
-	seen map[string]struct{},
-) (llm.ContextProbeResult, string, error) {
+) (llm.ContextProbeResult, error) {
 	result := llm.ContextProbeResult{Command: request.Command, Reason: request.Reason}
 	if !runtime.AutoContextEnabled {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.disabled")
-		return result, "", nil
+		return result, nil
 	}
 	mode, argv, planned := shell.PlanExecution(request.Command)
 	if request.ExecutionMode != "argv" || !planned || mode != shell.ExecutionArgv ||
 		request.Argv.Program != argv.Program || !sameStrings(request.Argv.Args, argv.Args) ||
 		len(shell.PlaceholderNamesInCommand(request.Command)) > 0 {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.argv_only")
-		return result, "", nil
+		return result, nil
 	}
 	if runtime.Classifier == nil {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.review_unavailable")
-		return result, "", nil
+		return result, nil
 	}
 	reviewInput := contextReviewInput(runtime, input, request)
-	fingerprint := classifier.ActionKey(reviewInput)
-	if _, repeated := seen[fingerprint]; repeated {
+	fingerprint := classifier.ActionKey(classifier.ReviewInput{Action: reviewInput.Action})
+	if _, repeated := runtime.seenProbes[fingerprint]; repeated {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.repeated")
-		return result, fingerprint, nil
+		return result, nil
 	}
+	runtime.seenProbes[fingerprint] = struct{}{}
 	classification := classifier.EnforceCurrent(runtime.Classifier.ClassifyCommand(ctx, reviewInput), reviewInput)
 	result.Verdict = string(classification.Verdict)
 	if !contextRequestAllowed(classification) {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.denied", classification.Verdict)
 		fmt.Fprintln(runtime.ErrorOutput, redact.Text(result.DeniedReason))
 		if err := appendContextProbeHistory(runtime, request, &classification, nil, history.DecisionBlocked); err != nil {
-			return llm.ContextProbeResult{}, fingerprint, err
+			return llm.ContextProbeResult{}, err
 		}
-		return result, fingerprint, nil
+		return result, nil
 	}
 	if runtime.ExecuteContextProbe == nil {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.execution_unavailable")
-		return result, fingerprint, nil
+		return result, nil
 	}
 	fmt.Fprintln(runtime.ErrorOutput, i18n.T("ui.shared.context_probe.running", redact.Text(request.Command)))
 	probeCtx, cancel := context.WithTimeout(ctx, contextProbeTimeout)
@@ -114,9 +121,9 @@ func handleContextRequest(
 	if err != nil {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.execution_failed", redact.Text(apperrors.Brief(err)))
 		if hErr := appendContextProbeHistory(runtime, request, &classification, nil, history.DecisionCancelled); hErr != nil {
-			return llm.ContextProbeResult{}, fingerprint, hErr
+			return llm.ContextProbeResult{}, hErr
 		}
-		return result, fingerprint, nil
+		return result, nil
 	}
 	result.Executed = true
 	result.Signal = execution.Signal
@@ -128,9 +135,9 @@ func handleContextRequest(
 		result.ExitCode = *execution.ExitCode
 	}
 	if err := appendContextProbeHistory(runtime, request, &classification, execution, history.DecisionRan); err != nil {
-		return llm.ContextProbeResult{}, fingerprint, err
+		return llm.ContextProbeResult{}, err
 	}
-	return result, fingerprint, nil
+	return result, nil
 }
 
 func sameStrings(left, right []string) bool {

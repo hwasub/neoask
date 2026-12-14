@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/shell"
+	"github.com/hwasub/neoask/internal/ui/plain"
 	"github.com/hwasub/neoask/internal/version"
 )
 
@@ -383,17 +383,11 @@ func RenderExecutionResult(width int, result *executor.ExecutionResult) string {
 	if result == nil {
 		return ""
 	}
-	exit := "—"
-	if result.ExitCode != nil {
-		exit = strconv.Itoa(*result.ExitCode)
-	}
-	duration := executionDuration(result)
+	status := defaultStyles.Muted.Render(plain.RenderExecutionResult(result))
 	if executionResultSucceeded(result) {
-		return lipgloss.NewStyle().Foreground(colorAllow).Render("●") + " " +
-			defaultStyles.Muted.Render(i18n.T("ui.shared.execution.completed", exit, duration))
+		return lipgloss.NewStyle().Foreground(colorAllow).Render("●") + " " + status
 	}
-	parts := []string{lipgloss.NewStyle().Foreground(colorBlock).Render("■") + " " +
-		defaultStyles.Muted.Render(i18n.T("ui.shared.execution.failed", exit, duration))}
+	parts := []string{lipgloss.NewStyle().Foreground(colorBlock).Render("■") + " " + status}
 	if reason := lastNonEmptyLine(result.StderrPreview); reason != "" {
 		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(renderWidth(width)-2).MarginLeft(2).Render(compactText(reason, 300)))
 	}
@@ -402,19 +396,6 @@ func RenderExecutionResult(width int, result *executor.ExecutionResult) string {
 
 func executionResultSucceeded(result *executor.ExecutionResult) bool {
 	return result.ExitCode != nil && *result.ExitCode == 0 && result.Signal == ""
-}
-
-func executionDuration(result *executor.ExecutionResult) string {
-	start, startErr := time.Parse(time.RFC3339Nano, result.StartedAt)
-	end, endErr := time.Parse(time.RFC3339Nano, result.EndedAt)
-	if startErr != nil || endErr != nil {
-		return "—"
-	}
-	duration := end.Sub(start)
-	if duration < time.Second {
-		return strconv.FormatInt(duration.Milliseconds(), 10) + "ms"
-	}
-	return strconv.FormatFloat(duration.Seconds(), 'f', 1, 64) + "s"
 }
 
 func lastNonEmptyLine(value string) string {

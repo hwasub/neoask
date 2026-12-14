@@ -58,6 +58,15 @@ func OSEnv() MapEnv {
 	return out
 }
 
+func IsCI(env map[string]string) bool {
+	for _, key := range []string{"CI", "GITHUB_ACTIONS"} {
+		if value := strings.TrimSpace(env[key]); value != "" && !strings.EqualFold(value, "false") {
+			return true
+		}
+	}
+	return false
+}
+
 func DetectOS() OS { return DetectOSFor(runtime.GOOS) }
 
 func DetectOSFor(goos string) OS {

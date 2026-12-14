@@ -19,6 +19,7 @@ import (
 	"github.com/hwasub/neoask/internal/history"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
 	"github.com/hwasub/neoask/internal/runctx"
 	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/ui"
@@ -30,6 +31,7 @@ func buildAskCommand(stdout, stderr io.Writer) *cobra.Command {
 	c := newCommand("ask [request...]", "cli.cmd.ask.short", "")
 	addAskFlags(c)
 	c.Args = cobra.ArbitraryArgs
+	c.Example = i18n.T("cli.ask.examples")
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		return runAsk(cmd, args, stdout, stderr)
 	}
@@ -59,15 +61,17 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	cfg.Stdin = effectiveStdinConfig(cfg.Stdin, options)
-	if profile, ok := ui.ColorProfileOverride(cfg.UI.Color, envMap()); ok {
+	env := envMap()
+	if profile, ok := ui.ColorProfileOverride(cfg.UI.Color, env); ok {
 		lipgloss.SetColorProfile(profile)
 	}
 
-	backend, err := llm.CreateLLMBackend(cfg.LLM, llm.RegistryOptions{Env: llm.OSEnv()})
+	registry := llm.RegistryOptions{Env: llm.OSEnv(), Debug: newRequestDiagnostics(stderr, options.Verbose)}
+	backend, err := llm.CreateLLMBackend(cfg.LLM, registry)
 	if err != nil {
 		return wrapAskSetupError(err)
 	}
-	reviewerBackend, err := llm.CreateLLMBackend(config.ClassifierModel(cfg), llm.RegistryOptions{Env: llm.OSEnv()})
+	reviewerBackend, err := llm.CreateLLMBackend(config.ClassifierModel(cfg), registry)
 	if err != nil {
 		return wrapAskSetupError(err)
 	}
@@ -75,25 +79,25 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	safetyEngine := safety.CreateSafetyEngine(safety.SafetyRegistryOptions{})
 	commandClassifier := classifier.NewEngine(safetyEngine, reviewerBackend)
 
-	stdinCtx, err := runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: isStdinTTY()})
+	stdinTTY := isStdinTTY()
+	canPrompt := isStdoutTTY() && isStderrTTY() && !platform.IsCI(env)
+	input, err := selectAskInput(options, cfg.Stdin.Enabled && !stdinTTY, canPrompt, openControlTerminal)
+	if err != nil {
+		return err
+	}
+	if input.terminal != nil {
+		defer input.terminal.Close()
+	}
+	stdinCtx, err := runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: stdinTTY})
 	if err != nil {
 		return apperrors.LLM("error.ask.stdin_read_failed", err.Error()).WithCause(err)
 	}
 
+	if stdinCtx.Truncated {
+		// Release a producer that could otherwise block while we wait for approval.
+		_ = os.Stdin.Close()
+	}
 	cwd, _ := os.Getwd()
-	env := envMap()
-	refreshContext := func(ctx context.Context) (llm.RuntimeContext, error) {
-		return runctx.CollectRuntimeContext(ctx, cfg.Context, runctx.CollectOptions{
-			Cwd:        cwd,
-			Env:        env,
-			UserPrompt: request,
-		})
-	}
-	rctx, err := refreshContext(ctx)
-	if err != nil {
-		return apperrors.LLM("error.ask.context_collection_failed", err.Error()).WithCause(err)
-	}
-
 	mode := llm.ModeCommand
 	if options.Answer {
 		mode = llm.ModeAnswer
@@ -101,10 +105,10 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 
 	uiOpts := ui.SelectOptions{
 		UI:          cfg.UI,
-		Stdin:       os.Stdin,
+		Stdin:       input.reader,
 		Stdout:      stdout,
 		Stderr:      stderr,
-		StdinIsTTY:  isStdinTTY(),
+		StdinIsTTY:  stdinTTY,
 		StdoutIsTTY: isStdoutTTY(),
 		StderrIsTTY: isStderrTTY(),
 		Env:         env,
@@ -116,8 +120,27 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		StdinCtx:    &stdinCtx,
 	}
 	promptIO, proposalRenderer, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
-	secretDisclosureGate := ask.NewSecretDisclosureGate(promptIO, string(backend.Provider()), backend.Model())
+	secretDisclosureGate := ask.NewSecretDisclosureGate(input.disclosurePrompt(promptIO), string(backend.Provider()), backend.Model())
 
+	refreshContext := func(ctx context.Context) (llm.RuntimeContext, error) {
+		collect := func(ctx context.Context) (llm.RuntimeContext, error) {
+			return runctx.CollectRuntimeContext(ctx, cfg.Context, runctx.CollectOptions{
+				Cwd:        cwd,
+				Env:        env,
+				UserPrompt: request,
+			})
+		}
+		if uiMode == ui.ModeRich {
+			return rich.WithStatus(ctx, i18n.T("cli.collecting_context"), stderr, collect)
+		}
+		return collect(ctx)
+	}
+	rctx, err := refreshContext(ctx)
+	if err != nil {
+		return apperrors.LLM("error.ask.context_collection_failed", err.Error()).WithCause(err)
+	}
+
+	animate := uiOpts.StderrIsTTY && !options.Verbose
 	rt := &ask.Runtime{
 		Request:      request,
 		Options:      options,
@@ -129,10 +152,10 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		LLM:          backend,
 		Classifier: &statusCommandClassifier{
 			inner: commandClassifier, mode: uiMode,
-			stream: stderr, isTTY: isStderrTTY(),
+			stream: stderr, isTTY: animate,
 		},
 		Continue: func(ctx context.Context, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
-			return withStatus(ctx, uiMode, status, stderr, isStderrTTY(), func(ctx context.Context) (llm.LLMResponse, error) {
+			return withStatus(ctx, uiMode, status, stderr, animate, func(ctx context.Context) (llm.LLMResponse, error) {
 				return backend.ContinueConversation(ctx, input)
 			})
 		},
@@ -140,10 +163,10 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		ErrorOutput:          stderr,
 		PromptIO:             promptIO,
 		AppendHistory:        appendHistoryFn(cfg),
-		Execute:              executeFn(cfg),
+		Execute:              executeFn(cfg, input.reader),
 		RefreshContext:       refreshContext,
 		SecretDisclosureGate: secretDisclosureGate,
-		AutoContextEnabled:   autoContextEnabled(options, env),
+		AutoContextEnabled:   cfg.Context.Enabled && !options.DryRun && uiOpts.Interactive(),
 		ExecuteContextProbe:  executeContextProbeFn(cwd),
 		ProposalRenderer:     proposalRenderer,
 		Renderer:             renderer,
@@ -169,7 +192,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		ans, err := withStatus(ctx, uiMode, plain.AskingModelLabel(), stderr, isStderrTTY(), func(ctx context.Context) (llm.AnswerResponse, error) {
+		ans, err := withStatus(ctx, uiMode, plain.AskingModelLabel(), stderr, animate, func(ctx context.Context) (llm.AnswerResponse, error) {
 			return backend.GenerateAnswer(ctx, input)
 		})
 		if err != nil {
@@ -298,12 +321,13 @@ func appendHistoryFn(cfg config.Config) func(history.Entry) error {
 	}
 }
 
-func executeFn(cfg config.Config) func(context.Context, *llm.CommandProposal) (*executor.ExecutionResult, error) {
+func executeFn(cfg config.Config, stdin io.Reader) func(context.Context, *llm.CommandProposal) (*executor.ExecutionResult, error) {
 	return func(ctx context.Context, p *llm.CommandProposal) (*executor.ExecutionResult, error) {
 		return executor.ExecuteCommand(ctx, p, executor.Options{
 			MaxStdoutPreviewBytes: cfg.History.MaxStdoutPreviewBytes,
 			MaxStderrPreviewBytes: cfg.History.MaxStderrPreviewBytes,
 			InstallSigintHandler:  true,
+			Stdin:                 stdin,
 		})
 	}
 }
@@ -320,13 +344,4 @@ func executeContextProbeFn(cwd string) func(context.Context, llm.ContextRequest)
 			RetainRawPreview: true,
 		})
 	}
-}
-
-func autoContextEnabled(options ask.AskCliOptions, env map[string]string) bool {
-	if options.DryRun || !isStdinTTY() || !isStdoutTTY() || !isStderrTTY() {
-		return false
-	}
-	return !strings.EqualFold(env["CI"], "true") &&
-		!strings.EqualFold(env["GITHUB_ACTIONS"], "true") &&
-		env["TERM"] != "dumb"
 }

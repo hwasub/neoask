@@ -168,3 +168,61 @@ func contextResponse(command, program string, args []string) llm.LLMResponse {
 }
 
 func proposalPointer(proposal llm.CommandProposal) *llm.CommandProposal { return &proposal }
+
+func TestDisabledProbesStopAfterOneDenial(t *testing.T) {
+	h := newHarness()
+	probe := contextResponse("pwd", "pwd", nil)
+	h.llm.queue = []llm.LLMResponse{probe, probe, probe}
+	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{}, "")
+	require.ErrorContains(t, err, "unavailable")
+	require.Len(t, h.llm.conversationInputs, 2)
+	require.Empty(t, h.llm.reviewInputs)
+	for _, input := range h.llm.conversationInputs {
+		require.Contains(t, llm.BuildConversationMessages(input)[0].Content, "Do not return context_request")
+	}
+}
+
+func TestProbeBudgetAndDuplicateDetectionSurviveFollowUps(t *testing.T) {
+	h := newHarness()
+	h.runtime.AutoContextEnabled = true
+	probe := contextResponse("pwd", "pwd", nil)
+	command := llm.LLMResponse{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("ls"))}
+	h.llm.queue = []llm.LLMResponse{probe, command, probe, contextResponse("ls", "ls", nil), command, probe}
+	h.runtime.ExecuteContextProbe = func(_ context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
+		return &executor.ExecutionResult{Command: request.Command}, nil
+	}
+	for _, msg := range []string{"check", "check again"} {
+		_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: msg}, "")
+		require.NoError(t, err)
+	}
+	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: "another question"}, "")
+	require.ErrorContains(t, err, "more than 3")
+	require.Len(t, h.llm.reviewInputs, 2)
+	require.Len(t, h.llm.conversationInputs, 6)
+	require.Contains(t, h.llm.conversationInputs[3].ContextResults[0].DeniedReason, "already requested")
+	require.Contains(t, llm.BuildConversationMessages(h.llm.conversationInputs[0])[0].Content, "remaining: 3")
+	for i, want := range []int{3, 2, 2, 1, 0, 0} {
+		require.Equal(t, want, h.llm.conversationInputs[i].RemainingContextProbes)
+	}
+}
+
+func TestAlternativeBackAfterPlaceholderAndQuestion(t *testing.T) {
+	h := newHarness()
+	h.prompt.placeholderDecisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	h.prompt.placeholderValueMaps = []map[string]string{{"NAME": "world"}}
+	h.prompt.followUps = []string{"why?"}
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionSaferAlternative}},
+		{decision: Decision{Type: DecisionFollowUp}},
+		{decision: Decision{Type: DecisionBack}},
+		{decision: Decision{Type: DecisionCancel}},
+	}
+	h.llm.queue = []llm.LLMResponse{
+		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("echo <NAME>"))},
+		{Kind: llm.KindAnswer, Answer: &llm.AnswerResponse{Answer: "prints the name"}},
+	}
+	require.NoError(t, RunCommandMode(t.Context(), h.runtime, basicProposal("pwd")))
+	require.Equal(t, "pwd", h.prompt.lastDecisionProposal.Command)
+	require.Len(t, h.llm.reviewInputs, 4)
+	require.Empty(t, h.executions)
+}

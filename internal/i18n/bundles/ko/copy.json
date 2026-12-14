@@ -1,0 +1,5 @@
+{
+  "ui.shared.decision.copy": "명령 복사",
+  "ui.shared.copy.requested": "복사 요청함 (OSC 52 지원 필요)",
+  "ui.shared.copy.failed": "클립보드에 복사를 요청하지 못했습니다"
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -80,16 +81,14 @@ func (a *OpenAIAdapter) Model() string { return a.cfg.Model }
 // CommandProposal schema attached and validates the returned JSON.
 func (a *OpenAIAdapter) GenerateCommandProposal(ctx context.Context, input llm.CommandGenerationInput) (llm.CommandProposal, error) {
 	messages := llm.BuildPromptMessages(input)
-	return requestAndValidateOpenAI(ctx, a, messages, "command_proposal", llm.ValidateCommandProposal,
-		"OpenAI returned invalid CommandProposal after one repair retry.")
+	return requestAndValidateOpenAI(ctx, a, messages, "command_proposal", llm.ValidateCommandProposal)
 }
 
 // GenerateAnswer sends an answer-mode prompt with the AnswerResponse schema
 // attached and validates the returned JSON.
 func (a *OpenAIAdapter) GenerateAnswer(ctx context.Context, input llm.CommandGenerationInput) (llm.AnswerResponse, error) {
 	messages := llm.BuildPromptMessages(input)
-	return requestAndValidateOpenAI(ctx, a, messages, "answer_response", llm.ValidateAnswerResponse,
-		"OpenAI returned invalid AnswerResponse after one repair retry.")
+	return requestAndValidateOpenAI(ctx, a, messages, "answer_response", llm.ValidateAnswerResponse)
 }
 
 // ContinueConversation uses json_object mode (no schema enforcement) so the
@@ -97,7 +96,6 @@ func (a *OpenAIAdapter) GenerateAnswer(ctx context.Context, input llm.CommandGen
 // validated through the union helper.
 func (a *OpenAIAdapter) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
 	messages := llm.BuildConversationMessages(input)
-	debug := a.debugEmitter()
 	opts := SchemaRepairOptions[[]llm.PromptMessage, string, llm.LLMResponse]{
 		Provider:     string(a.Provider()),
 		Model:        a.Model(),
@@ -111,22 +109,14 @@ func (a *OpenAIAdapter) ContinueConversation(ctx context.Context, input llm.Conv
 				func(err error) error { return NormalizeLLMError(err, string(a.Provider()), a.Model()) },
 			)
 		},
-		Validate:             ValidateContinuationText,
-		FirstFailureMessage:  "First continuation output failed schema validation; retrying with repair instruction.",
-		RepairFailureMessage: "Repaired continuation output failed schema validation.",
-		FinalFailureMessage:  "OpenAI returned invalid continuation output after one repair retry.",
-		Debug:                debug,
-		SummarizeOutput: func(text string) any {
-			return map[string]any{"kind": "text", "text": text}
-		},
+		Validate: ValidateContinuationText,
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
 }
 
 func (a *OpenAIAdapter) ReviewCommand(ctx context.Context, input classifier.ReviewInput) (classifier.Assessment, error) {
 	messages := llm.BuildClassificationMessages(input)
-	return requestAndValidateOpenAI(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment,
-		"OpenAI returned an invalid classifier assessment after one repair retry.")
+	return requestAndValidateOpenAI(ctx, a, messages, classifyCommandTool, classifier.ValidateAssessment)
 }
 
 // ValidateConfig probes the API with a single-token request.
@@ -155,32 +145,13 @@ func (a *OpenAIAdapter) ListModels(ctx context.Context) ([]llm.ModelInfo, error)
 	return nil, nil
 }
 
-func (a *OpenAIAdapter) debugEmitter() DebugEmitter {
-	if a.debug == nil {
-		return nil
-	}
-	provider := string(a.Provider())
-	model := a.Model()
-	return func(phase, message string, data any) {
-		a.debug(llm.DebugEvent{
-			Provider: provider,
-			Model:    model,
-			Phase:    phase,
-			Message:  message,
-			Data:     data,
-		})
-	}
-}
-
 func requestAndValidateOpenAI[T any](
 	ctx context.Context,
 	a *OpenAIAdapter,
 	messages []llm.PromptMessage,
 	schemaName string,
 	validate func(any) (T, error),
-	finalFailureMessage string,
 ) (T, error) {
-	debug := a.debugEmitter()
 	opts := SchemaRepairOptions[[]llm.PromptMessage, string, T]{
 		Provider:     string(a.Provider()),
 		Model:        a.Model(),
@@ -196,13 +167,6 @@ func requestAndValidateOpenAI[T any](
 		},
 		Validate: func(text string) AdapterValidationResult[T] {
 			return ValidateProviderText(text, validate)
-		},
-		FirstFailureMessage:  "First provider output failed schema validation; retrying with repair instruction.",
-		RepairFailureMessage: "Repaired provider output failed schema validation.",
-		FinalFailureMessage:  finalFailureMessage,
-		Debug:                debug,
-		SummarizeOutput: func(text string) any {
-			return map[string]any{"kind": "text", "text": text}
 		},
 	}
 	return RequestAndValidateWithRepair(ctx, opts)
@@ -226,10 +190,6 @@ func (a *OpenAIAdapter) requestText(ctx context.Context, messages []llm.PromptMe
 		if !isStructuredOutputDowngrade(err) {
 			return "", err
 		}
-		if emit := a.debugEmitter(); emit != nil {
-			emit("response", "Responses API rejected structured output; falling back to chat completions JSON Schema.",
-				map[string]any{"error": err.Error()})
-		}
 	} else {
 		// Tier 1 alternative — Responses API without structured output.
 		text, err := a.requestResponses(ctx, messages, schemaName, false)
@@ -239,12 +199,9 @@ func (a *OpenAIAdapter) requestText(ctx context.Context, messages []llm.PromptMe
 		if !isResponsesAPIDowngrade(err) {
 			return "", err
 		}
-		if emit := a.debugEmitter(); emit != nil {
-			emit("response", "Responses API unavailable; falling back to chat completions json_object.",
-				map[string]any{"error": err.Error()})
-		}
 	}
 
+	ctx = context.WithValue(ctx, retryKey{}, llm.ProviderFallback)
 	// Tier 2 — Chat Completions JSON Schema.
 	if useStructured {
 		text, err := a.requestChat(ctx, messages, schemaName, true)
@@ -253,10 +210,6 @@ func (a *OpenAIAdapter) requestText(ctx context.Context, messages []llm.PromptMe
 		}
 		if !isStructuredOutputDowngrade(err) {
 			return "", err
-		}
-		if emit := a.debugEmitter(); emit != nil {
-			emit("response", "Chat completions rejected JSON Schema; falling back to json_object.",
-				map[string]any{"error": err.Error()})
 		}
 	}
 
@@ -284,18 +237,11 @@ func (a *OpenAIAdapter) requestResponses(ctx context.Context, messages []llm.Pro
 			"format": map[string]any{"type": "json_object"},
 		}
 	}
-	if emit := a.debugEmitter(); emit != nil {
-		emit("request", "Sending Responses API request.", map[string]any{"path": "responses", "body": body})
-	}
-	respJSON, err := a.dispatch(ctx, openAIResponsesPath, body)
+	respJSON, err := a.dispatch(ctx, openAIResponsesPath, schemaName, body)
 	if err != nil {
 		return "", err
 	}
-	text := extractTextFromResponse(respJSON)
-	if emit := a.debugEmitter(); emit != nil {
-		emit("response", "Extracted text content from response envelope.", map[string]any{"kind": "text", "text": text})
-	}
-	return text, nil
+	return extractTextFromResponse(respJSON), nil
 }
 
 func (a *OpenAIAdapter) requestChat(ctx context.Context, messages []llm.PromptMessage, schemaName string, structured bool) (string, error) {
@@ -316,24 +262,14 @@ func (a *OpenAIAdapter) requestChat(ctx context.Context, messages []llm.PromptMe
 	} else {
 		body["response_format"] = map[string]any{"type": "json_object"}
 	}
-	if emit := a.debugEmitter(); emit != nil {
-		emit("request", "Sending chat completions request.", map[string]any{
-			"path": "chat_completions",
-			"body": body,
-		})
-	}
-	respJSON, err := a.dispatch(ctx, openAIChatPath, body)
+	respJSON, err := a.dispatch(ctx, openAIChatPath, schemaName, body)
 	if err != nil {
 		return "", err
 	}
-	text := extractTextFromResponse(respJSON)
-	if emit := a.debugEmitter(); emit != nil {
-		emit("response", "Extracted text content from response envelope.", map[string]any{"kind": "text", "text": text})
-	}
-	return text, nil
+	return extractTextFromResponse(respJSON), nil
 }
 
-func (a *OpenAIAdapter) dispatch(ctx context.Context, path string, body map[string]any) (any, error) {
+func (a *OpenAIAdapter) dispatch(ctx context.Context, path, schemaName string, body map[string]any) (any, error) {
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request body: %w", err)
@@ -343,27 +279,16 @@ func (a *OpenAIAdapter) dispatch(ctx context.Context, path string, body map[stri
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return nil, fmt.Errorf("build HTTP request: %w", err)
+		return nil, transportError(a.cfg, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+a.apiKey)
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return nil, llm.WithProviderModel(
-			llm.NewLLMError("llm.error.request_failed", err.Error()),
-			string(a.Provider()), a.Model(),
-		).WithCause(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
-		return nil, httpLLMError(string(a.Provider()), a.Model(), resp.StatusCode, string(respBody))
-	}
-	var parsed any
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-	return parsed, nil
+	return dispatchModelRequest(req, a.client, a.cfg, a.debug, schemaName, func(resp *http.Response, event *llm.DebugEvent) (any, error) {
+		var parsed any
+		err := json.NewDecoder(resp.Body).Decode(&parsed)
+		event.Tokens = reportedTokens(getPath(parsed, []any{"usage"}))
+		return parsed, err
+	})
 }
 
 func (a *OpenAIAdapter) validationProbe(ctx context.Context, cfg config.ModelConfig, apiKey string) error {
@@ -383,13 +308,13 @@ func (a *OpenAIAdapter) validationProbe(ctx context.Context, cfg config.ModelCon
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return err
+		return transportError(cfg, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return err
+		return transportError(cfg, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -409,8 +334,8 @@ func isStructuredOutputDowngrade(err error) bool {
 	if status, ok := errorStatus(err); ok {
 		switch status {
 		case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
-			msg := strings.ToLower(err.Error())
-			return strings.Contains(msg, "json_schema") || strings.Contains(msg, "schema") || strings.Contains(msg, "responses")
+			var failure *httpStatusError
+			return errors.As(err, &failure) && failure.schemaRejected
 		}
 	}
 	return false

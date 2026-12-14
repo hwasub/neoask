@@ -1,10 +1,18 @@
 package decision
 
 import (
+	"bytes"
+	"io"
+	"strings"
+	"unicode"
+
+	"github.com/muesli/termenv"
+
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/redact"
 )
 
 type Choice struct {
@@ -14,88 +22,66 @@ type Choice struct {
 
 type Options struct {
 	CanGoBack bool
+	CanCopy   bool
 }
 
+const Copy ask.DecisionType = "copy"
+
 func Choices(result *classifier.Result, proposal *llm.CommandProposal, options Options) []Choice {
-	suggestion := suggestionChoices(proposal)
-	verdict := classifier.VerdictAllow
+	choices := make([]Choice, 0, 8)
+	verdict := classifier.VerdictError
 	if result != nil {
 		verdict = result.Verdict
 	}
-	if options.CanGoBack && verdict != classifier.VerdictError {
-		return []Choice{
-			{Label: i18n.T("ui.shared.decision.run"), Value: ask.DecisionRun},
-			{Label: i18n.T("ui.shared.decision.edit"), Value: ask.DecisionEdit},
-			{Label: i18n.T("ui.shared.decision.back"), Value: ask.DecisionBack},
-			{Label: i18n.T("ui.shared.decision.cancel"), Value: ask.DecisionCancel},
-		}
-	}
 	switch verdict {
-	case classifier.VerdictAllow:
-		return concat(
-			[]Choice{
-				{Label: i18n.T("ui.shared.decision.run"), Value: ask.DecisionRun},
-				{Label: i18n.T("ui.shared.decision.edit"), Value: ask.DecisionEdit},
-				{Label: i18n.T("ui.shared.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
-			},
-			suggestion,
-			[]Choice{
-				{Label: i18n.T("ui.shared.decision.follow_up"), Value: ask.DecisionFollowUp},
-				{Label: i18n.T("ui.shared.decision.cancel"), Value: ask.DecisionCancel},
-			},
+	case classifier.VerdictAllow, classifier.VerdictWarn, classifier.VerdictBlock:
+		choices = append(choices,
+			Choice{Label: i18n.T("ui.shared.decision.run"), Value: ask.DecisionRun},
+			Choice{Label: i18n.T("ui.shared.decision.edit"), Value: ask.DecisionEdit},
+			Choice{Label: i18n.T("ui.shared.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
 		)
-	case classifier.VerdictWarn:
-		return concat(
-			[]Choice{
-				{Label: i18n.T("ui.shared.decision.run"), Value: ask.DecisionRun},
-				{Label: i18n.T("ui.shared.decision.edit"), Value: ask.DecisionEdit},
-				{Label: i18n.T("ui.shared.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
-			},
-			suggestion,
-			[]Choice{
-				{Label: i18n.T("ui.shared.decision.follow_up"), Value: ask.DecisionFollowUp},
-				{Label: i18n.T("ui.shared.decision.cancel"), Value: ask.DecisionCancel},
-			},
-		)
-	case classifier.VerdictBlock:
-		return concat(
-			[]Choice{
-				{Label: i18n.T("ui.shared.decision.run"), Value: ask.DecisionRun},
-				{Label: i18n.T("ui.shared.decision.edit"), Value: ask.DecisionEdit},
-				{Label: i18n.T("ui.shared.decision.safer_alternative"), Value: ask.DecisionSaferAlternative},
-			},
-			suggestion,
-			[]Choice{
-				{Label: i18n.T("ui.shared.decision.follow_up"), Value: ask.DecisionFollowUp},
-				{Label: i18n.T("ui.shared.decision.cancel"), Value: ask.DecisionCancel},
-			},
-		)
+		choices = append(choices, suggestionChoices(proposal)...)
 	default:
-		return []Choice{
-			{Label: i18n.T("ui.shared.decision.retry_classification"), Value: ask.DecisionRetryClassification},
-			{Label: i18n.T("ui.shared.decision.edit"), Value: ask.DecisionEdit},
-			{Label: i18n.T("ui.shared.decision.follow_up"), Value: ask.DecisionFollowUp},
-			{Label: i18n.T("ui.shared.decision.cancel"), Value: ask.DecisionCancel},
-		}
+		choices = append(choices,
+			Choice{Label: i18n.T("ui.shared.decision.retry_classification"), Value: ask.DecisionRetryClassification},
+			Choice{Label: i18n.T("ui.shared.decision.edit"), Value: ask.DecisionEdit},
+		)
 	}
+	choices = append(choices, Choice{Label: i18n.T("ui.shared.decision.follow_up"), Value: ask.DecisionFollowUp})
+	if options.CanGoBack {
+		choices = append(choices, Choice{Label: i18n.T("ui.shared.decision.back"), Value: ask.DecisionBack})
+	}
+	if options.CanCopy && canCopy(result, proposal) {
+		choices = append(choices, Choice{Label: i18n.T("ui.shared.decision.copy"), Value: Copy})
+	}
+	return append(choices, Choice{Label: i18n.T("ui.shared.decision.cancel"), Value: ask.DecisionCancel})
 }
 
-func DefaultIndex(result *classifier.Result, choices []Choice, options Options) int {
-	preferred := ask.DecisionRun
-	if result != nil {
-		switch result.Verdict {
-		case classifier.VerdictWarn, classifier.VerdictBlock:
-			preferred = ask.DecisionSaferAlternative
-			if options.CanGoBack {
-				preferred = ask.DecisionBack
-			}
-		case classifier.VerdictError:
-			preferred = ask.DecisionRetryClassification
-		}
+func canCopy(result *classifier.Result, proposal *llm.CommandProposal) bool {
+	if result == nil || result.Verdict != classifier.VerdictAllow || ask.RequiresHighRiskConfirmation(result) || proposal == nil {
+		return false
 	}
-	for index, choice := range choices {
-		if choice.Value == preferred {
-			return index
+	command := proposal.Command
+	return command != "" && strings.IndexFunc(command, func(r rune) bool { return !unicode.IsPrint(r) }) < 0 &&
+		len(redact.Scan(command).Findings) == 0
+}
+
+// OSC 52 has no acknowledgement from the terminal.
+func RequestCopy(out io.Writer, command string) string {
+	var sequence bytes.Buffer
+	termenv.NewOutput(&sequence, termenv.WithProfile(termenv.Ascii)).Copy(command)
+	if _, err := sequence.WriteTo(out); err != nil {
+		return i18n.T("ui.shared.copy.failed")
+	}
+	return i18n.T("ui.shared.copy.requested")
+}
+
+func DefaultIndex(result *classifier.Result, choices []Choice) int {
+	if result != nil && (result.Verdict == classifier.VerdictWarn || result.Verdict == classifier.VerdictBlock) {
+		for index, choice := range choices {
+			if choice.Value == ask.DecisionSaferAlternative {
+				return index
+			}
 		}
 	}
 	return 0
