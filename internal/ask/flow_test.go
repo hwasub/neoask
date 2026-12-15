@@ -160,7 +160,7 @@ func (s *stubPromptIO) ConfirmSecretDisclosure(context.Context, SecretDisclosure
 	return confirmation, nil
 }
 
-func (s *stubPromptIO) ExecutionFailure(context.Context, *executor.ExecutionResult, *llm.CommandProposal) (Decision, error) {
+func (s *stubPromptIO) ExecutionFailure(context.Context, ExecutionFailure, *llm.CommandProposal) (Decision, error) {
 	if len(s.failureDecisions) == 0 {
 		return Decision{Type: DecisionCancel}, nil
 	}
@@ -912,4 +912,81 @@ func TestAlternativeIndexOutOfRangeReturnsError(t *testing.T) {
 	err := RunCommandMode(context.Background(), h.runtime, prop)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "out of range")
+}
+
+func TestAlternativeChoicesExcludeCurrentAndReturnToFirstProposal(t *testing.T) {
+	original := basicProposal("pwd")
+	original.Alternatives = []llm.CommandAlternative{{Command: "pwd"}, {Command: "pwd -P"}, {Command: "pwd -L"}}
+	next := ProposalFromSuggestedCommand(original, "pwd -P")
+	require.Equal(t, []llm.CommandAlternative{{Command: "pwd"}, {Command: "pwd -L"}}, next.Alternatives)
+	h := newHarness()
+	h.prompt.decisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionRunAlternative}},
+		{decision: Decision{Type: DecisionRunAlternative}},
+		{decision: Decision{Type: DecisionBack}},
+	}
+	require.NoError(t, RunCommandMode(t.Context(), h.runtime, original))
+	var commands []string
+	for _, input := range h.llm.reviewInputs {
+		commands = append(commands, input.Action.Command)
+	}
+	require.Equal(t, []string{"pwd", "pwd -P", "pwd -L", "pwd"}, commands)
+	require.Len(t, h.prompt.lastDecisionProposal.Alternatives, 2)
+	require.Len(t, original.Alternatives, 3)
+	require.False(t, h.prompt.lastDecisionContext.CanGoBack)
+	require.Empty(t, h.executions)
+}
+
+func TestEscapeFromInputDoesNotRecordOrReclassify(t *testing.T) {
+	h := newHarness()
+	h.prompt.placeholderDecisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}, {decision: Decision{Type: DecisionRun}}}
+	h.prompt.placeholderValueMaps = []map[string]string{nil, {"DIR": "."}}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionFollowUp}}, {decision: Decision{Type: DecisionCancel}}}
+	require.NoError(t, RunCommandMode(t.Context(), h.runtime, basicProposal("ls <DIR>")))
+	require.Equal(t, 2, h.prompt.placeholderDecisionCalls)
+	require.Equal(t, 2, h.prompt.decisionCalls)
+	require.Empty(t, h.llm.conversationInputs)
+	require.Len(t, h.llm.reviewInputs, 1)
+	require.Len(t, h.history, 1)
+	require.Equal(t, history.DecisionCancelled, h.history[0].Decision)
+}
+
+func TestStartFailureAllowsEditingAndRequiresNewApproval(t *testing.T) {
+	h := newHarness()
+	h.runtime.Execute = func(_ context.Context, p *llm.CommandProposal) (*executor.ExecutionResult, error) {
+		h.executions = append(h.executions, p)
+		if p.Command == "missing" {
+			return nil, apperrors.Execution("error.ask.execution_failed", "missing program")
+		}
+		code := 0
+		return &executor.ExecutionResult{Command: p.Command, ExitCode: &code}, nil
+	}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}, {decision: Decision{Type: DecisionRun}}}
+	h.prompt.failureDecisions = []scriptedDecision{{decision: Decision{Type: DecisionFollowUp}}, {decision: Decision{Type: DecisionEdit}}}
+	h.prompt.edits = []string{"pwd"}
+	require.NoError(t, RunCommandMode(t.Context(), h.runtime, basicProposal("missing")))
+	require.Equal(t, 2, h.prompt.decisionCalls)
+	require.Len(t, h.llm.reviewInputs, 2)
+	require.Equal(t, "pwd", h.llm.reviewInputs[1].Action.Command)
+	require.Len(t, h.history, 2)
+	require.Equal(t, history.DecisionEdited, h.history[0].Decision)
+	require.Equal(t, history.DecisionRan, h.history[1].Decision)
+	require.Equal(t, "pwd", h.history[1].Execution.Command)
+}
+
+func TestStartFailureIsAnObservationAndNotAnExecution(t *testing.T) {
+	h := newHarness()
+	failure := apperrors.Execution("error.ask.execution_failed", "missing program")
+	h.runtime.Execute = func(context.Context, *llm.CommandProposal) (*executor.ExecutionResult, error) { return nil, failure }
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	h.prompt.failureDecisions = []scriptedDecision{{decision: Decision{Type: DecisionFollowUp}}}
+	h.prompt.followUps = []string{"why?"}
+	h.llm.queue = []llm.LLMResponse{{Kind: llm.KindAnswer, Answer: &llm.AnswerResponse{Answer: "unavailable"}}}
+	require.Same(t, failure, RunCommandMode(t.Context(), h.runtime, basicProposal("missing")))
+	input := h.llm.conversationInputs[0]
+	require.Nil(t, input.LastExecutionResult)
+	turn := input.Turns[len(input.Turns)-1]
+	require.Equal(t, "assistant", turn.Role)
+	require.Contains(t, turn.Content, "missing program")
+	require.Equal(t, []FollowUpNote{{Question: "why?", Answer: "unavailable"}}, h.prompt.lastDecisionContext.FollowUpNotes)
 }

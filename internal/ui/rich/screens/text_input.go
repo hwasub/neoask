@@ -17,9 +17,11 @@ type TextInputModel struct {
 	submitLabel string
 	input       textinput.Model
 	cancel      bool
+	back        bool
 	submitted   bool
 	value       string
 	allowEmpty  bool
+	canGoBack   bool
 }
 
 // NewTextInputModel builds a TextInputModel.
@@ -41,6 +43,13 @@ func NewTextInputModel(header, title, description, initial, submitLabel string, 
 	}
 }
 
+func (m TextInputModel) WithBack() TextInputModel {
+	m.canGoBack = true
+	return m
+}
+
+func (m TextInputModel) Back() bool { return m.back }
+
 func (m TextInputModel) Init() tea.Cmd { return textinput.Blink }
 
 // Value returns the user's submitted text.
@@ -53,6 +62,7 @@ func (m TextInputModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok {
 		switch k.String() {
 		case "ctrl+c", "esc":
+			m.back = m.canGoBack && k.String() == "esc"
 			m.cancel = true
 			return m, tea.Quit
 		case "enter":
@@ -81,7 +91,11 @@ func (m TextInputModel) View() string {
 		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(m.description))
 	}
 	parts = append(parts, lipgloss.NewStyle().Foreground(theme.Accent).Render("┃ ")+m.input.View())
-	footer := lipgloss.NewStyle().Foreground(theme.Muted).Render(i18n.T("ui.rich.help.submit_hint", m.submitLabel) + " · " + i18n.T("ui.rich.help.cancel_hint"))
+	cancelHint := i18n.T("ui.rich.help.cancel_hint")
+	if m.canGoBack {
+		cancelHint = i18n.T("ui.rich.help.back_hint")
+	}
+	footer := lipgloss.NewStyle().Foreground(theme.Muted).Render(i18n.T("ui.rich.help.submit_hint", m.submitLabel) + " · " + cancelHint)
 	parts = append(parts, footer)
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
 }

@@ -152,3 +152,20 @@ func TestAnthropicOmitsUnavailableProbeTool(t *testing.T) {
 	_, err := backend.ContinueConversation(t.Context(), llm.ConversationInput{UserMessage: "list"})
 	require.NoError(t, err)
 }
+
+func TestRetryNotificationPrecedesNextRequest(t *testing.T) {
+	var events []llm.DebugEvent
+	var reasons []llm.RetryReason
+	ctx := llm.WithRetryObserver(t.Context(), func(r llm.RetryReason) { reasons = append(reasons, r) })
+	backend := diagnosticBackend(t, config.ProviderOpenAICompatible, func(*http.Request) (*http.Response, error) {
+		if len(events) == 0 {
+			require.Empty(t, reasons)
+			return newJSONResponse(503, nil), nil
+		}
+		require.Equal(t, []llm.RetryReason{llm.TransientRetry}, reasons)
+		return newJSONResponse(200, map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": validCommandProposalJSON()}}}}), nil
+	}, &events)
+	_, err := backend.ContinueConversation(ctx, llm.ConversationInput{})
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+}

@@ -5,6 +5,8 @@ import (
 	"io"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/hwasub/neoask/internal/ui/decision"
 )
 
 // runOptions tunes how a prompt program runs. `in` and `out` must be non-nil;
@@ -22,6 +24,9 @@ func runProgram(model tea.Model, opt runOptions) (tea.Model, error) {
 	options := []tea.ProgramOption{tea.WithInput(opt.in), tea.WithOutput(opt.out)}
 	options = append(options, opt.teaOpt...)
 	prog := tea.NewProgram(model, options...)
+	if _, err := decision.FreshInput(opt.in); err != nil {
+		return nil, err
+	}
 	final, err := prog.Run()
 	if err != nil {
 		return nil, fmt.Errorf("rich ui: program run failed: %w", err)

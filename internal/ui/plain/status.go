@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/llm"
 )
 
 // statusFrameInterval is how often the plain spinner advances. ~120 ms keeps
@@ -68,6 +70,10 @@ func WithStatusAnimated[T any](
 		decorate = func(frame string) string { return frame }
 	}
 
+	var retry atomic.Uint32
+	ctx = llm.WithRetryObserver(ctx, func(reason llm.RetryReason) { retry.Store(uint32(reason)) })
+	started := time.Now()
+	lastLabel := label
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -84,7 +90,12 @@ func WithStatusAnimated[T any](
 			case <-stop:
 				return
 			case <-ticker.C:
-				writeStatusFrame(stream, label, decorate(frames[idx%len(frames)]))
+				nextLabel := statusLabel(label, time.Since(started), llm.RetryReason(retry.Load()))
+				if lipgloss.Width(nextLabel) < lipgloss.Width(lastLabel) {
+					clearStatusLine(stream, lastLabel)
+				}
+				writeStatusFrame(stream, nextLabel, decorate(frames[idx%len(frames)]))
+				lastLabel = nextLabel
 				idx++
 			}
 		}
@@ -93,8 +104,23 @@ func WithStatusAnimated[T any](
 	result, err := runner(ctx)
 	close(stop)
 	wg.Wait()
-	clearStatusLine(stream, label)
+	clearStatusLine(stream, lastLabel)
 	return result, err
+}
+
+func statusLabel(label string, elapsed time.Duration, retry llm.RetryReason) string {
+	switch retry {
+	case llm.TransientRetry:
+		label += " · " + i18n.T("diagnostics.transient")
+	case llm.SchemaRetry:
+		label += " · " + i18n.T("diagnostics.schema")
+	case llm.ProviderFallback:
+		label += " · " + i18n.T("diagnostics.fallback")
+	}
+	if elapsed >= time.Second {
+		label += " · " + i18n.T("ui.plain.status.elapsed", int(elapsed/time.Second))
+	}
+	return label
 }
 
 func writeStatusFrame(stream io.Writer, label, frame string) {

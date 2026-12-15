@@ -1,9 +1,11 @@
 package rich
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -117,5 +119,37 @@ func TestAlternativeActionsByKeyboardAndMouse(t *testing.T) {
 		clicked, cmd := menu.Update(tea.MouseMsg{X: 2, Y: row + 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
 		require.NotNil(t, cmd)
 		require.Equal(t, row, clicked.(screens.ChoiceModel).SelectedIndex())
+	}
+}
+
+func TestDecisionContentPrioritizesActionAfterResize(t *testing.T) {
+	require.NoError(t, i18n.Load("ko"))
+	t.Cleanup(func() { require.NoError(t, i18n.Load("en")) })
+	for _, verdict := range []classifier.Verdict{classifier.VerdictAllow, classifier.VerdictWarn, classifier.VerdictBlock, classifier.VerdictError} {
+		proposal := sampleProposal()
+		result := richClassification(verdict, safetyAllow())
+		choices := decisionpolicy.Choices(result, proposal, decisionpolicy.Options{CanCopy: true})
+		index := decisionpolicy.DefaultIndex(result, choices)
+		menu := screens.NewChoiceModel("", "title", decisionView(decisionChoices(result, choices), index)).WithCursor(index).WithLayout(130, func(width int) (string, string) {
+			return renderDecisionHeader(width, proposal, result, []ask.FollowUpNote{{Question: "why", Answer: "이유입니다"}}), RenderClassificationDetails(width, result)
+		})
+		for _, height := range []int{16, 24} {
+			sized, _ := menu.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+			view := sized.View()
+			require.Contains(t, view, proposal.Command)
+			_, headline := verdictPresentation(verdict)
+			require.Contains(t, view, headline)
+			require.Contains(t, view, i18n.T("ui.plain.safety.verdict."+string(verdict)))
+			if height == 24 {
+				require.Contains(t, view, "이유입니다")
+			}
+			if verdict != classifier.VerdictAllow {
+				require.Contains(t, view, result.LLM.Rationale)
+			}
+		}
+		proposal.Command = "ls -d " + strings.Repeat("한글 ", 16) + " END"
+		resized, _ := menu.Update(tea.WindowSizeMsg{Width: 52, Height: 24})
+		require.Contains(t, resized.View(), "END")
+		require.LessOrEqual(t, lipgloss.Width(resized.View()), 52)
 	}
 }

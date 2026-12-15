@@ -851,3 +851,37 @@ func TestConfig_GetAPIKeyIsAlwaysRedacted(t *testing.T) {
 	assert.Contains(t, out, "[REDACTED]")
 	assert.NotContains(t, out, "leak-me")
 }
+
+func TestOnboardEOFBeforeAPIKeyDoesNotSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	var out bytes.Buffer
+	err := RunOnboard(t.Context(), ModelOptions{
+		ConfigPath: path,
+		Stdin:      strings.NewReader(""),
+		LookupEnv:  func(string) (string, bool) { return "", false },
+	}, &out, &out)
+	require.Error(t, err)
+	require.NotContains(t, out.String(), "Onboarding complete")
+	require.NoFileExists(t, path)
+}
+
+func TestClassifierOverridesAndInheritance(t *testing.T) {
+	opts := ConfigOptions{ConfigPath: filepath.Join(t.TempDir(), "config.json")}
+	var out bytes.Buffer
+	for _, tc := range []struct {
+		key, value string
+		want       any
+	}{
+		{"classifier.model", "reviewer", "reviewer"}, {"classifier.timeoutMs", "5000", 5000},
+		{"classifier.model", "", config.Default().LLM.Model}, {"classifier.timeoutMs", "0", config.Default().LLM.TimeoutMs},
+	} {
+		require.NoError(t, RunConfigSet(opts, tc.key, tc.value, &out, &out))
+		cfg, err := config.Load(opts.ConfigPath)
+		require.NoError(t, err)
+		got, ok := lookupConfigKey(cfg, tc.key)
+		require.True(t, ok)
+		require.Equal(t, tc.want, got)
+		require.Equal(t, config.Default().LLM.Model, cfg.LLM.Model)
+	}
+	require.Error(t, RunConfigSet(opts, "classifier.timeoutMs", "5", &out, &out))
+}

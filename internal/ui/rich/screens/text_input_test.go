@@ -52,3 +52,14 @@ func TestTextInputEmptyDisallowed(t *testing.T) {
 	final := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(TextInputModel)
 	require.Equal(t, "ok", final.Value())
 }
+
+func TestEscapeGoesBackAndCtrlCAborts(t *testing.T) {
+	for _, key := range []tea.KeyType{tea.KeyEsc, tea.KeyCtrlC} {
+		entry, _ := NewTextInputModel("", "Question", "", "", "Ask", false).WithBack().Update(tea.KeyMsg{Type: key})
+		require.True(t, entry.(TextInputModel).Cancelled())
+		require.Equal(t, key == tea.KeyEsc, entry.(TextInputModel).Back())
+		form, _ := NewPlaceholderFormModel("", []PlaceholderField{{Name: "DIR"}}).Update(tea.KeyMsg{Type: key})
+		require.True(t, form.(PlaceholderFormModel).Cancelled())
+		require.Equal(t, key == tea.KeyEsc, form.(PlaceholderFormModel).Back())
+	}
+}

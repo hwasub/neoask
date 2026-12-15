@@ -34,6 +34,7 @@ type SelectOptions struct {
 	StdoutIsTTY bool
 	StderrIsTTY bool
 	Env         map[string]string
+	DryRun      bool
 	Verbose     bool
 	Plain       bool
 	Rich        bool
@@ -73,6 +74,7 @@ func SelectPromptIO(opts SelectOptions) (
 			Width:       opts.Width,
 			Request:     opts.Request,
 			Mouse:       opts.UI.Mouse != "off",
+			DryRun:      opts.DryRun,
 			StdinCtx:    opts.StdinCtx,
 		})
 		if built.Mode == "rich" {

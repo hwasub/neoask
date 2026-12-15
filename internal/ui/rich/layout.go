@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
@@ -98,11 +99,7 @@ func RenderProposalPreview(
 		)
 	}
 	parts = append(parts, "", defaultStyles.Heading.Render(i18n.T("ui.rich.heading.command")))
-	commandLine := lipgloss.JoinHorizontal(lipgloss.Top,
-		defaultStyles.Prompt.Render("❯ "),
-		lipgloss.NewStyle().Width(contentWidth-2).Render(RenderCommand(proposal.Command)),
-	)
-	parts = append(parts, commandLine)
+	parts = append(parts, renderCommandLine(width, proposal.Command))
 	if proposal.Explanation != "" {
 		parts = append(parts,
 			"",
@@ -148,6 +145,50 @@ func RenderProposalPreview(
 		}
 	}
 
+	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+}
+
+func renderCommandLine(width int, command string) string {
+	return lipgloss.JoinHorizontal(lipgloss.Top, defaultStyles.Prompt.Render("❯ "),
+		ansi.Hardwrap(RenderCommand(command), max(1, renderWidth(width)-2), true))
+}
+
+func renderDecisionHeader(width int, proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
+	command := renderCommandLine(width, proposal.Command)
+	symbol, headline := verdictPresentation(result.Verdict)
+	badge := i18n.T("ui.plain.safety.verdict." + string(result.Verdict))
+	verdict := lipgloss.NewStyle().Foreground(verdictColor(string(result.Verdict))).Bold(true).Render(symbol + " " + badge + " " + headline)
+	if result.LLM != nil {
+		risk := " · " + i18n.T("ui.rich.label.llm_risk") + " " + strings.ToUpper(string(result.LLM.RiskLevel))
+		if lipgloss.Width(verdict+risk) <= renderWidth(width) {
+			verdict += defaultStyles.Muted.Render(risk)
+		}
+	}
+	parts := []string{command, verdict}
+	if lipgloss.Height(command) > 1 {
+		parts[0], parts[1] = verdict, command
+	}
+	body := lipgloss.NewStyle().Width(max(1, renderWidth(width)-2)).MarginLeft(2)
+	if result.Verdict != classifier.VerdictAllow {
+		if reason := primaryReason(result); reason != "" {
+			parts = append(parts, body.Render(reason))
+		}
+	}
+	if len(notes) > 0 {
+		last := notes[len(notes)-1]
+		parts = append(parts,
+			body.Render(defaultStyles.HotkeyTag.Render("Q ")+last.Question),
+			body.Render(defaultStyles.HotkeyTag.Render("A ")+last.Answer),
+		)
+	}
+	if proposal.Explanation != "" {
+		parts = append(parts, body.Render(proposal.Explanation))
+	}
+	for i, a := range proposal.Alternatives {
+		prefix := i18n.T("ui.rich.label.alternative") + " " + strconv.Itoa(i+1) + " · "
+		parts = append(parts, body.Render(defaultStyles.Muted.Render(prefix)+RenderCommand(a.Command)))
+	}
+	parts = append(parts, defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint")))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...)
 }
 

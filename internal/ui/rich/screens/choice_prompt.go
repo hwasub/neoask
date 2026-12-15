@@ -41,9 +41,21 @@ type ChoiceModel struct {
 	help        string
 	details     string
 	showDetails bool
+	width       int
 	height      int
+	layout      func(int) (string, string)
 	scroll      int
 	armed       int
+}
+
+func (m ChoiceModel) WithLayout(width int, layout func(int) (string, string)) ChoiceModel {
+	m.width = width
+	m.layout = layout
+	m.header, m.details = layout(width)
+	if m.details != "" {
+		return m.WithDetails(m.details)
+	}
+	return m
 }
 
 func (m ChoiceModel) WithDetails(details string) ChoiceModel {
@@ -90,11 +102,26 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.armed = -1
 		m.height = size.Height
+		if size.Width != m.width && size.Width > 0 {
+			m.width = size.Width
+			if m.layout != nil {
+				m.header, m.details = m.layout(size.Width)
+				m.scroll = 0
+				if m.showDetails {
+					m.scroll = m.maxScroll()
+				}
+			}
+		}
 		m.clampScroll()
 		return m, nil
 	}
 	if mouse, ok := msg.(tea.MouseMsg); ok {
+		if m.height > 0 && m.height < len(m.choices)+6 {
+			// Bubble Tea clips rows from the top when even the menu cannot fit.
+			mouse.Y += max(0, lipgloss.Height(m.View())-m.height)
+		}
 		switch mouse.Button {
 		case tea.MouseButtonWheelUp:
 			m.scroll -= 3
@@ -106,7 +133,7 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if mouse.Action == tea.MouseActionMotion {
-			if index, found := m.choiceAt(mouse.Y); found {
+			if index, found := m.choiceAt(mouse.X, mouse.Y); found {
 				if m.cursor != index {
 					m.armed = -1
 				}
@@ -115,11 +142,11 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if mouse.Action == tea.MouseActionPress && mouse.Button == tea.MouseButtonLeft {
-			if m.detailToggleAt(mouse.Y) {
+			if m.detailToggleAt(mouse.X, mouse.Y) {
 				m.toggleDetails()
 				return m, nil
 			}
-			if index, found := m.choiceAt(mouse.Y); found {
+			if index, found := m.choiceAt(mouse.X, mouse.Y); found {
 				m.cursor = index
 				if m.choices[index].ConfirmClick && m.armed != index {
 					m.armed = index
@@ -129,6 +156,7 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.done = true
 				return m, tea.Quit
 			}
+			m.armed = -1
 		}
 		return m, nil
 	}
@@ -186,7 +214,7 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m ChoiceModel) choiceAt(y int) (int, bool) {
+func (m ChoiceModel) choiceAt(x, y int) (int, bool) {
 	start := 1
 	if top := m.visibleTop(); top != "" {
 		start += lipgloss.Height(top) + 1
@@ -195,24 +223,38 @@ func (m ChoiceModel) choiceAt(y int) (int, bool) {
 	if index < 0 || index >= len(m.choices) {
 		return 0, false
 	}
-	return index, true
+	choice := m.choices[index]
+	x -= 2
+	if x < 0 {
+		return 0, false
+	}
+	if choice.Hotkey != "" {
+		keyWidth := lipgloss.Width("[" + choice.Hotkey + "]")
+		if x < keyWidth {
+			return index, true
+		}
+		x -= keyWidth + 1
+	}
+	return index, x >= 0 && x < lipgloss.Width(choice.Label)
 }
 
-func (m ChoiceModel) detailToggleAt(y int) bool {
+func (m ChoiceModel) detailToggleAt(x, y int) bool {
 	top := m.visibleTop()
 	if top == "" || y < 0 {
 		return false
 	}
 	lines := strings.Split(top, "\n")
-	return y < len(lines) && strings.Contains(lines[y], i18n.T("ui.rich.detail.hint"))
+	hint := i18n.T("ui.rich.detail.hint")
+	return m.details != "" && y < len(lines) && strings.Contains(lines[y], hint) && x >= 0 && x < lipgloss.Width(hint)
 }
 
 func (m *ChoiceModel) toggleDetails() {
+	m.armed = -1
 	m.showDetails = !m.showDetails
 	if m.showDetails {
 		m.scroll = m.maxScroll()
 	} else {
-		m.clampScroll()
+		m.scroll = 0
 	}
 }
 
@@ -312,6 +354,18 @@ func (m ChoiceModel) View() string {
 	}
 	if m.maxScroll() > 0 {
 		help += " · " + i18n.T("ui.rich.help.scroll")
+	}
+	if m.width > 0 && lipgloss.Width(help) > m.width {
+		help = i18n.T("ui.rich.help.compact")
+		if m.details != "" {
+			help += " · " + i18n.T("ui.rich.detail.hint")
+		}
+		if m.maxScroll() > 0 {
+			help += " · PgUp/PgDn"
+		}
+		if lipgloss.Width(help) > m.width {
+			help = i18n.T("ui.rich.help.keys")
+		}
 	}
 	parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(help))
 	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"

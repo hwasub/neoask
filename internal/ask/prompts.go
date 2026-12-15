@@ -9,6 +9,11 @@ import (
 	"github.com/hwasub/neoask/internal/redact"
 )
 
+type ExecutionFailure struct {
+	Result     *executor.ExecutionResult
+	StartError string
+}
+
 // PromptIO is the human-input contract for the ask state machine.
 //
 // Implementations live under internal/ui/plain (S4) and internal/ui/rich (S5).
@@ -21,7 +26,7 @@ type PromptIO interface {
 	SelectSecretDisclosure(ctx context.Context, request SecretDisclosureRequest) (SecretDisclosureSelection, error)
 	ConfirmSecretDisclosure(ctx context.Context, request SecretDisclosureRequest, selected []redact.Finding, challenge ConfirmationChallenge) (ConfirmationResult, error)
 
-	ExecutionFailure(ctx context.Context, result *executor.ExecutionResult, proposal *llm.CommandProposal) (Decision, error)
+	ExecutionFailure(ctx context.Context, failure ExecutionFailure, proposal *llm.CommandProposal) (Decision, error)
 
 	// PlaceholderDecision is invoked before classification when the proposal
 	// has unresolved placeholder tokens.
@@ -34,9 +39,9 @@ type PromptIO interface {
 	Clarification(ctx context.Context, question string, options []llm.ClarificationOption) (string, error)
 
 	// PlaceholderValues collects values for each placeholder. The returned
-	// map keys are placeholder names (UPPERCASE).
+	// map keys are placeholder names (UPPERCASE). A nil map goes back.
 	PlaceholderValues(ctx context.Context, placeholders []llm.CommandPlaceholder) (map[string]string, error)
 
-	// FollowUp collects a free-form follow-up question.
+	// FollowUp collects a free-form follow-up question. An empty reply goes back.
 	FollowUp(ctx context.Context) (string, error)
 }

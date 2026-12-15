@@ -1,6 +1,8 @@
 package ask
 
 import (
+	"strings"
+
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/platform"
@@ -73,6 +75,18 @@ func proposalFromCommand(previous llm.CommandProposal, command, explanation stri
 }
 
 func NormalizeProposalExecution(proposal llm.CommandProposal) llm.CommandProposal {
+	if len(proposal.Alternatives) > 0 {
+		seen := map[string]bool{strings.TrimSpace(proposal.Command): true}
+		var alternatives []llm.CommandAlternative
+		for _, alt := range proposal.Alternatives {
+			key := strings.TrimSpace(alt.Command)
+			if !seen[key] {
+				seen[key] = true
+				alternatives = append(alternatives, alt)
+			}
+		}
+		proposal.Alternatives = alternatives
+	}
 	mode, argv, ok := shell.PlanExecution(proposal.Command)
 	proposal.ExecutionMode = string(mode)
 	proposal.Argv = nil

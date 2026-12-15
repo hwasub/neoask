@@ -126,6 +126,13 @@ Rich 모드는 키보드와 마우스를 함께 지원합니다. 단축키로 �
 선택하세요. 런타임 언어는 `ui.language=auto|en|ko|ja`이며, `auto`는 `LC_ALL`,
 `LC_MESSAGES`, `LANG` 순으로 확인합니다.
 
+승인 화면에서는 명령과 판정을 먼저 확인하고 `d`로 상세 근거를 열 수 있습니다.
+터미널에서는 승인 메뉴가 표시된 뒤 Enter를 누르세요. 미리 누른 키는 승인에
+쓰이지 않습니다. 마우스로는 항목 이름이나 단축키를 클릭하세요. 명령 수정,
+값 입력, 후속 질문 작성 중 Esc는 이전 메뉴로 돌아가고 Ctrl+C는 요청을 취소합니다.
+명령이 시작되지 않아도 같은 메뉴에서 수정하거나 후속 질문을 할 수 있습니다.
+수정한 명령은 다시 검사하고 승인을 받습니다.
+
 ## 명령 미리보기와 로그 분석
 
 ```sh
@@ -145,6 +152,12 @@ neoask doctor --offline
 ## 요청 진단
 
 `--verbose`를 추가하면 요청 번호와 단계, 재시도 사유, HTTP 상태, 소요 시간, 제공자가 알려 준 토큰 수가 표준 오류에 표시됩니다. 요청과 응답 본문은 진단 출력에서 제외합니다.
+
+터미널에는 모델 응답 대기 시간과 재시도 상태가 표시됩니다. 검토 전용 모델은
+`neoask config set classifier.model MODEL_ID`로, 요청별 제한 시간은
+`neoask config set classifier.timeoutMs 10000`처럼 밀리초로 설정합니다.
+모델에 빈 문자열 `""`, 제한 시간에 `0`을 지정하면 각각 제안 모델의 설정을 따릅니다.
+`neoask config get classifier.model`로 실제 적용되는 모델을 확인하세요.
 
 `neoask config set context.enabled false`로 프로젝트 탐색과 Git 정보 수집, 자동 컨텍스트 확인을 끌 수 있습니다. CI, 비TTY 스트림, `TERM=dumb` 환경에서도 자동 확인을 실행하지 않습니다. `CI`나 `GITHUB_ACTIONS`에 빈 문자열과 `false` 이외의 값이 있으면 CI로 처리합니다.
 

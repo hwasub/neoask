@@ -1,4 +1,9 @@
 {
+  "ui.plain.status.elapsed": "%d초",
+  "ui.plain.status.reading_stdin": "표준 입력 수신 중 · 입력 종료 또는 용량 한도까지 대기",
+  "ui.rich.help.back_hint": "Esc 뒤로 · Ctrl+C 취소",
+  "ui.rich.help.keys": "↑↓ · Enter · Esc · PgUp/PgDn",
+  "ui.rich.help.compact": "↑↓ 이동 · Enter 선택 · Esc 취소",
   "ui.shared.stdin_received": "stdin: %s 수신",
   "ui.shared.numeric_confirmation": "실행하려면 숫자 확인 챌린지를 완료하세요.",
   "ui.shared.pending_message": "안전 검사 전에 필요한 값을 입력하세요.",
@@ -10,8 +15,8 @@
   "ui.shared.verdict.frame.warn": "경고 — 실행할 수 있지만 기본 선택이 아닙니다.",
   "ui.shared.verdict.frame.block": "차단 — 숫자 확인을 마친 뒤에만 실행할 수 있습니다.",
   "ui.shared.decision.run": "실행",
-  "ui.shared.decision.run_alternative": "대안 명령 실행",
-  "ui.shared.decision.fill_and_run": "값 입력 후 실행",
+  "ui.shared.decision.run_alternative": "대안 선택 후 검토",
+  "ui.shared.decision.fill_and_run": "값 입력",
   "ui.shared.decision.edit": "명령 수정",
   "ui.shared.decision.follow_up": "후속 질문하기",
   "ui.shared.decision.safer_alternative": "더 안전한 대안 요청",
@@ -19,7 +24,7 @@
   "ui.shared.decision.retry_classification": "안전 검사 다시 시도",
   "ui.shared.decision.cancel": "취소",
   "ui.shared.decision.follow_up_error": "이 오류에 대해 질문",
-  "ui.shared.decision.edit_retry": "수정 후 재시도",
+  "ui.shared.decision.edit_retry": "수정 후 검토",
   "ui.shared.decision.close": "닫기",
   "ui.shared.execution.completed": "완료 · 종료 코드 %s · %s",
   "ui.shared.execution.signal": "%s 신호로 종료 · %s",
@@ -44,7 +49,7 @@
   "ui.shared.context_probe.repeated": "같은 컨텍스트 확인 명령이 이미 요청되었습니다.",
   "ui.shared.context_probe.denied": "결합 판정이 %s이므로 컨텍스트 확인을 실행하지 않았습니다.",
   "ui.shared.context_probe.execution_unavailable": "이 환경에는 자동 컨텍스트 확인 실행기가 없습니다.",
-  "ui.shared.context_probe.running": "컨텍스트 확인 중 · %s",
+  "ui.shared.context_probe.running": "추가 정보 확인 중 %d/%d · %s",
   "ui.shared.context_probe.execution_failed": "컨텍스트 확인을 시작하지 못했습니다: %s",
   "ui.report.badge.ok": "[정상]",
   "ui.report.badge.warn": "[경고]",
@@ -180,5 +185,5 @@
   "ui.rich.placeholder_form.heading": "값 입력",
   "ui.rich.placeholder_form.error_required": "모든 값을 입력해야 합니다.",
   "ui.rich.placeholder_form.next_or_submit": "Enter: 다음/제출",
-  "ui.rich.placeholder_form.help_keys": "Tab/Shift+Tab/위/아래: 이동  Esc/Ctrl+C: 취소"
+  "ui.rich.placeholder_form.help_keys": "Tab/Shift+Tab 이동 · Esc 뒤로 · Ctrl+C 취소"
 }

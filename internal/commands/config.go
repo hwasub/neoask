@@ -146,6 +146,12 @@ func isAPIKeyKey(key string) bool {
 
 // lookupConfigKey supports dotted keys like "llm.provider", "history.enabled".
 func lookupConfigKey(cfg config.Config, key string) (any, bool) {
+	switch key {
+	case "classifier.model":
+		return config.ClassifierModel(cfg).Model, true
+	case "classifier.timeoutMs":
+		return config.ClassifierModel(cfg).TimeoutMs, true
+	}
 	parts := strings.Split(key, ".")
 	if len(parts) == 0 {
 		return nil, false
@@ -265,6 +271,12 @@ var configKeySetters = map[string]keySetter{
 	"llm.apiKeyEnv": setStringPtr(func(c *config.Config, v *string) { c.LLM.APIKeyEnv = v }),
 	"llm.baseUrl":   setStringPtr(func(c *config.Config, v *string) { c.LLM.BaseURL = v }),
 	"llm.timeoutMs": setInt(func(c *config.Config, v int) { c.LLM.TimeoutMs = v }),
+
+	"classifier.model": func(c *config.Config, v string) bool {
+		c.Classifier.Model = v
+		return true
+	},
+	"classifier.timeoutMs": setInt(func(c *config.Config, v int) { c.Classifier.TimeoutMs = v }),
 
 	"context.enabled":               setBool(func(c *config.Config, v bool) { c.Context.Enabled = v }),
 	"context.includeGit":            setBool(func(c *config.Config, v bool) { c.Context.IncludeGit = v }),

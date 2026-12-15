@@ -185,3 +185,18 @@ func TestChoicePromptKeyboardScrollsLongContent(t *testing.T) {
 	require.Greater(t, final.ScrollOffset(), 0)
 	require.Contains(t, final.View(), "PgUp/PgDn")
 }
+
+func TestMouseOnlyTargetsVisibleLabelAndHotkey(t *testing.T) {
+	model := NewChoiceModel("", "Next", []Choice{{Label: "실행", Hotkey: "r", Hint: "권장"}, {Label: "Edit"}}).WithCursor(1)
+	for _, x := range []int{0, 1, 5, 10, 12, 74} {
+		for _, action := range []tea.MouseAction{tea.MouseActionMotion, tea.MouseActionPress} {
+			got, cmd := model.Update(tea.MouseMsg{X: x, Y: 1, Action: action, Button: tea.MouseButtonLeft})
+			require.Nil(t, cmd)
+			require.Equal(t, 1, got.(ChoiceModel).cursor)
+		}
+	}
+	for _, x := range []int{2, 6, 9} {
+		_, cmd := model.Update(tea.MouseMsg{X: x, Y: 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		require.NotNil(t, cmd)
+	}
+}

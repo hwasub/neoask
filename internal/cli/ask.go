@@ -88,7 +88,15 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	if input.terminal != nil {
 		defer input.terminal.Close()
 	}
-	stdinCtx, err := runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: stdinTTY})
+	readStdin := func(context.Context) (llm.StdinContext, error) {
+		return runctx.ReadStdin(cfg.Stdin, runctx.ReadStdinOptions{IsTTY: stdinTTY})
+	}
+	var stdinCtx llm.StdinContext
+	if cfg.Stdin.Enabled && !stdinTTY && isStderrTTY() && !platform.IsCI(env) && env["TERM"] != "dumb" && !options.Verbose {
+		stdinCtx, err = plain.WithStatus(ctx, i18n.T("ui.plain.status.reading_stdin"), stderr, true, readStdin)
+	} else {
+		stdinCtx, err = readStdin(ctx)
+	}
 	if err != nil {
 		return apperrors.LLM("error.ask.stdin_read_failed", err.Error()).WithCause(err)
 	}
@@ -113,6 +121,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		StderrIsTTY: isStderrTTY(),
 		Env:         env,
 		Verbose:     options.Verbose,
+		DryRun:      options.DryRun,
 		Plain:       options.Plain,
 		Rich:        options.Rich,
 		Width:       terminalWidth(),

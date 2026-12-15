@@ -25,6 +25,7 @@ type PlaceholderFormModel struct {
 	focused   int
 	showError bool
 	cancel    bool
+	back      bool
 	submitted bool
 }
 
@@ -42,6 +43,8 @@ func NewPlaceholderFormModel(header string, fields []PlaceholderField) Placehold
 	}
 	return PlaceholderFormModel{header: header, fields: fields, inputs: inputs}
 }
+
+func (m PlaceholderFormModel) Back() bool { return m.back }
 
 func (m PlaceholderFormModel) Init() tea.Cmd { return textinput.Blink }
 
@@ -77,6 +80,7 @@ func (m PlaceholderFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if k, ok := msg.(tea.KeyMsg); ok {
 		switch k.String() {
 		case "ctrl+c", "esc":
+			m.back = k.String() == "esc"
 			m.cancel = true
 			return m, tea.Quit
 		case "tab", "down":

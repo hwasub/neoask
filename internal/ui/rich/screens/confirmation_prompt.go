@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/ui/rich/theme"
@@ -24,6 +25,8 @@ type ConfirmationModel struct {
 	cancelled bool
 	mismatch  bool
 	mouse     bool
+	width     int
+	height    int
 }
 
 func NewConfirmationModel(heading, warning, subject, expected string, choices []string) ConfirmationModel {
@@ -50,7 +53,11 @@ func (m ConfirmationModel) Cancelled() bool { return m.cancelled }
 func (m ConfirmationModel) Clicked() bool { return m.clicked }
 
 func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if mouse, ok := msg.(tea.MouseMsg); ok {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width, m.height = size.Width, size.Height
+		return m, nil
+	}
+	if mouse, ok := msg.(tea.MouseMsg); ok && m.mouse {
 		if mouse.Action == tea.MouseActionPress && mouse.Button == tea.MouseButtonLeft {
 			if choice, found := m.choiceAt(mouse.X, mouse.Y); found {
 				if choice == m.expected {
@@ -85,7 +92,10 @@ func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m ConfirmationModel) choiceAt(x, y int) (string, bool) {
-	if y != 3+lipgloss.Height(m.subject) {
+	if m.height > 0 {
+		y += max(0, lipgloss.Height(m.View())-m.height)
+	}
+	if y != 3+lipgloss.Height(m.wrappedSubject()) {
 		return "", false
 	}
 	start := 2
@@ -99,6 +109,13 @@ func (m ConfirmationModel) choiceAt(x, y int) (string, bool) {
 	return "", false
 }
 
+func (m ConfirmationModel) wrappedSubject() string {
+	if m.width <= 2 {
+		return m.subject
+	}
+	return ansi.Hardwrap(m.subject, m.width-2, true)
+}
+
 func (m ConfirmationModel) View() string {
 	red := lipgloss.NewStyle().Foreground(theme.Block).Bold(true)
 	dim := lipgloss.NewStyle().Foreground(theme.Muted)
@@ -110,7 +127,7 @@ func (m ConfirmationModel) View() string {
 	parts := []string{
 		red.Render("■ " + m.heading),
 		"  " + m.warning,
-		accent.Render("❯ ") + m.subject,
+		accent.Render("❯ ") + m.wrappedSubject(),
 		"  " + i18n.T("ui.shared.confirmation.target", m.expected),
 		"  " + renderConfirmationChoices(m.choices, m.expected),
 		"  " + prompt,

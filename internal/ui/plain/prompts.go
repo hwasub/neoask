@@ -11,7 +11,6 @@ import (
 
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
-	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
@@ -40,6 +39,7 @@ func newPrompter(in io.Reader, out io.Writer, canCopy bool) *prompter {
 		out = os.Stderr
 	}
 	return &prompter{
+		source:  in,
 		in:      bufio.NewReader(in),
 		out:     out,
 		canCopy: canCopy,
@@ -47,9 +47,18 @@ func newPrompter(in io.Reader, out io.Writer, canCopy bool) *prompter {
 }
 
 type prompter struct {
+	source  io.Reader
 	canCopy bool
 	in      *bufio.Reader
 	out     io.Writer
+}
+
+func (p *prompter) freshInput() error {
+	fresh, err := decisionpolicy.FreshInput(p.source)
+	if fresh {
+		p.in.Reset(p.source)
+	}
+	return err
 }
 
 func (p *prompter) Decision(ctx context.Context, result *classifier.Result, proposal *llm.CommandProposal, options ask.DecisionContext) (ask.Decision, error) {
@@ -120,6 +129,9 @@ func (p *prompter) confirmNumeric(ctx context.Context, heading, warning, subject
 	if subject != "" {
 		fmt.Fprintln(p.out, "❯ "+subject)
 	}
+	if err := p.freshInput(); err != nil {
+		return ask.ConfirmationResult{}, err
+	}
 	fmt.Fprintln(p.out, i18n.T("ui.shared.confirmation.target", challenge.Expected))
 	fmt.Fprintln(p.out, formatConfirmationChoices(challenge.Choices))
 	for {
@@ -177,7 +189,10 @@ func formatConfirmationChoices(choices []string) string {
 	return strings.Join(formatted, " ")
 }
 
-func (p *prompter) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, _ *llm.CommandProposal) (ask.Decision, error) {
+func (p *prompter) ExecutionFailure(ctx context.Context, failure ask.ExecutionFailure, _ *llm.CommandProposal) (ask.Decision, error) {
+	if failure.StartError != "" {
+		fmt.Fprintln(p.out, failure.StartError)
+	}
 	choices := []choice{
 		{label: i18n.T("ui.shared.decision.follow_up_error"), value: string(ask.DecisionFollowUp)},
 		{label: i18n.T("ui.shared.decision.edit_retry"), value: string(ask.DecisionEdit)},
@@ -308,6 +323,9 @@ func (p *prompter) selectChoice(ctx context.Context, message string, choices []c
 		}
 		// The visual order is stable, while defaultIndex follows the verdict.
 		// Echo the effective default so Enter is never ambiguous.
+		if err := p.freshInput(); err != nil {
+			return 0, err
+		}
 		fmt.Fprint(p.out, i18n.T("ui.plain.prompt.choice_input", len(choices), choices[defaultIndex].label))
 		line, err := p.readLine(ctx)
 		if err != nil {

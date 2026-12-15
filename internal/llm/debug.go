@@ -1,6 +1,9 @@
 package llm
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 type RequestPhase uint8
 
@@ -29,3 +32,15 @@ type DebugEvent struct {
 }
 
 type DebugLogger func(event DebugEvent)
+
+type retryObserverKey struct{}
+
+func WithRetryObserver(ctx context.Context, notify func(RetryReason)) context.Context {
+	return context.WithValue(ctx, retryObserverKey{}, notify)
+}
+
+func NotifyRetry(ctx context.Context, reason RetryReason) {
+	if notify, ok := ctx.Value(retryObserverKey{}).(func(RetryReason)); ok {
+		notify(reason)
+	}
+}

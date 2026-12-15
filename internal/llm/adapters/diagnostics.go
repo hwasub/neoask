@@ -25,6 +25,10 @@ func dispatchModelRequest[T any](
 ) (T, error) {
 	var zero T
 	var event llm.DebugEvent
+	event.Retry, _ = req.Context().Value(retryKey{}).(llm.RetryReason)
+	if event.Retry != llm.InitialRequest {
+		llm.NotifyRetry(req.Context(), event.Retry)
+	}
 	if debug != nil {
 		switch toolName {
 		case classifyCommandTool:
@@ -32,7 +36,6 @@ func dispatchModelRequest[T any](
 		case answerResponseTool:
 			event.Phase = llm.AnswerRequest
 		}
-		event.Retry, _ = req.Context().Value(retryKey{}).(llm.RetryReason)
 		start := time.Now()
 		defer func() {
 			event.Elapsed = time.Since(start)

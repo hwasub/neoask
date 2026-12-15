@@ -352,7 +352,10 @@ func promptAPIKey(
 		value = strings.TrimSpace(secret)
 	} else {
 		if !scanner.Scan() {
-			return "", false, nil
+			if err := scanner.Err(); err != nil {
+				return "", false, apperrors.Config("model.error.api_key_read_failed").WithCause(err)
+			}
+			return "", false, apperrors.Config("model.error.api_key_read_failed").WithCause(io.EOF)
 		}
 		value = strings.TrimSpace(scanner.Text())
 	}

@@ -44,3 +44,11 @@ func TestMouseRunOptionsOnlyUsesAlternateScreenWhenEnabled(t *testing.T) {
 func safetyAllow() safety.SafetyCheckResult {
 	return safety.SafetyCheckResult{Verdict: safety.VerdictAllow}
 }
+
+func TestDryRunIncludesRationaleWithoutDecisionMenu(t *testing.T) {
+	built := BuildRichPromptIO(BuildOptions{StdinIsTTY: true, StdoutIsTTY: true, StderrIsTTY: true, DryRun: true})
+	result := richClassification("warn", safetyAllow())
+	summary := built.Renderer(sampleProposal(), result, nil)
+	require.Contains(t, summary, result.LLM.Rationale)
+	require.Contains(t, summary, "WARN")
+}

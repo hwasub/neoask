@@ -1,4 +1,9 @@
 {
+  "ui.plain.status.elapsed": "%ds",
+  "ui.plain.status.reading_stdin": "Reading stdin until EOF or size limit",
+  "ui.rich.help.back_hint": "Esc Back · Ctrl+C Cancel",
+  "ui.rich.help.keys": "↑↓ · Enter · Esc · PgUp/PgDn",
+  "ui.rich.help.compact": "↑↓ Move · Enter Select · Esc Cancel",
   "ui.shared.stdin_received": "stdin: %s received",
   "ui.shared.numeric_confirmation": "To run, complete the numeric confirmation challenge.",
   "ui.shared.pending_message": "Fill required values before the safety check.",
@@ -12,8 +17,8 @@
   "ui.shared.verdict.frame.block": "Blocked — Run is available only after numeric confirmation.",
 
   "ui.shared.decision.run": "Run",
-  "ui.shared.decision.run_alternative": "Run alternative command",
-  "ui.shared.decision.fill_and_run": "Fill values and run",
+  "ui.shared.decision.run_alternative": "Select alternative for review",
+  "ui.shared.decision.fill_and_run": "Fill in values",
   "ui.shared.decision.edit": "Edit command",
   "ui.shared.decision.follow_up": "Ask a follow-up",
   "ui.shared.decision.safer_alternative": "Ask for safer alternative",
@@ -21,7 +26,7 @@
   "ui.shared.decision.retry_classification": "Retry safety check",
   "ui.shared.decision.cancel": "Cancel",
   "ui.shared.decision.follow_up_error": "Ask about this error",
-  "ui.shared.decision.edit_retry": "Edit and retry",
+  "ui.shared.decision.edit_retry": "Edit and review",
   "ui.shared.decision.close": "Close",
 
   "ui.shared.execution.completed": "Completed · exit code %s · %s",
@@ -50,7 +55,7 @@
   "ui.shared.context_probe.repeated": "The same context inspection command was already requested.",
   "ui.shared.context_probe.denied": "Context inspection was not run because its combined verdict was %s.",
   "ui.shared.context_probe.execution_unavailable": "Automatic context inspection has no executor in this environment.",
-  "ui.shared.context_probe.running": "Inspecting context · %s",
+  "ui.shared.context_probe.running": "Inspecting context %d/%d · %s",
   "ui.shared.context_probe.execution_failed": "Context inspection could not start: %s",
 
   "ui.report.badge.ok": "[OK]",
@@ -200,5 +205,5 @@
   "ui.rich.placeholder_form.heading": "Fill in values",
   "ui.rich.placeholder_form.error_required": "All values are required.",
   "ui.rich.placeholder_form.next_or_submit": "Enter: next/submit",
-  "ui.rich.placeholder_form.help_keys": "Tab/Shift+Tab/Up/Down: move  Esc/Ctrl+C: cancel"
+  "ui.rich.placeholder_form.help_keys": "Tab/Shift+Tab Move · Esc Back · Ctrl+C Cancel"
 }

@@ -62,3 +62,18 @@ func TestConfirmationPromptHidesMouseHelpWhenDisabled(t *testing.T) {
 	require.Contains(t, model.View(), "Type + Enter · Esc Go back")
 	require.NotContains(t, model.View(), "click")
 }
+
+func TestConfirmationClicksTrackWrappedCommand(t *testing.T) {
+	model := NewConfirmationModel("Confirm", "Warning", "ls -d ./ ./ ./ ./ ./ ./ ./ END", "41", []string{"18", "41", "76"})
+	sized, _ := model.Update(tea.WindowSizeMsg{Width: 24, Height: 16})
+	require.Contains(t, sized.View(), "END")
+	wrong, cmd := sized.Update(tea.MouseMsg{X: 10, Y: 4, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	require.Nil(t, cmd)
+	require.False(t, wrong.(ConfirmationModel).Confirmed())
+	right, cmd := sized.Update(tea.MouseMsg{X: 10, Y: 5, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	require.NotNil(t, cmd)
+	require.True(t, right.(ConfirmationModel).Confirmed())
+	off := sized.(ConfirmationModel).WithMouse(false)
+	_, cmd = off.Update(tea.MouseMsg{X: 10, Y: 5, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	require.Nil(t, cmd)
+}

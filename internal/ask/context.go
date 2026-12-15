@@ -114,7 +114,7 @@ func handleContextRequest(
 		result.DeniedReason = i18n.T("ui.shared.context_probe.execution_unavailable")
 		return result, nil
 	}
-	fmt.Fprintln(runtime.ErrorOutput, i18n.T("ui.shared.context_probe.running", redact.Text(request.Command)))
+	fmt.Fprintln(runtime.ErrorOutput, i18n.T("ui.shared.context_probe.running", runtime.probeCount, maxContextProbes, redact.Text(request.Command)))
 	probeCtx, cancel := context.WithTimeout(ctx, contextProbeTimeout)
 	execution, err := runtime.ExecuteContextProbe(probeCtx, request)
 	cancel()

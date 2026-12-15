@@ -1,4 +1,9 @@
 {
+  "ui.plain.status.elapsed": "%d秒",
+  "ui.plain.status.reading_stdin": "標準入力の終了または容量上限まで読み取り中",
+  "ui.rich.help.back_hint": "Esc 戻る · Ctrl+C 取消",
+  "ui.rich.help.keys": "↑↓ · Enter · Esc · PgUp/PgDn",
+  "ui.rich.help.compact": "↑↓ 移動 · Enter 選択 · Esc 取消",
   "ui.shared.stdin_received": "stdin: %s を受信",
   "ui.shared.numeric_confirmation": "実行するには数字確認チャレンジを完了してください。",
   "ui.shared.pending_message": "安全検査の前に必要な値を入力してください。",
@@ -10,8 +15,8 @@
   "ui.shared.verdict.frame.warn": "警告 — 実行できますが、既定の選択ではありません。",
   "ui.shared.verdict.frame.block": "ブロック — 数字確認後にのみ実行できます。",
   "ui.shared.decision.run": "実行",
-  "ui.shared.decision.run_alternative": "代替コマンドを実行",
-  "ui.shared.decision.fill_and_run": "値を入力して実行",
+  "ui.shared.decision.run_alternative": "別のコマンドを選んで確認",
+  "ui.shared.decision.fill_and_run": "値を入力",
   "ui.shared.decision.edit": "コマンドを編集",
   "ui.shared.decision.follow_up": "追加で質問",
   "ui.shared.decision.safer_alternative": "より安全な代替案を依頼",
@@ -19,7 +24,7 @@
   "ui.shared.decision.retry_classification": "安全検査を再試行",
   "ui.shared.decision.cancel": "キャンセル",
   "ui.shared.decision.follow_up_error": "このエラーについて質問",
-  "ui.shared.decision.edit_retry": "編集して再試行",
+  "ui.shared.decision.edit_retry": "修正して確認",
   "ui.shared.decision.close": "閉じる",
   "ui.shared.execution.completed": "完了 · 終了コード %s · %s",
   "ui.shared.execution.signal": "%s シグナルで終了 · %s",
@@ -44,7 +49,7 @@
   "ui.shared.context_probe.repeated": "同じコンテキスト検査コマンドがすでに要求されています。",
   "ui.shared.context_probe.denied": "統合判定が %s のため、コンテキスト検査を実行しませんでした。",
   "ui.shared.context_probe.execution_unavailable": "この環境には自動コンテキスト検査の実行機能がありません。",
-  "ui.shared.context_probe.running": "コンテキストを検査中 · %s",
+  "ui.shared.context_probe.running": "追加情報を確認中 %d/%d · %s",
   "ui.shared.context_probe.execution_failed": "コンテキスト検査を開始できませんでした: %s",
   "ui.report.badge.ok": "[正常]",
   "ui.report.badge.warn": "[警告]",
@@ -180,5 +185,5 @@
   "ui.rich.placeholder_form.heading": "値を入力",
   "ui.rich.placeholder_form.error_required": "すべての値を入力してください。",
   "ui.rich.placeholder_form.next_or_submit": "Enter: 次へ/送信",
-  "ui.rich.placeholder_form.help_keys": "Tab/Shift+Tab/上下: 移動  Esc/Ctrl+C: キャンセル"
+  "ui.rich.placeholder_form.help_keys": "Tab/Shift+Tab 移動 · Esc 戻る · Ctrl+C 取消"
 }

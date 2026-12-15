@@ -21,5 +21,6 @@ type Decision struct {
 }
 
 type DecisionContext struct {
-	CanGoBack bool
+	CanGoBack     bool
+	FollowUpNotes []FollowUpNote
 }

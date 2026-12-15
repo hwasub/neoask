@@ -12,7 +12,6 @@ import (
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
 	apperrors "github.com/hwasub/neoask/internal/errors"
-	"github.com/hwasub/neoask/internal/executor"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/redact"
@@ -27,16 +26,15 @@ import (
 // Static proposal output is rendered separately so it is not redrawn on every
 // key press.
 type PromptIO struct {
-	in      io.Reader
-	out     io.Writer
-	width   int
-	request string
-	mouse   bool
+	in    io.Reader
+	out   io.Writer
+	width int
+	mouse bool
 }
 
 // New constructs a PromptIO.
-func New(in io.Reader, out io.Writer, width int, request string, mouse bool) *PromptIO {
-	return &PromptIO{in: in, out: out, width: width, request: request, mouse: mouse}
+func New(in io.Reader, out io.Writer, width int, mouse bool) *PromptIO {
+	return &PromptIO{in: in, out: out, width: width, mouse: mouse}
 }
 
 // Decision implements ask.PromptIO.Decision.
@@ -47,14 +45,10 @@ func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, prop
 	policyOptions := decisionpolicy.Options{CanGoBack: options.CanGoBack, CanCopy: true}
 	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
 	choices := decisionChoices(result, policyChoices)
-	return p.runDecision(
-		RenderDecisionSummary(p.width, result, false),
-		i18n.T("ui.rich.prompt.decision_title"),
-		choices,
-		proposal,
-		RenderClassificationDetails(p.width, result),
-		decisionpolicy.DefaultIndex(result, policyChoices),
-	)
+	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices)
+	return p.runDecision(i18n.T("ui.rich.prompt.decision_title"), choices, proposal, defaultIndex, func(width int) (string, string) {
+		return renderDecisionHeader(width, proposal, result, options.FollowUpNotes), RenderClassificationDetails(width, result)
+	})
 }
 
 func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, proposal *llm.CommandProposal, challenge ask.ConfirmationChallenge) (ask.ConfirmationResult, error) {
@@ -175,7 +169,7 @@ func formatSecretFinding(index int, finding redact.Finding) string {
 	return fmt.Sprintf("  [%d] %s · %s · %s · %s", index+1, finding.Kind, finding.Confidence, finding.Masked, finding.Fingerprint)
 }
 
-func (p *PromptIO) ExecutionFailure(ctx context.Context, _ *executor.ExecutionResult, proposal *llm.CommandProposal) (ask.Decision, error) {
+func (p *PromptIO) ExecutionFailure(ctx context.Context, failure ask.ExecutionFailure, proposal *llm.CommandProposal) (ask.Decision, error) {
 	if err := ctx.Err(); err != nil {
 		return ask.Decision{}, err
 	}
@@ -184,7 +178,13 @@ func (p *PromptIO) ExecutionFailure(ctx context.Context, _ *executor.ExecutionRe
 		{label: i18n.T("ui.shared.decision.edit_retry"), value: string(ask.DecisionEdit)},
 		{label: i18n.T("ui.shared.decision.close"), value: string(ask.DecisionCancel)},
 	}
-	return p.runDecision("", i18n.T("ui.rich.prompt.failure_title"), choices, proposal, "", 0)
+	return p.runDecision(i18n.T("ui.rich.prompt.failure_title"), choices, proposal, 0, func(width int) (string, string) {
+		message := RenderExecutionResult(width, failure.Result)
+		if failure.StartError != "" {
+			message = defaultStyles.Error.Width(renderWidth(width)).Render(failure.StartError)
+		}
+		return renderCommandLine(width, proposal.Command) + "\n" + message, ""
+	})
 }
 
 // PlaceholderDecision implements ask.PromptIO.PlaceholderDecision.
@@ -193,25 +193,16 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 		return ask.Decision{}, err
 	}
 	choices := placeholderDecisionChoices(proposal)
-	return p.runDecision("", i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal, "", 0)
+	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal, 0, func(width int) (string, string) {
+		return RenderProposalPreview(width, "", proposal, nil, nil, nil), ""
+	})
 }
 
-func (p *PromptIO) runDecision(header, title string, choices []choiceEntry, proposal *llm.CommandProposal, details string, defaultIndex int) (ask.Decision, error) {
-	if proposal != nil {
-		preview := RenderProposalPreview(p.width, p.request, proposal, nil, nil, nil)
-		if header == "" {
-			header = preview
-		} else {
-			header = preview + "\n\n" + header
-		}
-	}
+func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal, defaultIndex int, layout func(int) (string, string)) (ask.Decision, error) {
 	view := decisionView(choices, defaultIndex)
 	prompt := title
 	for {
-		model := screens.NewChoiceModel(header, prompt, view).WithCursor(defaultIndex)
-		if details != "" {
-			model = model.WithDetails(details)
-		}
+		model := screens.NewChoiceModel("", prompt, view).WithCursor(defaultIndex).WithLayout(p.width, layout)
 		final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
 		if err != nil {
 			return ask.Decision{}, err
@@ -292,12 +283,15 @@ func (p *PromptIO) Edit(ctx context.Context, current string) (string, error) {
 		current,
 		i18n.T("ui.rich.prompt.edit_submit"),
 		false,
-	)
+	).WithBack()
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
 		return "", err
 	}
 	tm := final.(screens.TextInputModel)
+	if tm.Back() {
+		return current, nil
+	}
 	if tm.Cancelled() {
 		return current, apperrors.UserCancelled("error.user_cancelled.default")
 	}
@@ -384,8 +378,8 @@ func (p *PromptIO) PlaceholderValues(ctx context.Context, placeholders []llm.Com
 	}
 	fields := make([]screens.PlaceholderField, len(placeholders))
 	for i, ph := range placeholders {
-		desc := ""
-		if ph.Description != nil {
+		desc := ph.Prompt
+		if ph.Description != nil && *ph.Description != "" {
 			desc = *ph.Description
 		}
 		def := ""
@@ -400,6 +394,9 @@ func (p *PromptIO) PlaceholderValues(ctx context.Context, placeholders []llm.Com
 		return nil, err
 	}
 	pm := final.(screens.PlaceholderFormModel)
+	if pm.Back() {
+		return nil, nil
+	}
 	if pm.Cancelled() {
 		return nil, apperrors.UserCancelled("error.user_cancelled.default")
 	}
@@ -418,12 +415,15 @@ func (p *PromptIO) FollowUp(ctx context.Context) (string, error) {
 		"",
 		i18n.T("ui.rich.prompt.follow_up_submit"),
 		false,
-	)
+	).WithBack()
 	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
 	if err != nil {
 		return "", err
 	}
 	tm := final.(screens.TextInputModel)
+	if tm.Back() {
+		return "", nil
+	}
 	if tm.Cancelled() {
 		return "", apperrors.UserCancelled("error.user_cancelled.default")
 	}
@@ -468,7 +468,7 @@ func decisionChoices(result *classifier.Result, policyChoices []decisionpolicy.C
 func mouseRunOptions(in io.Reader, out io.Writer, enabled bool) runOptions {
 	options := runOptions{in: in, out: out}
 	if enabled {
-		options.teaOpt = []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion()}
+		options.teaOpt = []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseAllMotion()}
 	}
 	return options
 }

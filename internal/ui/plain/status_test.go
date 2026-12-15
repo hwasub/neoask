@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/hwasub/neoask/internal/llm"
 	"github.com/hwasub/neoask/internal/ui/plain"
 )
 
@@ -79,4 +80,14 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.buf.String()
+}
+
+func TestStatusShowsRetryWhileRequestIsPending(t *testing.T) {
+	w := newSyncBuffer()
+	_, err := plain.WithStatus(t.Context(), "Review", w, true, func(ctx context.Context) (int, error) {
+		llm.NotifyRetry(ctx, llm.SchemaRetry)
+		assert.Eventually(t, func() bool { return strings.Contains(w.String(), "Review · schema retry") }, 2*time.Second, 10*time.Millisecond)
+		return 1, nil
+	})
+	require.NoError(t, err)
 }

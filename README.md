@@ -129,6 +129,13 @@ prefer native terminal text selection and inline prompts, or choose
 `ui.mouse=auto|on`. Runtime language is controlled by
 `ui.language=auto|en|ko|ja`; `auto` checks `LC_ALL`, `LC_MESSAGES`, then `LANG`.
 
+The approval menu puts the command and verdict first. Press `d` for details.
+Wait for the prompt before pressing Enter. Terminal input queued during review
+is discarded. Click an action label or its hotkey to select it. While editing,
+filling in values or writing a follow-up in rich mode, Esc goes back and Ctrl+C
+cancels the request. If a command cannot start, you can edit it or ask about
+the error. Edited commands require a new review and approval.
+
 ## Preview commands and inspect logs
 
 ```sh
@@ -148,6 +155,13 @@ neoask doctor --offline
 ## Diagnose a request
 
 Add `--verbose` to print request numbers, phases, retries, HTTP status, elapsed time and provider-reported token counts to stderr. Request and response bodies stay out of diagnostics.
+
+The terminal shows elapsed time and retries while waiting for a model.
+Use `neoask config set classifier.model MODEL_ID` to choose a reviewer and
+`neoask config set classifier.timeoutMs 10000` to set its per-request timeout
+in milliseconds. Set the model to `""` or the timeout to `0` to inherit the
+corresponding proposal setting. Check the effective model with
+`neoask config get classifier.model`.
 
 Use `neoask config set context.enabled false` to disable project discovery, Git collection and automatic inspections. CI, a non-terminal stream and `TERM=dumb` also prevent automatic inspections. A nonempty `CI` or `GITHUB_ACTIONS` value other than `false` counts as CI.
 

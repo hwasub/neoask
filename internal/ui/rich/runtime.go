@@ -23,6 +23,7 @@ type BuildOptions struct {
 	Width       int
 	Request     string
 	Mouse       bool
+	DryRun      bool
 
 	StdinCtx *llm.StdinContext
 }
@@ -56,13 +57,16 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 	if !(opts.StdinIsTTY && opts.StdoutIsTTY && opts.StderrIsTTY) {
 		return buildPlainFallback(opts)
 	}
-	pio := New(opts.Stdin, opts.Stderr, opts.Width, opts.Request, opts.Mouse)
+	pio := New(opts.Stdin, opts.Stderr, opts.Width, opts.Mouse)
 	proposalRenderer := func(proposal *llm.CommandProposal, notes []FollowUpNote, change *ask.CommandChange) string {
 		return RenderProposalPreview(opts.Width, opts.Request, proposal, opts.StdinCtx, notes, change)
 	}
 	bannerRenderer := func(proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
 		if result == nil {
 			return RenderProposal(opts.Width, opts.Request, proposal, nil, opts.StdinCtx, notes)
+		}
+		if opts.DryRun {
+			return plain.RenderClassification(*result)
 		}
 		return ""
 	}
