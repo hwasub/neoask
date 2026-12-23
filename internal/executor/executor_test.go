@@ -3,6 +3,7 @@ package executor
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -221,4 +222,64 @@ func TestPlaceholderInCommandStillExecutes(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, r.ExitCode)
 	assert.Equal(t, 0, *r.ExitCode)
+}
+
+func shellCommand(command string) *llm.CommandProposal { return &llm.CommandProposal{Command: command} }
+
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("uses /bin/sh")
+	}
+}
+
+func TestBackgroundProcessDoesNotHoldFinishedCommand(t *testing.T) {
+	skipOnWindows(t)
+	start := time.Now()
+	result, err := ExecuteCommand(t.Context(), shellCommand("echo ready; sleep 20 & true"), Options{
+		Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Shell: "/bin/sh",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.ExitCode)
+	assert.Equal(t, "ready\n", result.StdoutPreview)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+func TestSlowReaderReceivesAllOutput(t *testing.T) {
+	skipOnWindows(t)
+	slow := &slowWriter{delayPer: 700 * time.Millisecond}
+	_, err := ExecuteCommand(t.Context(), shellCommand("head -c 65536 /dev/zero"), Options{Stdout: slow, Stderr: &bytes.Buffer{}, Shell: "/bin/sh"})
+	require.NoError(t, err)
+	assert.Equal(t, 65536, slow.bytes)
+}
+
+func TestIsolatedTimeoutEndsGrandchildren(t *testing.T) {
+	skipOnWindows(t)
+	marker := filepath.Join(t.TempDir(), "survived")
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	result, err := ExecuteCommand(ctx, shellCommand("(sleep 2; touch "+marker+") | cat"), Options{
+		Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Shell: "/bin/sh", Isolated: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "SIGKILL", result.Signal)
+	assert.Less(t, time.Since(start), 1500*time.Millisecond)
+	time.Sleep(2 * time.Second)
+	assert.NoFileExists(t, marker)
+}
+
+func TestPreviewDropsTerminalControls(t *testing.T) {
+	assert.Equal(t, "red\n100%\ndone", plainPreview("\x1b[31mred\x1b[0m\r\n 10%\r 50%\r100%\r\ndone"))
+}
+
+func TestShellArgumentsMatchShell(t *testing.T) {
+	for executable, want := range map[string][]string{
+		`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`: {"-NoProfile", "-Command", "x"},
+		"pwsh":                        {"-NoProfile", "-Command", "x"},
+		`C:\Windows\System32\cmd.exe`: {"/C", "x"},
+		"/bin/zsh":                    {"-c", "x"},
+	} {
+		assert.Equal(t, want, shellArguments(executable, "x"), executable)
+	}
 }
