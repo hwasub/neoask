@@ -3,6 +3,7 @@ package runctx
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,9 @@ func TestCT6PackageJsonOversizeIgnored(t *testing.T) {
 
 // SS-style sanity check: shell detection picks up SHELL env.
 func TestShellDetectionFromEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("SHELL is not used on Windows")
+	}
 	rc, err := CollectRuntimeContext(context.Background(), config.Default().Context, CollectOptions{
 		Cwd:         t.TempDir(),
 		Env:         platform.MapEnv{"SHELL": "/usr/bin/zsh"},
@@ -161,7 +165,9 @@ func TestRuntimeContextIncludesClockTimezoneLocaleAndShell(t *testing.T) {
 	assert.Equal(t, "+09:00", rc.TimezoneOffset)
 	assert.Equal(t, "ko_KR.UTF-8", rc.Locale)
 	assert.Equal(t, "ko", rc.Language)
-	assert.Equal(t, "/bin/zsh", rc.ShellExecutable)
+	if runtime.GOOS != "windows" {
+		assert.Equal(t, "/bin/zsh", rc.ShellExecutable)
+	}
 }
 
 func TestLocalePrecedence(t *testing.T) {

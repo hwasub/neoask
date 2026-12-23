@@ -19,10 +19,10 @@ func sptr(s string) *string { return &s }
 // RG1: provider=openai → OpenAIAdapter.
 func TestRegistryRG1_OpenAI(t *testing.T) {
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderOpenAI,
-		Model:     "gpt-5.2",
-		APIKeyEnv: sptr("OPENAI_API_KEY"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderOpenAI,
+		Model:        "gpt-5.2",
+		APIKeyEnv:    sptr("OPENAI_API_KEY"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{StructuredOutput: true, ToolUse: true, Streaming: true},
 	}
 	backend, err := llm.CreateLLMBackend(cfg, llm.RegistryOptions{
@@ -36,11 +36,11 @@ func TestRegistryRG1_OpenAI(t *testing.T) {
 // RG2: provider=openai-compatible → OpenAICompatibleAdapter.
 func TestRegistryRG2_OpenAICompatible(t *testing.T) {
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderOpenAICompatible,
-		Model:     "openrouter/auto",
-		APIKeyEnv: sptr("OPENROUTER_API_KEY"),
-		BaseURL:   sptr("https://openrouter.ai/api/v1"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderOpenAICompatible,
+		Model:        "openrouter/auto",
+		APIKeyEnv:    sptr("OPENROUTER_API_KEY"),
+		BaseURL:      sptr("https://openrouter.ai/api/v1"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{Streaming: true},
 	}
 	backend, err := llm.CreateLLMBackend(cfg, llm.RegistryOptions{
@@ -53,10 +53,10 @@ func TestRegistryRG2_OpenAICompatible(t *testing.T) {
 // RG3: provider=anthropic → AnthropicAdapter.
 func TestRegistryRG3_Anthropic(t *testing.T) {
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderAnthropic,
-		Model:     "claude-opus-4-7",
-		APIKeyEnv: sptr("ANTHROPIC_API_KEY"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderAnthropic,
+		Model:        "claude-opus-4-7",
+		APIKeyEnv:    sptr("ANTHROPIC_API_KEY"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{ToolUse: true, Streaming: true},
 	}
 	backend, err := llm.CreateLLMBackend(cfg, llm.RegistryOptions{
@@ -82,10 +82,10 @@ func TestRegistryRG4_UnknownProvider(t *testing.T) {
 // Missing API key surfaces a typed ConfigError, not a panic.
 func TestRegistry_MissingAPIKey(t *testing.T) {
 	cfg := config.ModelConfig{
-		Provider:  config.ProviderOpenAI,
-		Model:     "gpt-5.2",
-		APIKeyEnv: sptr("OPENAI_API_KEY"),
-		TimeoutMs: 30000,
+		Provider:     config.ProviderOpenAI,
+		Model:        "gpt-5.2",
+		APIKeyEnv:    sptr("OPENAI_API_KEY"),
+		TimeoutMs:    30000,
 		Capabilities: config.ProviderCapabilities{StructuredOutput: true},
 	}
 	_, err := llm.CreateLLMBackend(cfg, llm.RegistryOptions{
@@ -95,14 +95,6 @@ func TestRegistry_MissingAPIKey(t *testing.T) {
 	var typed *apperrors.Error
 	require.ErrorAs(t, err, &typed)
 	assert.Equal(t, apperrors.KindConfig, typed.Kind())
-}
-
-// HasBuilder reflects the wired providers after init.
-func TestRegistry_HasBuilder(t *testing.T) {
-	assert.True(t, llm.HasBuilder(llm.ProviderOpenAI))
-	assert.True(t, llm.HasBuilder(llm.ProviderAnthropic))
-	assert.True(t, llm.HasBuilder(llm.ProviderOpenAICompatible))
-	assert.False(t, llm.HasBuilder("bogus"))
 }
 
 // Smoke: ListModels returns nil/empty for adapters that don't enumerate.

@@ -15,10 +15,10 @@ import (
 // OpenAI-compatible adapter takes its own *http.Client because it hand-rolls
 // the SSE parser.
 type RegistryOptions struct {
-	Env             Env
-	Debug           DebugLogger
-	HTTPClient      *http.Client
-	OpenAIBaseURL   string
+	Env           Env
+	Debug         DebugLogger
+	HTTPClient    *http.Client
+	OpenAIBaseURL string
 }
 
 // BackendBuilder produces an LLMBackend for a given provider. The registry
@@ -45,11 +45,4 @@ func CreateLLMBackend(cfg config.ModelConfig, opts RegistryOptions) (LLMBackend,
 		return nil, NewConfigError("llm.error.unknown_provider", string(cfg.Provider))
 	}
 	return builder(cfg, opts)
-}
-
-// HasBuilder reports whether a builder is registered for the given provider.
-// Used by tests to assert wiring without invoking it.
-func HasBuilder(provider Provider) bool {
-	_, ok := builders[provider]
-	return ok
 }

@@ -33,45 +33,35 @@ type Error struct {
 	model    string
 }
 
-type Option func(*Error)
-
-func WithCause(err error) Option          { return func(e *Error) { e.cause = err } }
-func WithProvider(provider string) Option { return func(e *Error) { e.provider = provider } }
-func WithModel(model string) Option       { return func(e *Error) { e.model = model } }
-
-func New(kind Kind, msgKey string, args []any, opts ...Option) *Error {
-	e := &Error{kind: kind, msgKey: msgKey, msgArgs: args}
-	for _, opt := range opts {
-		opt(e)
-	}
-	return e
+func newError(kind Kind, msgKey string, args []any) *Error {
+	return &Error{kind: kind, msgKey: msgKey, msgArgs: args}
 }
 
 func Config(msgKey string, args ...any) *Error {
-	return New(KindConfig, msgKey, args)
+	return newError(KindConfig, msgKey, args)
 }
 
 func LLM(msgKey string, args ...any) *Error {
-	return New(KindLLM, msgKey, args)
+	return newError(KindLLM, msgKey, args)
 }
 
 func Schema(msgKey string, args ...any) *Error {
-	return New(KindSchemaValidation, msgKey, args)
+	return newError(KindSchemaValidation, msgKey, args)
 }
 
 func Safety(msgKey string, args ...any) *Error {
-	return New(KindSafety, msgKey, args)
+	return newError(KindSafety, msgKey, args)
 }
 
 func Execution(msgKey string, args ...any) *Error {
-	return New(KindExecution, msgKey, args)
+	return newError(KindExecution, msgKey, args)
 }
 
 func UserCancelled(msgKey string, args ...any) *Error {
 	if msgKey == "" {
 		msgKey = "error.user_cancelled.default"
 	}
-	return New(KindUserCancelled, msgKey, args)
+	return newError(KindUserCancelled, msgKey, args)
 }
 
 func IsUserCancelled(err error) bool {
@@ -101,7 +91,7 @@ func Brief(err error) string {
 }
 
 func Usage(msgKey string, args ...any) *Error {
-	return New(KindUsage, msgKey, args)
+	return newError(KindUsage, msgKey, args)
 }
 
 func (e *Error) Kind() Kind       { return e.kind }

@@ -10,10 +10,18 @@ import (
 	"github.com/hwasub/neoask/internal/ask"
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/paths"
 	"github.com/hwasub/neoask/internal/version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func useTemporaryHome(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("APPDATA", "")
+	t.Setenv("LOCALAPPDATA", "")
+}
 
 func TestVersionSubcommand(t *testing.T) {
 	var stdout, stderr bytes.Buffer
@@ -47,7 +55,7 @@ func TestRootHelpRunsWithoutArgs(t *testing.T) {
 }
 
 func TestNonInteractiveSubcommandsExecuteWithoutError(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	useTemporaryHome(t)
 	subs := [][]string{
 		{"model", "--non-interactive"},
 		{"onboard", "--non-interactive"},
@@ -73,7 +81,7 @@ func TestNonInteractiveSubcommandsExecuteWithoutError(t *testing.T) {
 // the report renders to stdout and the run exits non-zero via the silent
 // sentinel.
 func TestDoctorFailsWithoutSetupViaSentinel(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	useTemporaryHome(t)
 	t.Setenv("OPENROUTER_API_KEY", "")
 	var stdout, stderr bytes.Buffer
 	root := buildRoot(&stdout, &stderr)
@@ -86,9 +94,8 @@ func TestDoctorFailsWithoutSetupViaSentinel(t *testing.T) {
 }
 
 func TestInvalidConfigErrorIsReturnedWithoutDuplicateRendering(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	configPath := filepath.Join(home, ".config", "neoask", "config.json")
+	useTemporaryHome(t)
+	configPath := paths.Default().ConfigFile
 	require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0o700))
 	require.NoError(t, os.WriteFile(configPath, []byte(`{"execution":{"confirmBeforeExecute":true}}`), 0o600))
 

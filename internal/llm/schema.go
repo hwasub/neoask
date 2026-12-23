@@ -456,39 +456,6 @@ func compileSchema(schemaBytes []byte) (*jsv.Schema, error) {
 	return c.Compile("internal")
 }
 
-// CommandProposalValidator returns a compiled validator for CommandProposal.
-//
-// The validator is shared and immutable; callers must treat it as read-only.
-func CommandProposalValidator() (*jsv.Schema, error) {
-	if err := ensureSchemas(); err != nil {
-		return nil, err
-	}
-	return commandValidator, nil
-}
-
-// AnswerResponseValidator returns a compiled validator for AnswerResponse.
-func AnswerResponseValidator() (*jsv.Schema, error) {
-	if err := ensureSchemas(); err != nil {
-		return nil, err
-	}
-	return answerValidator, nil
-}
-
-func ContextRequestValidator() (*jsv.Schema, error) {
-	if err := ensureSchemas(); err != nil {
-		return nil, err
-	}
-	return contextValidator, nil
-}
-
-// LLMResponseValidator returns the compiled response-union validator.
-func LLMResponseValidator() (*jsv.Schema, error) {
-	if err := ensureSchemas(); err != nil {
-		return nil, err
-	}
-	return unionValidator, nil
-}
-
 // ValidateCommandProposal validates a JSON value against the CommandProposal
 // schema and returns a typed value.
 //
@@ -631,18 +598,6 @@ func decodeStrict(value any, target any) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	return dec.Decode(target)
-}
-
-// ParseLLMResponsePayload tries the bare response shapes and then the strict union.
-func ParseLLMResponsePayload(payload []byte) (LLMResponse, error) {
-	if err := ensureSchemas(); err != nil {
-		return LLMResponse{}, err
-	}
-	value, err := jsv.UnmarshalJSON(bytes.NewReader(payload))
-	if err != nil {
-		return LLMResponse{}, fmt.Errorf("llm: payload is not valid JSON: %w", err)
-	}
-	return ParseLLMResponseValue(value)
 }
 
 // ParseLLMResponseValue is the variant that operates on an already-decoded
