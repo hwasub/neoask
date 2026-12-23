@@ -39,6 +39,7 @@ type providerOutput struct {
 	// final schema error so a stream-corruption case is
 	// distinguishable from a model that emitted bad structured output.
 	Dropped int
+	Refused bool
 }
 
 // OpenAICompatibleAdapter speaks the OpenAI-compatible HTTP API.
@@ -53,6 +54,8 @@ type OpenAICompatibleAdapter struct {
 	client *http.Client
 	env    llm.Env
 	debug  llm.DebugLogger
+
+	temperature temperatureSupport
 }
 
 // OpenAICompatibleOptions bundles the per-instance knobs.
@@ -167,20 +170,6 @@ func (a *OpenAICompatibleAdapter) ListModels(ctx context.Context) ([]llm.ModelIn
 
 // requestOutput builds, dispatches, and decodes one chat-completions request.
 func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []llm.PromptMessage, toolName string) (providerOutput, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.TimeoutMs)*time.Millisecond)
-	defer cancel()
-	req, err := a.buildHTTPRequest(reqCtx, messages, toolName)
-	if err != nil {
-		return providerOutput{}, err
-	}
-	return dispatchModelRequest(req, a.client, a.cfg, a.debug, toolName, func(resp *http.Response, event *llm.DebugEvent) (providerOutput, error) {
-		return a.decodeResponse(resp, toolName, event)
-	})
-}
-
-func (a *OpenAICompatibleAdapter) buildHTTPRequest(ctx context.Context, messages []llm.PromptMessage, toolName string) (*http.Request, error) {
-	url := strings.TrimRight(resolveOpenAICompatibleBaseURL(a.cfg), "/") + "/chat/completions"
-
 	requestMessages := messages
 	useNativeStructured := (a.cfg.Capabilities.ToolUse || a.cfg.Capabilities.StructuredOutput) && toolName != continueResponseTool
 	if !useNativeStructured {
@@ -188,6 +177,27 @@ func (a *OpenAICompatibleAdapter) buildHTTPRequest(ctx context.Context, messages
 	}
 
 	body := buildRequestBody(a.cfg.Model, requestMessages, toolName, a.cfg.Capabilities)
+	var output providerOutput
+	err := a.temperature.send(ctx, body, func(ctx context.Context) error {
+		reqCtx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.TimeoutMs)*time.Millisecond)
+		defer cancel()
+		req, err := a.buildHTTPRequest(reqCtx, body)
+		if err != nil {
+			return err
+		}
+		output, err = dispatchModelRequest(req, a.client, a.cfg, a.debug, toolName, func(resp *http.Response, event *llm.DebugEvent) (providerOutput, error) {
+			return a.decodeResponse(resp, toolName, event)
+		})
+		return err
+	})
+	if err == nil && output.Refused {
+		return providerOutput{}, modelError(a.cfg, "llm.error.refused")
+	}
+	return output, err
+}
+
+func (a *OpenAICompatibleAdapter) buildHTTPRequest(ctx context.Context, body map[string]any) (*http.Request, error) {
+	url := strings.TrimRight(resolveOpenAICompatibleBaseURL(a.cfg), "/") + "/chat/completions"
 	reqBody, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request body: %w", err)
@@ -217,6 +227,9 @@ func (a *OpenAICompatibleAdapter) decodeResponse(resp *http.Response, toolName s
 	}
 
 	event.Tokens = reportedTokens(getPath(responseJSON, []any{"usage"}))
+	if responseRefused(responseJSON) {
+		return providerOutput{Refused: true}, nil
+	}
 	if a.cfg.Capabilities.ToolUse && toolName != continueResponseTool {
 		toolValue, err := extractToolInput(responseJSON, toolName)
 		if err == nil {
@@ -299,9 +312,8 @@ func requestAndValidateOpenAICompatible[T any](
 
 func buildRequestBody(model string, messages []llm.PromptMessage, toolName string, caps config.ProviderCapabilities) map[string]any {
 	body := map[string]any{
-		"model":       model,
-		"messages":    messages,
-		"temperature": 0,
+		"model":    model,
+		"messages": messages,
 	}
 	if caps.Streaming {
 		body["stream"] = true
@@ -327,7 +339,7 @@ func buildRequestBody(model string, messages []llm.PromptMessage, toolName strin
 			"json_schema": map[string]any{
 				"name":   toolName,
 				"strict": true,
-				"schema": json.RawMessage(toolSchemaJSON(toolName)),
+				"schema": strictToolSchemaJSON(toolName),
 			},
 		}
 		return body
@@ -358,7 +370,7 @@ func buildTool(name string) map[string]any {
 		"function": map[string]any{
 			"name":        name,
 			"description": toolDescription(name),
-			"parameters":  json.RawMessage(toolSchemaJSON(name)),
+			"parameters":  strictToolSchemaJSON(name),
 			"strict":      true,
 		},
 	}
@@ -448,6 +460,7 @@ func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent) (p
 		text          strings.Builder
 		toolArguments strings.Builder
 		droppedDeltas int
+		refused       bool
 	)
 
 	processEvent := func(rawEvent string) {
@@ -473,6 +486,7 @@ func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent) (p
 			if tokens := reportedTokens(getPath(parsed, []any{"usage"})); tokens != nil {
 				event.Tokens = tokens
 			}
+			refused = refused || stringDelta(parsed, []any{"choices", 0, "delta", "refusal"}) != ""
 			text.WriteString(stringDelta(parsed, []any{"choices", 0, "delta", "content"}))
 			toolArguments.WriteString(stringDelta(parsed, []any{"choices", 0, "delta", "tool_calls", 0, "function", "arguments"}))
 		}
@@ -508,6 +522,9 @@ func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent) (p
 		processEvent(strings.TrimSpace(eventBuf.String()))
 	}
 
+	if refused {
+		return providerOutput{Refused: true}, nil
+	}
 	if !toolUse {
 		return providerOutput{Kind: "text", Text: text.String(), Dropped: droppedDeltas}, nil
 	}
@@ -536,7 +553,7 @@ func boundaryLen(buf []byte, idx int) int {
 }
 
 // resolveOpenAICompatibleBaseURL returns cfg.BaseURL when set, falling back
-// to the provider default from llm.ProviderDefaultsTable. The fallback covers
+// to the provider default. The fallback covers
 // configs (and ValidateConfig probes) that omit BaseURL.
 func resolveOpenAICompatibleBaseURL(cfg config.ModelConfig) string {
 	if cfg.BaseURL != nil && *cfg.BaseURL != "" {
@@ -565,8 +582,9 @@ func httpLLMError(provider, model string, status int, body string) error {
 	)
 	body = strings.ToLower(body)
 	return &httpStatusError{
-		status:         status,
-		cause:          err,
-		schemaRejected: strings.Contains(body, "schema") || strings.Contains(body, "responses"),
+		status:              status,
+		cause:               err,
+		schemaRejected:      strings.Contains(body, "schema") || strings.Contains(body, "responses"),
+		temperatureRejected: status == http.StatusBadRequest && strings.Contains(body, "temperature"),
 	}
 }

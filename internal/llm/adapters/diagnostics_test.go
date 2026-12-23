@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,6 +44,7 @@ func TestApprovedSecretIsStillRedactedFromDebugOutput(t *testing.T) {
 		request, err := io.ReadAll(req.Body)
 		require.NoError(t, err)
 		require.Contains(t, string(request), secret)
+		time.Sleep(2 * time.Millisecond) // Windows clocks can report zero for shorter calls.
 		switch len(events) {
 		case 0:
 			return newJSONResponse(503, map[string]any{"error": "private-response " + secret}), nil

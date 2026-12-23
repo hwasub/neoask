@@ -17,10 +17,9 @@ import (
 )
 
 const (
-	openAIDefaultBaseURL    = "https://api.openai.com/v1"
-	openAIResponsesPath     = "/responses"
-	openAIChatPath          = "/chat/completions"
-	openAIContinueSchemaTag = "continue_response"
+	openAIDefaultBaseURL = "https://api.openai.com/v1"
+	openAIResponsesPath  = "/responses"
+	openAIChatPath       = "/chat/completions"
 )
 
 // OpenAIAdapter speaks the OpenAI API with a three-tier fallback strategy:
@@ -34,6 +33,8 @@ type OpenAIAdapter struct {
 	baseURL string
 	env     llm.Env
 	debug   llm.DebugLogger
+
+	temperature temperatureSupport
 }
 
 // OpenAIOptions bundles the per-instance knobs.
@@ -91,8 +92,8 @@ func (a *OpenAIAdapter) GenerateAnswer(ctx context.Context, input llm.CommandGen
 	return requestAndValidateOpenAI(ctx, a, messages, "answer_response", llm.ValidateAnswerResponse)
 }
 
-// ContinueConversation uses json_object mode (no schema enforcement) so the
-// model can pick CommandProposal or AnswerResponse freely; the response is
+// ContinueConversation uses json_object mode because strict schemas cannot have
+// a union at the top level. The prompt carries the schema, and the response is
 // validated through the union helper.
 func (a *OpenAIAdapter) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
 	messages := llm.BuildConversationMessages(input)
@@ -104,7 +105,7 @@ func (a *OpenAIAdapter) ContinueConversation(ctx context.Context, input llm.Conv
 		Request: func(ctx context.Context, in []llm.PromptMessage) (string, error) {
 			return WithTransientRetry(ctx,
 				func(ctx context.Context) (string, error) {
-					return a.requestText(ctx, in, openAIContinueSchemaTag)
+					return a.requestText(ctx, in, continueResponseTool)
 				},
 				func(err error) error { return NormalizeLLMError(err, string(a.Provider()), a.Model()) },
 			)
@@ -179,7 +180,7 @@ func requestAndValidateOpenAI[T any](
 // The downgrade is driven by status codes / error bodies returned by the
 // server.
 func (a *OpenAIAdapter) requestText(ctx context.Context, messages []llm.PromptMessage, schemaName string) (string, error) {
-	useStructured := a.cfg.Capabilities.StructuredOutput && schemaName != openAIContinueSchemaTag
+	useStructured := a.cfg.Capabilities.StructuredOutput && schemaName != continueResponseTool
 
 	// Tier 1 — Responses API w/ structured output.
 	if useStructured {
@@ -219,36 +220,32 @@ func (a *OpenAIAdapter) requestText(ctx context.Context, messages []llm.PromptMe
 
 func (a *OpenAIAdapter) requestResponses(ctx context.Context, messages []llm.PromptMessage, schemaName string, structured bool) (string, error) {
 	body := map[string]any{
-		"model":       a.cfg.Model,
-		"input":       messages,
-		"temperature": 0,
+		"model": a.cfg.Model,
+		"input": messages,
+		"store": false,
 	}
 	if structured {
 		body["text"] = map[string]any{
 			"format": map[string]any{
 				"type":   "json_schema",
 				"name":   schemaName,
-				"schema": json.RawMessage(toolSchemaJSON(schemaName)),
+				"schema": strictToolSchemaJSON(schemaName),
 				"strict": true,
 			},
 		}
 	} else {
+		body["input"] = withJSONSchemaInstruction(messages, schemaName)
 		body["text"] = map[string]any{
 			"format": map[string]any{"type": "json_object"},
 		}
 	}
-	respJSON, err := a.dispatch(ctx, openAIResponsesPath, schemaName, body)
-	if err != nil {
-		return "", err
-	}
-	return extractTextFromResponse(respJSON), nil
+	return a.requestResponseText(ctx, openAIResponsesPath, schemaName, body)
 }
 
 func (a *OpenAIAdapter) requestChat(ctx context.Context, messages []llm.PromptMessage, schemaName string, structured bool) (string, error) {
 	body := map[string]any{
-		"model":       a.cfg.Model,
-		"messages":    messages,
-		"temperature": 0,
+		"model":    a.cfg.Model,
+		"messages": messages,
 	}
 	if structured {
 		body["response_format"] = map[string]any{
@@ -256,17 +253,29 @@ func (a *OpenAIAdapter) requestChat(ctx context.Context, messages []llm.PromptMe
 			"json_schema": map[string]any{
 				"name":   schemaName,
 				"strict": true,
-				"schema": json.RawMessage(toolSchemaJSON(schemaName)),
+				"schema": strictToolSchemaJSON(schemaName),
 			},
 		}
 	} else {
+		body["messages"] = withJSONSchemaInstruction(messages, schemaName)
 		body["response_format"] = map[string]any{"type": "json_object"}
 	}
-	respJSON, err := a.dispatch(ctx, openAIChatPath, schemaName, body)
+	return a.requestResponseText(ctx, openAIChatPath, schemaName, body)
+}
+
+func (a *OpenAIAdapter) requestResponseText(ctx context.Context, path, schemaName string, body map[string]any) (string, error) {
+	var response any
+	err := a.temperature.send(ctx, body, func(ctx context.Context) (err error) {
+		response, err = a.dispatch(ctx, path, schemaName, body)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
-	return extractTextFromResponse(respJSON), nil
+	if responseRefused(response) {
+		return "", modelError(a.cfg, "llm.error.refused")
+	}
+	return extractTextFromResponse(response), nil
 }
 
 func (a *OpenAIAdapter) dispatch(ctx context.Context, path, schemaName string, body map[string]any) (any, error) {
