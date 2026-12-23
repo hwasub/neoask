@@ -39,7 +39,7 @@ func ContinueWithContext(ctx context.Context, runtime *Runtime, input llm.Conver
 		}
 		response, err := callContinuation(ctx, runtime, input, status)
 		if err != nil {
-			return llm.LLMResponse{}, err
+			return llm.LLMResponse{}, wrapFlowLLMError(err)
 		}
 		if response.Kind != llm.KindContextRequest {
 			return response, nil
@@ -89,6 +89,10 @@ func handleContextRequest(
 		result.DeniedReason = i18n.T("ui.shared.context_probe.argv_only")
 		return result, nil
 	}
+	if !safety.IsReadOnlyInspection(argv.Program, argv.Args) {
+		result.DeniedReason = i18n.T("ui.shared.context_probe.not_read_only")
+		return result, nil
+	}
 	if runtime.Classifier == nil {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.review_unavailable")
 		return result, nil
@@ -118,6 +122,9 @@ func handleContextRequest(
 	probeCtx, cancel := context.WithTimeout(ctx, contextProbeTimeout)
 	execution, err := runtime.ExecuteContextProbe(probeCtx, request)
 	cancel()
+	if apperrors.IsUserCancelled(err) {
+		return llm.ContextProbeResult{}, err
+	}
 	if err != nil {
 		result.DeniedReason = i18n.T("ui.shared.context_probe.execution_failed", redact.Text(apperrors.Brief(err)))
 		if hErr := appendContextProbeHistory(runtime, request, &classification, nil, history.DecisionCancelled); hErr != nil {

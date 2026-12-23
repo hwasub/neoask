@@ -1,175 +1,44 @@
 package safety
 
 import (
+	"path"
+	"regexp"
+	"slices"
 	"strings"
-	"unicode"
 )
 
-func unwrapCommand(argv []string) []string {
-	for len(argv) > 0 {
-		switch commandName(argv) {
-		case "sudo":
-			argv = unwrapSudo(argv[1:])
-		case "env":
-			argv = unwrapEnv(argv[1:])
-		case "command":
-			argv = unwrapCommandBuiltin(argv[1:])
-		case "builtin", "exec", "nohup":
-			argv = argv[1:]
-		default:
-			return argv
-		}
+const (
+	containerValueOptions = `-c --context -H --host --config -l --log-level --tlscacert --tlscert --tlskey -n --namespace
+		--connection --url --root --runroot --storage-driver`
+	kubectlValueOptions = `-n --namespace --context --cluster --user --kubeconfig -s --server --token --as --as-group
+		--as-uid --cache-dir --certificate-authority --client-certificate --client-key --request-timeout
+		--tls-server-name -v --v --profile --profile-output --username --password`
+)
+
+var (
+	blockDevicePattern = regexp.MustCompile(`^/dev/(?:sd[a-z]|hd[a-z]|vd[a-z]|xvd[a-z]|nvme\d|mmcblk\d|r?disk\d|disk/|dm-\d|mapper/|loop\d|md\d|md/|nbd\d|sr\d)` +
+		`|(?i)^\\\\\.\\physicaldrive`)
+	harmlessDevicePattern = regexp.MustCompile(`^/dev/(?:null|zero|full|stdout|stderr|tty|fd/.*|pts/.*|shm/.*)$`)
+	windowsRootPattern    = regexp.MustCompile(`(?i)^(?:[a-z]:|\$\{?env:systemdrive\}?|%systemdrive%)[\\/]*(?:\*(?:\.\*)?)?$`)
+	windowsHomePattern    = regexp.MustCompile(`(?i)^(?:\$\{?env:userprofile\}?|%userprofile%|\$\{?env:homepath\}?|%homepath%)[\\/]*(?:\*(?:\.\*)?)?$`)
+	homeDirectoryPattern  = regexp.MustCompile(`^(?:~[A-Za-z0-9._-]*|\$HOME)(?:/+(?:\.?\*|\.)?)?$`)
+)
+
+func first(args []string) string {
+	if len(args) == 0 {
+		return ""
 	}
-	return argv
+	return args[0]
 }
 
-func unwrapSudo(args []string) []string {
-	for len(args) > 0 {
-		arg := args[0]
-		if arg == "--" {
-			return args[1:]
-		}
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
-			return args
-		}
-		args = args[1:]
-		if sudoOptionTakesValue(arg) && len(args) > 0 {
-			args = args[1:]
-		}
-	}
-	return args
-}
-
-func sudoOptionTakesValue(arg string) bool {
-	if strings.HasPrefix(arg, "--user=") || strings.HasPrefix(arg, "--group=") ||
-		strings.HasPrefix(arg, "--host=") || strings.HasPrefix(arg, "--prompt=") ||
-		strings.HasPrefix(arg, "--chdir=") || strings.HasPrefix(arg, "--role=") ||
-		strings.HasPrefix(arg, "--type=") || strings.HasPrefix(arg, "--login-class=") {
-		return false
-	}
-	switch arg {
-	case "-u", "-g", "-h", "-p", "-C", "-T", "-r", "-t", "-c", "--user", "--group", "--host", "--prompt", "--chdir", "--role", "--type", "--login-class", "--command-timeout":
-		return true
-	default:
-		return false
-	}
-}
-
-func unwrapEnv(args []string) []string {
-	for len(args) > 0 {
-		arg := args[0]
-		if arg == "--" {
-			return args[1:]
-		}
-		if strings.HasPrefix(arg, "-") {
-			args = args[1:]
-			if (arg == "-u" || arg == "--unset") && len(args) > 0 {
-				args = args[1:]
-			}
-			continue
-		}
-		if isAssignmentWord(arg) {
-			args = args[1:]
-			continue
-		}
-		return args
-	}
-	return args
-}
-
-func unwrapCommandBuiltin(args []string) []string {
-	for len(args) > 0 {
-		arg := args[0]
-		if arg == "--" {
-			return args[1:]
-		}
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
-			return args
-		}
-		args = args[1:]
-	}
-	return args
-}
-
-func isAssignmentWord(s string) bool {
-	idx := strings.IndexByte(s, '=')
-	if idx <= 0 {
-		return false
-	}
-	for i, r := range s[:idx] {
-		if i == 0 {
-			if r != '_' && !unicode.IsLetter(r) {
-				return false
-			}
-			continue
-		}
-		if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-			return false
-		}
-	}
-	return true
-}
-
-func isSudo(program string) bool {
-	return commandName([]string{program}) == "sudo"
-}
-
-func isShellCommand(program string) bool {
-	switch program {
-	case "sh", "bash", "zsh", "fish", "dash", "ksh":
-		return true
-	default:
-		return false
-	}
-}
-
-func shellScriptArg(argv []string) (string, bool) {
-	if !isShellCommand(commandName(argv)) {
-		return "", false
-	}
-	for i := 1; i < len(argv); i++ {
-		arg := argv[i]
-		if arg == "--" {
-			if i+1 < len(argv) {
-				return argv[i+1], true
-			}
-			return "", false
-		}
-		if arg == "-c" || arg == "-lc" || arg == "-cl" {
-			if i+1 < len(argv) {
-				return argv[i+1], true
-			}
-			return "", true
-		}
-		if strings.HasPrefix(arg, "-") && strings.Contains(arg, "c") && len(arg) > 1 {
-			if i+1 < len(argv) {
-				return argv[i+1], true
-			}
-			return "", true
-		}
-	}
-	return "", false
-}
-
-func hasPowerShellEncodedCommand(args []string) bool {
-	for _, arg := range args {
-		trimmed := strings.TrimLeft(arg, "-/")
-		trimmed = strings.ToLower(trimmed)
-		switch trimmed {
-		case "e", "en", "enc", "enco", "encod", "encode", "encoded", "encodedcommand":
-			return true
-		}
-	}
-	return false
+func isBlockDevice(target string) bool {
+	return blockDevicePattern.MatchString(target)
 }
 
 func hasDeviceOutput(args []string) bool {
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if strings.HasPrefix(arg, "of=/dev/") {
-			return true
-		}
-		if arg == "of" && i+1 < len(args) && strings.HasPrefix(args[i+1], "/dev/") {
+	for _, arg := range args {
+		target, ok := strings.CutPrefix(arg, "of=")
+		if ok && (isBlockDevice(target) || strings.HasPrefix(target, "/dev/") && !harmlessDevicePattern.MatchString(target)) {
 			return true
 		}
 	}
@@ -203,6 +72,14 @@ func hasLongFlag(args []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// hasLongPrefix also accepts the unambiguous abbreviations GNU tools allow.
+func hasLongPrefix(args []string, name string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		option, ok := strings.CutPrefix(arg, "--")
+		return ok && option != "" && strings.HasPrefix(name, option)
+	})
 }
 
 func shortFlagCluster(arg string) string {
@@ -250,26 +127,23 @@ func optionTakesValue(arg string) bool {
 
 func isRootTarget(target string) bool {
 	target = strings.TrimSpace(target)
-	target = strings.TrimRight(target, "/")
-	switch target {
-	case "", "/":
+	if windowsRootPattern.MatchString(target) {
 		return true
-	case "/*", "/.", "/..":
-		return true
-	default:
-		return strings.HasPrefix(target, "/*")
 	}
+	if !strings.HasPrefix(target, "/") {
+		return false
+	}
+	clean := path.Clean(target)
+	return clean == "/" || strings.HasPrefix(clean, "/*") || clean == "/.*"
 }
 
-func isHomeTarget(target string) bool {
-	switch target {
-	case "~", "~/", "$HOME", "${HOME}", "$HOME/", "${HOME}/":
-		return true
-	default:
-		return strings.HasPrefix(target, "~/") ||
-			strings.HasPrefix(target, "$HOME/") ||
-			strings.HasPrefix(target, "${HOME}/")
-	}
+// isHomeDirectory matches a home directory itself, or everything in it.
+func isHomeDirectory(target string) bool {
+	return homeDirectoryPattern.MatchString(target) || windowsHomePattern.MatchString(target)
+}
+
+func isInsideHome(target string) bool {
+	return strings.HasPrefix(target, "~/") || strings.HasPrefix(target, "$HOME/")
 }
 
 func isWorldWritableMode(mode string) bool {
@@ -397,5 +271,53 @@ func gitBranchQueryOptionTakesValue(arg string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+func gitPushRewrites(args []string) bool {
+	if hasShortFlag(args, "f") || hasShortFlag(args, "d") || hasLongFlag(args, "delete") ||
+		hasLongFlag(args, "mirror") || hasLongFlag(args, "prune") {
+		return true
+	}
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--force") || strings.HasPrefix(arg, "+") || strings.HasPrefix(arg, ":") && len(arg) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+func sendsKillSignal(args []string) bool {
+	for i, arg := range args {
+		if name, ok := strings.CutPrefix(arg, "--signal="); ok {
+			arg = "-" + name
+		}
+		if (arg == "-s" || arg == "-n" || arg == "--signal") && i+1 < len(args) {
+			arg = "-" + args[i+1]
+		}
+		switch strings.TrimPrefix(strings.ToUpper(arg), "-S") {
+		case "-9", "-KILL", "IGKILL", "KILL", "9":
+			if strings.HasPrefix(arg, "-") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func changesPowerState(prog string, args []string) bool {
+	switch prog {
+	case "systemctl":
+		switch first(afterOptions(args, "-H --host -M --machine -t --type -p --property")) {
+		case "poweroff", "reboot", "halt", "kexec", "soft-reboot", "suspend", "hibernate", "hybrid-sleep", "rescue", "emergency":
+			return true
+		}
+		return false
+	case "init", "telinit":
+		return slices.Contains([]string{"0", "1", "6"}, first(args))
+	case "shutdown":
+		return len(args) > 0 && !slices.Contains(args, "-c") && !slices.Contains(args, "/a") && !slices.Contains(args, "--help")
+	default:
+		return !slices.Contains(args, "--help") && !slices.Contains(args, "--version")
 	}
 }

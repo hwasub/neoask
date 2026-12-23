@@ -129,14 +129,26 @@ func TestNativeEdgeCases_F5_F15(t *testing.T) {
 		require.Equal(t, VerdictAllow, res.Verdict)
 	})
 
-	t.Run("F15_command_substitution_warns", func(t *testing.T) {
+	t.Run("F15_command_substitution_is_analyzed", func(t *testing.T) {
 		res, err := engine.CheckCommand(context.Background(), "echo $(rm -rf /)")
 		require.NoError(t, err)
-		require.Equal(t, VerdictWarn, res.Verdict)
-		require.Equal(t, "opaque_shell", res.Findings[0].RuleID)
+		require.Equal(t, VerdictBlock, res.Verdict)
+		require.Equal(t, "rm_rf_root", res.Findings[0].RuleID)
 	})
 }
 
 func TestNative_Constructs(t *testing.T) {
 	require.NotPanics(t, func() { _ = NewNativeSafetyEngine() })
+}
+
+func TestEveryNativeRuleHasFixtures(t *testing.T) {
+	covered := map[string]bool{}
+	for _, name := range []string{"block.json", "warn.json"} {
+		for _, row := range loadNativeFixture(t, name) {
+			covered[row[0]] = true
+		}
+	}
+	for _, rule := range nativeRules {
+		require.True(t, covered[rule.RuleID], rule.RuleID)
+	}
 }

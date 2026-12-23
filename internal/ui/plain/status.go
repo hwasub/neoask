@@ -138,17 +138,7 @@ func AskingModelLabel() string {
 	return i18n.T("ui.plain.status.asking_model")
 }
 
-// AskingSaferAlternativeLabel returns the localized status label.
-func AskingSaferAlternativeLabel() string {
-	return i18n.T("ui.plain.status.asking_safer_alternative")
-}
-
 // CheckingClassificationLabel returns the localized status label.
 func CheckingClassificationLabel() string {
 	return i18n.T("ui.plain.status.checking_classification")
-}
-
-// ExecutingLabel returns the localized status label.
-func ExecutingLabel() string {
-	return i18n.T("ui.plain.status.executing")
 }
