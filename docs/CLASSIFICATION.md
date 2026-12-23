@@ -8,6 +8,8 @@ optional context request -> proposal -> placeholder resolution -> native classif
 
 Both classifiers are mandatory. The native classifier is deterministic Go code embedded in the binary. The LLM classifier is an independent structured-output request made through the configured provider. Neither classifier executes commands.
 
+The native classifier parses the command as shell syntax and checks every nested command: pipelines, subshells, command substitutions, `eval` and `sh -c` strings, and programs started through wrappers such as `sudo`, `timeout`, `xargs` and `find -exec`. It also recognizes common destructive `cmd.exe` and PowerShell commands. Text that cannot be parsed is split into words and checked with the same rules.
+
 ## Inputs and trust boundary
 
 The LLM reviewer receives only:
@@ -38,6 +40,7 @@ This result is advisory input to the reducer, not a direct execution permission.
 - `context.enabled` is true, stdin/stdout/stderr are terminals, `TERM` is not `dumb`, and dry-run is off;
 - `CI` and `GITHUB_ACTIONS` are both empty or `false` (case-insensitive);
 - the command is one placeholder-free argv action and its declared argv exactly matches parsed execution;
+- the program and its options are on the built-in read-only list (`internal/safety/readonly.go`), which leaves out interpreters, network clients and options that write files or start other programs, and rejects paths that usually hold credentials;
 - native classification is `allow`;
 - the LLM assessment is low-risk with `outcome=allow`;
 - the deterministic combined verdict is `allow`;
@@ -105,4 +108,4 @@ The LLM classifier inherits the proposal provider, endpoint, API-key source, cap
 }
 ```
 
-There is no classifier enable/disable option and no non-interactive force-execution flag. Classifier overrides are config-file fields only (`classifier.model`, `classifier.timeoutMs`); `neoask config set` does not expose them. `neoask doctor` reports the mandatory native classifier and validates the proposal and LLM classifier connections separately (`--offline` skips connectivity probes).
+There is no classifier enable/disable option and no non-interactive force-execution flag. Set the overrides in the config file or with `neoask config set classifier.model` and `classifier.timeoutMs`. Changing `llm.provider` clears `classifier.model`, because model names belong to one provider. `neoask doctor` reports the mandatory native classifier and validates the proposal and LLM classifier connections separately (`--offline` skips connectivity probes).
