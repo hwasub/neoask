@@ -36,11 +36,3 @@ func WithProviderModel(err *LLMError, provider, model string) *LLMError {
 	}
 	return err.WithProvider(provider).WithModel(model)
 }
-
-// WithCause attaches an underlying cause (e.g., HTTP failure) to a typed error.
-func WithCause(err *LLMError, cause error) *LLMError {
-	if err == nil {
-		return nil
-	}
-	return err.WithCause(cause)
-}

@@ -32,11 +32,6 @@ func CreateSession() Session {
 	return Session{ID: uuid.NewString()}
 }
 
-// CreateSessionWithID lets tests fix the session ID.
-func CreateSessionWithID(id string) Session {
-	return Session{ID: id}
-}
-
 // AddTurn appends a sanitized turn to the session.
 func AddTurn(s Session, turn llm.ConversationTurn) Session {
 	s.Turns = append(append([]llm.ConversationTurn(nil), s.Turns...), sanitizeTurn(turn))

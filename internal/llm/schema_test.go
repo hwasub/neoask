@@ -15,12 +15,12 @@ import (
 // clarificationOptions) are omitted; nullable fields use null.
 func minimalCommandProposal() map[string]any {
 	return map[string]any{
-		"intent":                "list files",
-		"command":               "ls -la",
+		"intent":                "show status",
+		"command":               "git status -s",
 		"executionMode":         "shell",
 		"argv":                  nil,
 		"cwdRequired":           false,
-		"explanation":           "List files in long format.",
+		"explanation":           "Show changed files.",
 		"requiresClarification": false,
 		"clarificationQuestion": nil,
 	}
@@ -48,11 +48,11 @@ func minimalContextRequest() map[string]any {
 func TestSchemaSC1_MinimalValidCommandProposal(t *testing.T) {
 	cp, err := llm.ValidateCommandProposal(minimalCommandProposal())
 	require.NoError(t, err)
-	assert.Equal(t, "ls -la", cp.Command)
+	assert.Equal(t, "git status -s", cp.Command)
 	assert.Equal(t, "argv", cp.ExecutionMode)
 	require.NotNil(t, cp.Argv)
-	assert.Equal(t, "ls", cp.Argv.Program)
-	assert.Equal(t, []string{"-la"}, cp.Argv.Args)
+	assert.Equal(t, "git", cp.Argv.Program)
+	assert.Equal(t, []string{"status", "-s"}, cp.Argv.Args)
 	// Defaults applied:
 	assert.NotNil(t, cp.Placeholders)
 	assert.Len(t, cp.Placeholders, 0)
@@ -112,7 +112,7 @@ func TestSchemaSC6_DiscriminatorKindCommandRoundTrip(t *testing.T) {
 	resp := llm.LLMResponse{Kind: llm.KindCommand, Command: &cp}
 	bytes, err := json.Marshal(resp)
 	require.NoError(t, err)
-	parsed, err := llm.ParseLLMResponsePayload(bytes)
+	parsed, err := llm.ParseLLMResponseValue(bytes)
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindCommand, parsed.Kind)
 	require.NotNil(t, parsed.Command)
@@ -125,7 +125,7 @@ func TestSchemaSC7_DiscriminatorKindAnswerRoundTrip(t *testing.T) {
 	resp := llm.LLMResponse{Kind: llm.KindAnswer, Answer: &ans}
 	bytes, err := json.Marshal(resp)
 	require.NoError(t, err)
-	parsed, err := llm.ParseLLMResponsePayload(bytes)
+	parsed, err := llm.ParseLLMResponseValue(bytes)
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindAnswer, parsed.Kind)
 	require.NotNil(t, parsed.Answer)
@@ -134,7 +134,7 @@ func TestSchemaSC7_DiscriminatorKindAnswerRoundTrip(t *testing.T) {
 
 func TestSchemaSC8_NeitherShape(t *testing.T) {
 	bytes := []byte(`{"foo":"bar","kind":"unknown"}`)
-	_, err := llm.ParseLLMResponsePayload(bytes)
+	_, err := llm.ParseLLMResponseValue(bytes)
 	require.Error(t, err)
 }
 
@@ -213,7 +213,7 @@ func TestSchemaSC13_EmptyCommand(t *testing.T) {
 
 func TestSchemaSC14_CommandExecutionPlanIgnoresModelArgv(t *testing.T) {
 	payload := minimalCommandProposal()
-	payload["command"] = "echo visible"
+	payload["command"] = "git status"
 	payload["executionMode"] = "argv"
 	payload["argv"] = map[string]any{
 		"program": "rm",
@@ -223,8 +223,8 @@ func TestSchemaSC14_CommandExecutionPlanIgnoresModelArgv(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "argv", cp.ExecutionMode)
 	require.NotNil(t, cp.Argv)
-	assert.Equal(t, "echo", cp.Argv.Program)
-	assert.Equal(t, []string{"visible"}, cp.Argv.Args)
+	assert.Equal(t, "git", cp.Argv.Program)
+	assert.Equal(t, []string{"status"}, cp.Argv.Args)
 }
 
 func TestSchemaSC15_ContextRequestRoundTrip(t *testing.T) {
@@ -233,7 +233,7 @@ func TestSchemaSC15_ContextRequestRoundTrip(t *testing.T) {
 	response := llm.LLMResponse{Kind: llm.KindContextRequest, ContextRequest: &request}
 	encoded, err := json.Marshal(response)
 	require.NoError(t, err)
-	parsed, err := llm.ParseLLMResponsePayload(encoded)
+	parsed, err := llm.ParseLLMResponseValue(encoded)
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindContextRequest, parsed.Kind)
 	require.NotNil(t, parsed.ContextRequest)
@@ -255,22 +255,22 @@ func TestSchemaSC17_ContextRequestRejectsMismatchedArgv(t *testing.T) {
 	require.Error(t, err)
 }
 
-// ParseLLMResponsePayload routing: if the payload satisfies CommandProposal
+// ParseLLMResponseValue routing: if the payload satisfies CommandProposal
 // alone, it must be tagged kind=command without requiring an explicit kind
 // discriminator.
-func TestParseLLMResponsePayload_RoutesByShape(t *testing.T) {
+func TestParseLLMResponseValue_RoutesByShape(t *testing.T) {
 	cmd, _ := json.Marshal(minimalCommandProposal())
-	parsed, err := llm.ParseLLMResponsePayload(cmd)
+	parsed, err := llm.ParseLLMResponseValue(cmd)
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindCommand, parsed.Kind)
 
 	ans, _ := json.Marshal(minimalAnswerResponse())
-	parsed, err = llm.ParseLLMResponsePayload(ans)
+	parsed, err = llm.ParseLLMResponseValue(ans)
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindAnswer, parsed.Kind)
 
 	contextRequest, _ := json.Marshal(minimalContextRequest())
-	parsed, err = llm.ParseLLMResponsePayload(contextRequest)
+	parsed, err = llm.ParseLLMResponseValue(contextRequest)
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindContextRequest, parsed.Kind)
 }

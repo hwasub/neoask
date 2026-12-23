@@ -12,7 +12,14 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,7 +37,41 @@ jobs:
         run: go test ./... -race
 
       - name: Build (host target)
-        run: make build
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            go build -o dist/neoask.exe ./cmd/neoask
+          else
+            make build
+          fi
 
       - name: Smoke
+        if: runner.os != 'Windows'
         run: HOME=/tmp/neoask-smoke ./scripts/smoke.sh dist/neoask
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Format
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "Run gofmt on:"
+            echo "$files"
+            exit 1
+          fi
+
+      - name: Staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          for os in linux darwin windows; do
+            GOOS="$os" "$(go env GOPATH)/bin/staticcheck" ./...
+          done
