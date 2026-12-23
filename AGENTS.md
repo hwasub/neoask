@@ -124,7 +124,7 @@ This is the most important section. Every change must satisfy all of it.
 - `userAuthorization` describes evidence in the user's prompt or follow-up turns. It never replaces the explicit `Run` confirmation.
 - A required LLM review error (when native is not already `block`) fails closed to combined `error`: `Run` is not offered. A completed native `block` remains `block` even if the LLM review also errors; `Run` stays available but never as the default and still requires numeric confirmation if execution is chosen.
 - All values that flow into history or stderr logs go through `internal/redact` first.
-- A `context_request` auto-runs only in an interactive, non-CI, non-dry-run session when it is one placeholder-free argv action, declared argv matches parsed argv, native and combined verdicts are `allow`, and the LLM review is low-risk `allow`. Limit to three unique probes, five seconds each, and 8 KB per output stream. Probe output is context, never user evidence.
+- A `context_request` auto-runs only in an interactive, non-CI, non-dry-run session when it is one placeholder-free argv action, declared argv matches parsed argv, `safety.IsReadOnlyInspection` accepts the program and its options, native and combined verdicts are `allow`, and the LLM review is low-risk `allow`. Limit to three unique probes, five seconds each, and 8 KB per output stream. Probe output is context, never user evidence. The read-only list is an extra gate for probes only; it never shortens review of a user command.
 - LLM-bound payloads are scanned for known secrets, sensitive environment values, and high-entropy candidates. Redaction is the default. Selected raw values require explicit numeric confirmation and are approved for one provider/model request only; classifier prompts, debug output, stderr, and history remain redacted.
 
 ---
@@ -150,6 +150,7 @@ The `CommandProposal`, `AnswerResponse`, and `ContextRequest` shapes are wire co
 - `cmd/neoask/main.go` formats errors via `apperrors.FormatUserFacing(err)` and chooses the exit code; flow code returns errors and never calls `os.Exit`.
 - Retry policy:
   - LLM: retry once on transient network error; retry once on invalid structured output with a schema-repair instruction; never retry on auth errors.
+  - A failed model call during a clarification, follow-up or safer-alternative request returns to the command under review. Cancellation and local failures still end the flow.
   - Native safety: deterministic native checks return one result or error; do not retry on `block` / `warn`.
   - LLM review: use the LLM retry policy, including one schema-repair attempt; invalid output after repair fails closed.
   - Execution: never auto-retry.
@@ -159,13 +160,13 @@ The `CommandProposal`, `AnswerResponse`, and `ContextRequest` shapes are wire co
 
 ## 8. Subprocess execution
 
-- argv mode is the default. shell mode is reserved for proposals that contain shell operators (`|`, `>`, `>>`, `<`, `&&`, `||`, `;`, `$()`).
-- Stream stdio for executions (`cmd.Stdout = os.Stdout`, etc.); only persist bounded previews to history (default 8 KB each, configurable in `history`).
+- `shell.PlanExecution` parses the command with `mvdan.cc/sh`. It picks argv mode only for a single simple command whose words need no expansion and whose program is not a shell builtin. Everything else (operators, globs, `~`, variables, assignments, several lines, `cd`) runs in the user's shell. The text that was classified is always the text that runs.
+- Stream stdio for executions and persist only bounded previews to history (default 8 KB each, configurable in `history`). Programs that `shell.NeedsTerminal` recognizes (editors, pagers, REPLs, `ssh`, `docker run -it`) get the real terminal and have no preview.
 - Context probes are the exception to streaming: attach empty stdin, discard live stdout/stderr, retain at most 8 KB per stream in memory for the next prompt, and redact before history or logs.
 - If the rich TTY UI is active, `tea.Quit` must release the alternate screen before the child process starts. No bubbletea frame may remain live while the child owns stdin/stdout/stderr.
-- Use `exec.CommandContext` so timeouts cancel cleanly.
+- Use `exec.CommandContext` so timeouts cancel cleanly. Probes run in their own process group, which is killed as a whole on timeout. A background process that keeps the output pipe open must not hold up a finished command.
 - After execution returns, leave the command and raw subprocess output visible, then print one compact completion or failure line with exit code and duration. Do not repeat an `Executed command` line.
-- Forward `Ctrl+C` to the child during execution; record the interruption as `decision: "ran"` with `execution.signal: "SIGINT"` and a typically-`nil` exit code. Never invent an `"interrupted"` decision — that conflates user intent with process state.
+- `Ctrl+C` must reach the child exactly once. The terminal already signals the foreground process group, so forward it only when the child is outside that group. Record the interruption as `decision: "ran"` with `execution.signal: "SIGINT"` and a typically-`nil` exit code. Never invent an `"interrupted"` decision — that conflates user intent with process state.
 
 ---
 
@@ -175,6 +176,8 @@ The `CommandProposal`, `AnswerResponse`, and `ContextRequest` shapes are wire co
 - Decode user JSON with `json.Decoder.DisallowUnknownFields()` so typos surface as errors. Validate ranges (timeouts, sizes) and return typed errors from `internal/errors` on failure.
 - `StdinConfig` is a **top-level** key in the config file (sibling to `context`, not nested). The two have different size limits and different privacy rules.
 - `classifier` is a **top-level** config section. It inherits the proposal LLM provider, endpoint, API-key source, capabilities, model, and timeout; only `model` and `timeoutMs` may be overridden. It has no `enabled` field.
+- `config.ProviderDefaultsFor` is the only table of provider defaults. Changing `llm.provider` loads the new provider's defaults and clears `classifier.model`; `config set` refuses the change while a literal API key is stored.
+- `history.Append` moves the file to `history.jsonl.1` before a write would exceed `history.maxBytes` (default 10 MiB). Readers cover both files and `history clear` removes both.
 - All path resolution lives in `internal/paths`:
   - macOS/Linux: `~/.config/neoask/config.json`, `~/.local/share/neoask/history.jsonl`.
   - Windows: `%APPDATA%\neoask\config.json`, `%LOCALAPPDATA%\neoask\history.jsonl`.
@@ -217,6 +220,7 @@ Plain renderers live in `internal/ui/plain/`; rich renderers in `internal/ui/ric
 - Fixtures live under `internal/<pkg>/testdata/`.
 - Every native safety rule must have at least one positive fixture and one near-miss negative fixture under `internal/safety/testdata/native/`. The native safety test suite must verify that the normalization pipeline preserves quoted strings, leaves `#` characters intact, and joins `\\\n` line continuations.
 - Hermetic tests: any test that reads env vars uses `llm.MapEnv{...}`; any test that writes files uses `t.TempDir()`. Don't mutate `$HOME` or the real config.
+- CI runs the suite on Linux, macOS and Windows. Use commands that plan the same way everywhere (`git status`, not `ls`) unless the test is about one platform.
 - Use `teatest` (from `charmbracelet/x/exp/teatest`) for bubbletea screen tests where snapshotting is useful, but the snapshot is not the contract — the assertion is.
 
 ---
@@ -249,6 +253,7 @@ Run what the change needs, but never less than `go vet ./...`.
 ```bash
 # Always
 go vet ./...
+gofmt -l .                       # must print nothing; CI also runs staticcheck
 
 # When you touched any package under internal/ or cmd/
 go test ./... -race

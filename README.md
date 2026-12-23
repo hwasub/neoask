@@ -84,7 +84,7 @@ The native classifier is always enabled. The LLM reviewer evaluates the exact ex
 
 ## Context inspection and privacy
 
-When essential local facts are missing, the proposal model may return a `context_request`. neoask automatically runs it only in an interactive session and only when it is a single placeholder-free argv action whose native result, combined verdict, and LLM review are all `allow` with low risk. Probes are limited to three per request, five seconds, and 8 KB per output stream. Repeated, shell-mode, warning, blocked, or failed-review requests are not executed. Probe output is context only; it never becomes user-authorization evidence.
+When essential local facts are missing, the proposal model may return a `context_request`. neoask automatically runs it only in an interactive session and only when it is a single placeholder-free argv action on a built-in list of read-only programs whose native result, combined verdict, and LLM review are all `allow` with low risk. Probes are limited to three per request, five seconds, and 8 KB per output stream. Repeated, shell-mode, warning, blocked, or failed-review requests are not executed. Probe output is context only; it never becomes user-authorization evidence.
 
 Before any prompt or probe output is sent to an LLM, neoask detects known credential forms, sensitive environment values, and high-entropy tokens. Suspected secrets are redacted by default. You may select individual values to send for one request, but doing so requires the same randomized numeric challenge. Raw approved values are still excluded from debug output and persisted history.
 
@@ -134,7 +134,11 @@ Wait for the prompt before pressing Enter. Terminal input queued during review
 is discarded. Click an action label or its hotkey to select it. While editing,
 filling in values or writing a follow-up in rich mode, Esc goes back and Ctrl+C
 cancels the request. If a command cannot start, you can edit it or ask about
-the error. Edited commands require a new review and approval.
+the error. Edited commands require a new review and approval. If a model request fails while
+you ask a follow-up, neoask shows the error and returns to the same command.
+
+Editors, pagers, REPLs and similar programs run directly in your terminal, so
+their output is not saved to history.
 
 ## Preview commands and inspect logs
 
@@ -163,9 +167,15 @@ in milliseconds. Set the model to `""` or the timeout to `0` to inherit the
 corresponding proposal setting. Check the effective model with
 `neoask config get classifier.model`.
 
+`neoask config set llm.provider NAME` also loads that provider's default model,
+key variable and base URL, and clears `classifier.model`. If the config stores an
+API key, use `neoask model` instead.
+
 Use `neoask config set context.enabled false` to disable project discovery, Git collection and automatic inspections. CI, a non-terminal stream and `TERM=dumb` also prevent automatic inspections. A nonempty `CI` or `GITHUB_ACTIONS` value other than `false` counts as CI.
 
 `neoask history --limit 20` reads recent entries first. If it encounters damaged rows it shows readable entries and warns on stderr. Run `neoask doctor --offline` to check the full history without changing it.
+
+History is limited to 10 MiB per file. When the file is full, neoask renames it to `history.jsonl.1`, replacing the previous one, and starts a new file. Listing and searching cover both files, and `neoask history clear` removes both. Change the limit in bytes with `neoask config set history.maxBytes`.
 
 ## Build from source
 
