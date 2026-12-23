@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,30 +38,38 @@ type ScanResult struct {
 	Findings []Finding `json:"findings"`
 }
 
-type secretRule struct {
-	pattern *regexp.Regexp
-	replace func(string, string) string
+const markerPrefix = "[REDACTED_SECRET:"
+
+var markerPattern = regexp.MustCompile(`\[REDACTED_SECRET:fp_[0-9a-f]{8}\]`)
+
+// secretRules match a secret in its first participating group, or as a whole
+// when the pattern has no group. The text around the group stays readable.
+var secretRules = []*regexp.Regexp{
+	regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`),
+	regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{12,}\b`),
+	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{12,}\b`),
+	regexp.MustCompile(`\b(?:opai|or|oaik)-[A-Za-z0-9_-]{12,}\b`),
+	regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`),
+	regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,})`),
+	regexp.MustCompile(`\b(?:xox[abeoprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,})`),
+	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`),
+	regexp.MustCompile(`(?i)\bBearer\s+([A-Za-z0-9._~+/=-]{12,})`),
+	regexp.MustCompile(`(?i)\bauthorization\\?["']?\s*[:=]\s*\\?["']?basic\s+([A-Za-z0-9+/=]{4,})`),
+	regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"']*:([^\s/@"']+)@`),
+	regexp.MustCompile(`\bcurl\b[^\n|;]*?\s(?:-u|--user)[\s=]*["']?[^\s:"']+:([^\s"']+)`),
+	regexp.MustCompile(`\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^\n|;]*?\s-p["']?([^\s"']+)`),
+	regexp.MustCompile(`\b(?:sshpass\s+-p|redis-cli\b[^\n|;]*?\s-a)\s*["']?([^\s"']+)`),
+	regexp.MustCompile(`(?i)\b[a-z0-9_.-]*(?:api[_-]?key|access[_-]?key(?:[_-]?id)?|private[_-]?key|secret[_-]?key|token|secret|password|passwd|passphrase)` +
+		`(?:\\?["'])?\s*(?::=|==?|:)\s*(?:\\"((?:[^"\\]|\\[^"])+)\\"|"((?:[^"\\]|\\.)+)"|'([^']+)'|([^"'\\,\s}]+))`),
 }
 
-var secretRules = []secretRule{
-	{pattern: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{12,}\b`)},
-	{pattern: regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{12,}\b`)},
-	{pattern: regexp.MustCompile(`\b(?:opai|or|oaik)-[A-Za-z0-9_-]{12,}\b`)},
-	{
-		pattern: regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b`),
-		replace: func(match, marker string) string { return match[:strings.IndexByte(match, ' ')+1] + marker },
-	},
-	{
-		pattern: regexp.MustCompile(`\b(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|OPENROUTER_API_KEY|[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY))\s*=\s*["']?[^"'\s]+["']?`),
-		replace: preserveAssignment,
-	},
-	{
-		pattern: regexp.MustCompile(`(?i)\b(?:api[_-]?key|token|secret|password)\s*[:=]\s*["']?[^"',\s}]+["']?`),
-		replace: preserveAssignment,
-	},
-}
+// notSecret matches values that only refer to a secret: variables,
+// placeholders, code expressions, type names and plain words after "bearer".
+var notSecret = regexp.MustCompile(`^(?:\$\w+|\$\{[^}]*\}?|\$\(.*|%\w+%|<[^>]*>?|\{\{.*|\*+` +
+	`|[A-Za-z_][\w.]*[(\[].*|process\.env\.\w+[;,)]*` +
+	`|(?i:string|str|number|int|bool|boolean|null|nil|none|undefined|true|false|any|unknown|required|optional|authentication|authorization)[;,)|?]*)$`)
 
-var envSensitiveKey = regexp.MustCompile(`(?i)(?:API_KEY|TOKEN|SECRET|PASSWORD)`)
+var envSensitiveKey = regexp.MustCompile(`(?i)(?:API_KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE)`)
 var entropyCandidate = regexp.MustCompile(`[A-Za-z0-9_+/=.-]{24,}`)
 var entropyAssignmentPrefix = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,31}$`)
 var hexValue = regexp.MustCompile(`(?i)^[0-9a-f]+$`)
@@ -141,18 +150,23 @@ func scanFindings(input string, env Env) []Finding {
 
 func knownFindings(input string) []Finding {
 	var findings []Finding
+	markers := markerPattern.FindAllStringIndex(input, -1)
 	for _, rule := range secretRules {
-		for _, loc := range rule.pattern.FindAllStringIndex(input, -1) {
-			if overlapsAny(loc[0], loc[1], findings) {
+		for _, loc := range rule.FindAllStringSubmatchIndex(input, -1) {
+			start, end := loc[0], loc[1]
+			for group := 2; group < len(loc); group += 2 {
+				if loc[group] >= 0 {
+					start, end = loc[group], loc[group+1]
+					break
+				}
+			}
+			value := input[start:end]
+			if overlapsAny(start, end, findings) || notSecret.MatchString(value) || slices.ContainsFunc(markers, func(marker []int) bool {
+				return start < marker[1] && end > marker[0]
+			}) {
 				continue
 			}
-			value := input[loc[0]:loc[1]]
-			marker := redactionMarker(value)
-			replacement := marker
-			if rule.replace != nil {
-				replacement = rule.replace(value, marker)
-			}
-			findings = append(findings, newFinding(FindingKnownPattern, "high", loc[0], loc[1], value, replacement))
+			findings = append(findings, newFinding(FindingKnownPattern, "high", start, end, value))
 		}
 	}
 	return findings
@@ -176,7 +190,7 @@ func environmentFindings(input string, env Env, existing []Finding) []Finding {
 			from := start + index
 			to := from + len(value)
 			if !overlapsAny(from, to, existing) && !overlapsAny(from, to, findings) {
-				findings = append(findings, newFinding(FindingEnvironment, "high", from, to, value, redactionMarker(value)))
+				findings = append(findings, newFinding(FindingEnvironment, "high", from, to, value))
 			}
 			start = to
 		}
@@ -198,7 +212,7 @@ func entropyFindings(input string, existing []Finding) []Finding {
 		if entropyExempt(value) || shannonEntropy(value) < 4.0 {
 			continue
 		}
-		findings = append(findings, newFinding(FindingHighEntropy, "medium", loc[0], loc[1], value, redactionMarker(value)))
+		findings = append(findings, newFinding(FindingHighEntropy, "medium", loc[0], loc[1], value))
 	}
 	return findings
 }
@@ -215,7 +229,83 @@ func entropyExempt(value string) bool {
 		}
 	}
 	lower := strings.ToLower(trimmed)
-	return strings.HasPrefix(lower, "sha256-") || strings.HasPrefix(lower, "sha384-") || strings.HasPrefix(lower, "sha512-")
+	return strings.HasPrefix(lower, "sha256-") || strings.HasPrefix(lower, "sha384-") || strings.HasPrefix(lower, "sha512-") ||
+		looksLikeWords(trimmed) || looksLikePath(trimmed)
+}
+
+// looksLikePath accepts lower-case paths whose long segments are readable.
+// Mixed-case values with slashes may be base64, so they need looksLikeWords.
+func looksLikePath(value string) bool {
+	if !strings.Contains(value, "/") || strings.ContainsAny(value, "+=") || strings.ToLower(value) != value {
+		return false
+	}
+	for _, segment := range strings.Split(value, "/") {
+		if len(segment) >= 24 && !entropyExempt(segment) {
+			return false
+		}
+	}
+	return true
+}
+
+// looksLikeWords reports whether value reads as names joined by separators or
+// camel case. Random strings change character class every one or two letters.
+func looksLikeWords(value string) bool {
+	const longestWord, longestNumber = 16, 14
+	words, letters := 0, 0
+	for i := 0; i < len(value); {
+		class := characterClass(value[i])
+		end := i + 1
+		for end < len(value) && characterClass(value[end]) == class {
+			end++
+		}
+		switch class {
+		case digitCharacter:
+			if end-i > longestNumber {
+				return false
+			}
+		case upperCharacter:
+			// The last capital before lower-case letters starts the next word.
+			if end < len(value) && characterClass(value[end]) == lowerCharacter {
+				if end-i > 1 {
+					words, letters = words+1, letters+end-i-1
+				}
+				i = end - 1
+				for end < len(value) && characterClass(value[end]) == lowerCharacter {
+					end++
+				}
+			}
+			fallthrough
+		case lowerCharacter:
+			if end-i > longestWord {
+				return false
+			}
+			words, letters = words+1, letters+end-i
+		}
+		i = end
+	}
+	return words > 0 && float64(letters)/float64(words) >= 3.5
+}
+
+type character int
+
+const (
+	separatorCharacter character = iota
+	lowerCharacter
+	upperCharacter
+	digitCharacter
+)
+
+func characterClass(c byte) character {
+	switch {
+	case c >= 'a' && c <= 'z':
+		return lowerCharacter
+	case c >= 'A' && c <= 'Z':
+		return upperCharacter
+	case c >= '0' && c <= '9':
+		return digitCharacter
+	default:
+		return separatorCharacter
+	}
 }
 
 func shannonEntropy(value string) float64 {
@@ -235,23 +325,15 @@ func shannonEntropy(value string) float64 {
 	return entropy
 }
 
-func newFinding(kind FindingKind, confidence string, start, end int, value, replacement string) Finding {
+func newFinding(kind FindingKind, confidence string, start, end int, value string) Finding {
 	return Finding{
 		Kind: kind, Confidence: confidence, Start: start, End: end,
-		Length: len(value), Fingerprint: fingerprint(value), Masked: mask(value), replacement: replacement,
+		Length: len(value), Fingerprint: fingerprint(value), Masked: mask(value), replacement: redactionMarker(value),
 	}
-}
-
-func preserveAssignment(match, marker string) string {
-	index := strings.IndexAny(match, "=:")
-	if index < 0 {
-		return marker
-	}
-	return strings.TrimRight(match[:index], " \t") + match[index:index+1] + marker
 }
 
 func redactionMarker(value string) string {
-	return "[REDACTED_SECRET:" + fingerprint(value) + "]"
+	return markerPrefix + fingerprint(value) + "]"
 }
 
 func fingerprint(value string) string {
@@ -260,7 +342,7 @@ func fingerprint(value string) string {
 }
 
 func mask(value string) string {
-	if len(value) <= 8 {
+	if len(value) < 20 {
 		return strings.Repeat("*", len(value))
 	}
 	return value[:4] + "…" + value[len(value)-4:] + " (" + strconv.Itoa(len(value)) + ")"
