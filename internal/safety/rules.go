@@ -277,7 +277,7 @@ func evaluateRecursiveDelete(targets []string, force bool) []SafetyFinding {
 		switch {
 		case isRootTarget(target):
 			findings.add("rm_rf_root")
-		case isHomeDirectory(target) || force && isInsideHome(target):
+		case isHomeDirectory(target) || force && mayCoverHome(target):
 			findings.add("rm_rf_home")
 		default:
 			findings.add(pathRule)
