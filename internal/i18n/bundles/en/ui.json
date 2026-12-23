@@ -51,6 +51,7 @@
 
   "ui.shared.context_probe.disabled": "Automatic context inspection is unavailable in this environment; ask the user for the missing information.",
   "ui.shared.context_probe.argv_only": "Automatic context inspection accepts only one placeholder-free argv command.",
+  "ui.shared.context_probe.not_read_only": "Automatic context inspection accepts only commands known to read local, non-secret information.",
   "ui.shared.context_probe.review_unavailable": "Automatic context inspection could not complete both safety reviews.",
   "ui.shared.context_probe.repeated": "The same context inspection command was already requested.",
   "ui.shared.context_probe.denied": "Context inspection was not run because its combined verdict was %s.",
@@ -119,7 +120,6 @@
   "ui.plain.status.asking_model": "Asking model",
   "ui.plain.status.asking_safer_alternative": "Generating safer alternative",
   "ui.plain.status.checking_classification": "Checking safety",
-  "ui.plain.status.executing": "Executing",
   "ui.plain.status.inspecting_context": "Inspecting context",
   "ui.plain.dry_run_notice": "(dry-run, not executed)",
   "ui.plain.dry_run_notice_with_verdict": "(dry-run, not executed · safety: %s)",

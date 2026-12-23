@@ -53,7 +53,7 @@ func TestContinueWithContextDoesNotRunWarnProbe(t *testing.T) {
 	h := newHarness()
 	h.runtime.AutoContextEnabled = true
 	h.llm.queue = []llm.LLMResponse{
-		contextResponse("find . -delete", "find", []string{".", "-delete"}),
+		contextResponse("find . -ls", "find", []string{".", "-ls"}),
 		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("find . -print"))},
 	}
 	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictWarn, Source: "stub"}}
@@ -72,6 +72,24 @@ func TestContinueWithContextDoesNotRunWarnProbe(t *testing.T) {
 	assert.NotEmpty(t, result.DeniedReason)
 	require.Len(t, h.history, 1)
 	assert.Equal(t, history.DecisionBlocked, h.history[0].Decision)
+}
+
+func TestContinueWithContextRejectsProbeOutsideReadOnlyList(t *testing.T) {
+	h := newHarness()
+	h.runtime.AutoContextEnabled = true
+	h.llm.queue = []llm.LLMResponse{
+		contextResponse("python3 notes.py", "python3", []string{"notes.py"}),
+		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("pwd"))},
+	}
+	h.runtime.ExecuteContextProbe = func(context.Context, llm.ContextRequest) (*executor.ExecutionResult, error) {
+		t.Fatal("probe outside the read-only list executed")
+		return nil, nil
+	}
+
+	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	require.NoError(t, err)
+	assert.Contains(t, h.llm.conversationInputs[1].ContextResults[0].DeniedReason, "known to read")
+	assert.Empty(t, h.llm.reviewInputs)
 }
 
 func TestContinueWithContextRejectsRepeatedProbe(t *testing.T) {
@@ -142,7 +160,7 @@ func TestContextProbeHistoryRedactsRawPreview(t *testing.T) {
 	h := newHarness()
 	h.runtime.AutoContextEnabled = true
 	h.llm.queue = []llm.LLMResponse{
-		contextResponse("printenv SERVICE_TOKEN", "printenv", []string{"SERVICE_TOKEN"}),
+		contextResponse("git show HEAD", "git", []string{"show", "HEAD"}),
 		{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("true"))},
 	}
 	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
@@ -186,9 +204,9 @@ func TestDisabledProbesStopAfterOneDenial(t *testing.T) {
 func TestProbeBudgetAndDuplicateDetectionSurviveFollowUps(t *testing.T) {
 	h := newHarness()
 	h.runtime.AutoContextEnabled = true
-	probe := contextResponse("pwd", "pwd", nil)
+	probe := contextResponse("git status", "git", []string{"status"})
 	command := llm.LLMResponse{Kind: llm.KindCommand, Command: proposalPointer(basicProposal("ls"))}
-	h.llm.queue = []llm.LLMResponse{probe, command, probe, contextResponse("ls", "ls", nil), command, probe}
+	h.llm.queue = []llm.LLMResponse{probe, command, probe, contextResponse("git log", "git", []string{"log"}), command, probe}
 	h.runtime.ExecuteContextProbe = func(_ context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
 		return &executor.ExecutionResult{Command: request.Command}, nil
 	}
