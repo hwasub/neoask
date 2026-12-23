@@ -584,9 +584,8 @@ func TestAnthropicReviewCommandUsesClassifierTool(t *testing.T) {
 	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		var body map[string]any
 		require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
-		choice, ok := body["tool_choice"].(map[string]any)
-		require.True(t, ok)
-		assert.Equal(t, "classify_command", choice["name"])
+		assert.Equal(t, map[string]any{"type": "auto"}, body["tool_choice"])
+		assert.Contains(t, body["system"], "classify_command")
 		return newJSONResponse(http.StatusOK, map[string]any{
 			"content": []map[string]any{{
 				"type":  "tool_use",

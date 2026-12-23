@@ -13,6 +13,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 )
 
@@ -20,14 +21,15 @@ const (
 	anthropicDefaultBaseURL = "https://api.anthropic.com"
 	anthropicMessagesPath   = "/v1/messages"
 	anthropicAPIVersion     = "2023-06-01"
-	anthropicMaxTokens      = 2048
+	// Newer models spend part of this budget on thinking.
+	anthropicMaxTokens = 16000
 )
 
 // AnthropicAdapter speaks the Anthropic Messages API.
 //
-// Tool-use API enforces structured output: we declare a tool whose
-// `input_schema` is the CommandProposal (or AnswerResponse) JSON Schema and
-// force `tool_choice: {type: "tool", name: <tool>}`.
+// Structured output comes from tool use: we declare a tool whose `input_schema`
+// is the CommandProposal (or AnswerResponse) JSON Schema and instruct the model
+// to call it. The choice stays `auto` because newer models reject a forced tool.
 type AnthropicAdapter struct {
 	cfg     config.ModelConfig
 	apiKey  string
@@ -92,8 +94,8 @@ func (a *AnthropicAdapter) GenerateAnswer(ctx context.Context, input llm.Command
 	return requestAndValidateAnthropic(ctx, a, messages, answerResponseTool, llm.ValidateAnswerResponse)
 }
 
-// ContinueConversation declares both proposal and answer tools and lets the
-// model pick one (`tool_choice: {type:"auto"}`).
+// ContinueConversation declares the tools allowed for this turn and lets the
+// model pick one.
 func (a *AnthropicAdapter) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
 	messages := llm.BuildConversationMessages(input)
 	opts := SchemaRepairOptions[[]llm.PromptMessage, anthropicResponse, llm.LLMResponse]{
@@ -104,7 +106,7 @@ func (a *AnthropicAdapter) ContinueConversation(ctx context.Context, input llm.C
 		Request: func(ctx context.Context, in []llm.PromptMessage) (anthropicResponse, error) {
 			return WithTransientRetry(ctx,
 				func(ctx context.Context) (anthropicResponse, error) {
-					return a.requestContinuationTool(ctx, in, input.RemainingContextProbes > 0)
+					return a.requestTools(ctx, in, continueResponseTool, continuationTools(input))
 				},
 				func(err error) error { return NormalizeLLMError(err, string(a.Provider()), a.Model()) },
 			)
@@ -195,7 +197,7 @@ func requestAndValidateAnthropic[T any](
 		Request: func(ctx context.Context, in []llm.PromptMessage) (anthropicResponse, error) {
 			return WithTransientRetry(ctx,
 				func(ctx context.Context) (anthropicResponse, error) {
-					return a.requestTool(ctx, in, toolName)
+					return a.requestTools(ctx, in, toolName, []string{toolName})
 				},
 				func(err error) error { return NormalizeLLMError(err, string(a.Provider()), a.Model()) },
 			)
@@ -216,8 +218,9 @@ func requestAndValidateAnthropic[T any](
 }
 
 type anthropicResponse struct {
-	Usage   any                     `json:"usage"`
-	Content []anthropicContentBlock `json:"content"`
+	Usage      any                     `json:"usage"`
+	Content    []anthropicContentBlock `json:"content"`
+	StopReason string                  `json:"stop_reason"`
 }
 
 type anthropicContentBlock struct {
@@ -227,37 +230,42 @@ type anthropicContentBlock struct {
 	Text  string          `json:"text,omitempty"`
 }
 
-func (a *AnthropicAdapter) requestTool(ctx context.Context, messages []llm.PromptMessage, toolName string) (anthropicResponse, error) {
-	system, body := splitSystemAndBody(messages)
-	payload := map[string]any{
-		"model":      a.cfg.Model,
-		"max_tokens": anthropicMaxTokens,
-		"system":     system,
-		"messages":   body,
-		"tools":      []map[string]any{buildAnthropicTool(toolName)},
-		"tool_choice": map[string]any{
-			"type": "tool",
-			"name": toolName,
-		},
+func continuationTools(input llm.ConversationInput) []string {
+	tools := []string{proposeCommandTool}
+	if input.ResponseMode != string(llm.ModeCommand) {
+		tools = append(tools, answerResponseTool)
 	}
-	return a.dispatch(ctx, payload, toolName)
+	if input.RemainingContextProbes > 0 {
+		tools = append(tools, contextRequestTool)
+	}
+	return tools
 }
 
-func (a *AnthropicAdapter) requestContinuationTool(ctx context.Context, messages []llm.PromptMessage, allowContext bool) (anthropicResponse, error) {
+func (a *AnthropicAdapter) requestTools(ctx context.Context, messages []llm.PromptMessage, requestName string, toolNames []string) (anthropicResponse, error) {
 	system, body := splitSystemAndBody(messages)
-	tools := []map[string]any{buildAnthropicTool(proposeCommandTool), buildAnthropicTool(answerResponseTool)}
-	if allowContext {
-		tools = append(tools, buildAnthropicTool(contextRequestTool))
+	tools := make([]map[string]any, len(toolNames))
+	for i, name := range toolNames {
+		tools[i] = buildAnthropicTool(name)
 	}
-	payload := map[string]any{
+	instruction := i18n.T("llm.prompt.anthropic_tool", strings.Join(toolNames, ", "))
+	response, err := a.dispatch(ctx, map[string]any{
 		"model":       a.cfg.Model,
 		"max_tokens":  anthropicMaxTokens,
-		"system":      system,
+		"system":      strings.TrimSpace(system + "\n\n" + instruction),
 		"messages":    body,
 		"tools":       tools,
 		"tool_choice": map[string]any{"type": "auto"},
+	}, requestName)
+	if err != nil {
+		return anthropicResponse{}, err
 	}
-	return a.dispatch(ctx, payload, continueResponseTool)
+	switch response.StopReason {
+	case "refusal":
+		return anthropicResponse{}, modelError(a.cfg, "llm.error.refused")
+	case "max_tokens", "model_context_window_exceeded":
+		return anthropicResponse{}, modelError(a.cfg, "llm.error.output_limit")
+	}
+	return response, nil
 }
 
 func (a *AnthropicAdapter) dispatch(ctx context.Context, payload map[string]any, toolName string) (anthropicResponse, error) {
@@ -345,7 +353,7 @@ func buildAnthropicTool(name string) map[string]any {
 
 func extractAnthropicToolInput(resp anthropicResponse, toolName string) (any, error) {
 	if len(resp.Content) == 0 {
-		return nil, errors.New("Anthropic response did not contain content blocks")
+		return nil, errors.New("anthropic response did not contain content blocks")
 	}
 	for _, block := range resp.Content {
 		if block.Type != "tool_use" || block.Name != toolName {
@@ -357,12 +365,12 @@ func extractAnthropicToolInput(resp anthropicResponse, toolName string) (any, er
 		}
 		return value, nil
 	}
-	return nil, fmt.Errorf("Anthropic response did not include a %s tool_use block", toolName)
+	return nil, fmt.Errorf("anthropic response did not include a %s tool_use block", toolName)
 }
 
 func extractAnthropicContinuationInput(resp anthropicResponse) (any, string, error) {
 	if len(resp.Content) == 0 {
-		return nil, "", errors.New("Anthropic response did not contain content blocks")
+		return nil, "", errors.New("anthropic response did not contain content blocks")
 	}
 	for _, block := range resp.Content {
 		if block.Type != "tool_use" {
@@ -374,5 +382,5 @@ func extractAnthropicContinuationInput(resp anthropicResponse) (any, string, err
 		}
 		return value, block.Name, nil
 	}
-	return nil, "", errors.New("Anthropic response did not include continuation tool_use output")
+	return nil, "", errors.New("anthropic response did not include continuation tool_use output")
 }

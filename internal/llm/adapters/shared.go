@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
@@ -133,9 +136,10 @@ type HTTPStatusCarrier interface {
 }
 
 type httpStatusError struct {
-	schemaRejected bool
-	status         int
-	cause          error
+	schemaRejected      bool
+	temperatureRejected bool
+	status              int
+	cause               error
 }
 
 func (e *httpStatusError) Error() string   { return e.cause.Error() }
@@ -364,10 +368,9 @@ func getPath(value any, path []any) any {
 }
 
 // extractTextFromResponse pulls the assistant's text out of an OpenAI- or
-// OpenAI-compatible response envelope. It checks the four shapes both
-// adapters need (Responses API parsed/text, Chat Completions content/parsed,
-// and the legacy `output[0].content[0].text` shape) before falling back to a
-// JSON dump of the entire envelope.
+// OpenAI-compatible response envelope: Responses API parsed/text, Chat
+// Completions content/parsed, and the message items of a Responses API output,
+// which may follow reasoning items.
 func extractTextFromResponse(response any) string {
 	if s, ok := response.(string); ok {
 		return s
@@ -389,11 +392,88 @@ func extractTextFromResponse(response any) string {
 		b, _ := json.Marshal(v)
 		return string(b)
 	}
-	if s, ok := getPath(response, []any{"output", 0, "content", 0, "text"}).(string); ok {
-		return s
+	var text strings.Builder
+	eachOutputContent(response, func(content any) {
+		text.WriteString(stringDelta(content, []any{"text"}))
+	})
+	return text.String()
+}
+
+func eachOutputContent(response any, visit func(content any)) {
+	items, _ := getPath(response, []any{"output"}).([]any)
+	for _, item := range items {
+		if kind := getPath(item, []any{"type"}); kind != nil && kind != "message" {
+			continue
+		}
+		contents, _ := getPath(item, []any{"content"}).([]any)
+		for _, content := range contents {
+			visit(content)
+		}
 	}
-	b, _ := json.Marshal(response)
-	return string(b)
+}
+
+// responseRefused reports an explicit refusal in either OpenAI envelope.
+func responseRefused(response any) bool {
+	refused := stringDelta(response, []any{"choices", 0, "message", "refusal"}) != ""
+	eachOutputContent(response, func(content any) {
+		refused = refused || getPath(content, []any{"type"}) == "refusal"
+	})
+	return refused
+}
+
+func modelError(cfg config.ModelConfig, key string) error {
+	return llm.WithProviderModel(llm.NewLLMError(key), string(cfg.Provider), cfg.Model)
+}
+
+// strictToolSchemaJSON lists every property as required, which OpenAI strict
+// mode demands. Local validation keeps accepting the optional ones as absent.
+func strictToolSchemaJSON(name string) json.RawMessage {
+	var schema any
+	if err := json.Unmarshal(toolSchemaJSON(name), &schema); err != nil {
+		panic(err)
+	}
+	requireAllProperties(schema)
+	out, err := json.Marshal(schema)
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
+func requireAllProperties(schema any) {
+	switch node := schema.(type) {
+	case []any:
+		for _, child := range node {
+			requireAllProperties(child)
+		}
+	case map[string]any:
+		if properties, ok := node["properties"].(map[string]any); ok {
+			node["required"] = slices.Sorted(maps.Keys(properties))
+		}
+		for _, child := range node {
+			requireAllProperties(child)
+		}
+	}
+}
+
+// temperatureSupport remembers that a model rejected the temperature setting.
+type temperatureSupport struct{ rejected atomic.Bool }
+
+// send runs request with temperature 0 and repeats it without a temperature
+// when the model does not accept one.
+func (t *temperatureSupport) send(ctx context.Context, body map[string]any, request func(context.Context) error) error {
+	if t.rejected.Load() {
+		return request(ctx)
+	}
+	body["temperature"] = 0
+	err := request(ctx)
+	var failure *httpStatusError
+	if !errors.As(err, &failure) || !failure.temperatureRejected {
+		return err
+	}
+	t.rejected.Store(true)
+	delete(body, "temperature")
+	return request(context.WithValue(ctx, retryKey{}, llm.ProviderFallback))
 }
 
 // stringDelta walks `path` on the given JSON value and returns the result

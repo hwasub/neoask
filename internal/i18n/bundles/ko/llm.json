@@ -5,6 +5,8 @@
   "llm.error.schema_validation.detail_label": "스키마 상세: %s",
   "llm.error.stream_truncated": "완전한 응답을 조립하기 전에 LLM 스트림이 끊어졌습니다.",
   "llm.error.request_failed": "LLM 요청에 실패했습니다.\n\n원인: %s",
+  "llm.error.refused": "모델이 이 요청을 거절했습니다.\n\n요청을 다르게 표현하거나 `neoask model`로 다른 모델을 선택하세요.",
+  "llm.error.output_limit": "모델이 길이 제한에 도달해 응답을 끝맺지 못했습니다.\n\n요청이나 입력 내용을 줄여 다시 시도하세요.",
   "llm.error.validation_failed": "모델 검증에 실패했습니다.\n\n원인: %s\n\n`neoask model`로 제공자를 구성하세요.",
   "llm.error.client_unsupported": "%s 클라이언트가 지원되는 요청 메서드를 제공하지 않습니다.",
   "llm.error.next_step.set_api_key": "API 키 환경 변수를 설정하거나 `neoask onboard`로 제공자를 구성하세요.",
