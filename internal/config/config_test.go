@@ -156,6 +156,44 @@ func TestLoadInvalidSchemaReturnsConfigError(t *testing.T) {
 	assert.Contains(t, apperrors.FormatUserFacing(err), "neoask onboard")
 }
 
+func TestProviderWithoutModelUsesItsOwnDefaults(t *testing.T) {
+	for provider, model := range map[LLMProvider]string{
+		ProviderOpenAI: "gpt-5.2", ProviderAnthropic: "claude-opus-4-7", ProviderOpenAICompatible: "openrouter/auto",
+	} {
+		cfg, err := parse([]byte(`{"llm":{"provider":"` + string(provider) + `"}}`))
+		require.NoError(t, err)
+		assert.Equal(t, DefaultModel(provider), cfg.LLM)
+		assert.Equal(t, model, cfg.LLM.Model)
+	}
+}
+
+func TestParseValidatesHistoryMaxBytes(t *testing.T) {
+	cfg, err := parse([]byte(`{"history":{"maxBytes":65536}}`))
+	require.NoError(t, err)
+	assert.Equal(t, 65536, cfg.History.MaxBytes)
+
+	cfg, err = parse([]byte(`{"history":{"enabled":true}}`))
+	require.NoError(t, err)
+	assert.Equal(t, 10<<20, cfg.History.MaxBytes)
+
+	for _, value := range []string{"0", "65535", "1073741825"} {
+		_, err = parse([]byte(`{"history":{"maxBytes":` + value + `}}`))
+		require.Error(t, err, value)
+	}
+}
+
+func TestMergeModelKeepsClassifierModelOnlyForSameProvider(t *testing.T) {
+	cfg := Default()
+	cfg.Classifier = ClassifierConfig{Model: "reviewer", TimeoutMs: 45000}
+
+	same := MergeModel(cfg, ModelConfig{Provider: cfg.LLM.Provider, Model: "other"})
+	assert.Equal(t, "reviewer", same.Classifier.Model)
+
+	changed := MergeModel(cfg, ModelConfig{Provider: ProviderAnthropic, Model: "claude-x"})
+	assert.Equal(t, ClassifierConfig{TimeoutMs: 45000}, changed.Classifier)
+	assert.Equal(t, "claude-x", ClassifierModel(changed).Model)
+}
+
 func TestMergeModelReplaces(t *testing.T) {
 	cfg := Default()
 	model := ModelConfig{Provider: ProviderAnthropic, Model: "claude-x", TimeoutMs: 10000}

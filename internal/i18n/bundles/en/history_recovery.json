@@ -1,4 +1,4 @@
 {
-  "history.warning.skipped": "Warning — skipped %d unreadable history record(s), starting at line %d. The file is unchanged.",
+  "history.warning.skipped": "Warning — skipped %d unreadable history record(s), starting at line %d of %s. The file is unchanged.",
   "doctor.hint.history_unreadable": "Could not read history. Check the file and its permissions. %s"
 }

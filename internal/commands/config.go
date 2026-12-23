@@ -88,8 +88,13 @@ func RunConfigSet(opts ConfigOptions, key, rawValue string, stdout, stderr io.Wr
 	if err != nil {
 		return err
 	}
+	before := cfg
 	if err := setConfigKey(&cfg, key, rawValue); err != nil {
 		return err
+	}
+	providerChanged := cfg.LLM.Provider != before.LLM.Provider
+	if providerChanged && before.LLM.APIKey != nil && *before.LLM.APIKey != "" {
+		return apperrors.Config("config.error.provider_has_stored_key", string(before.LLM.Provider))
 	}
 	// Round-trip via JSON so that the schema validator catches the new value.
 	body, err := json.Marshal(cfg)
@@ -108,12 +113,20 @@ func RunConfigSet(opts ConfigOptions, key, rawValue string, stdout, stderr io.Wr
 	revalidated, err := config.Load(tmpPath)
 	_ = os.Remove(tmpPath)
 	if err != nil {
+		// Load names the temporary file; the cause names the rejected value.
+		if cause := errors.Unwrap(err); cause != nil {
+			return cause
+		}
 		return err
 	}
 	if err := config.Save(configPath, revalidated); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, i18n.T("config.set.persisted", key, rawValue, configPath))
+	if providerChanged {
+		fmt.Fprintln(stdout, i18n.T("config.set.provider_defaults", cfg.LLM.Model, *cfg.LLM.APIKeyEnv))
+		reportClearedClassifier(stdout, before, cfg)
+	}
 	return nil
 }
 
@@ -265,8 +278,7 @@ func setEnum(set func(*config.Config, string), allowed ...string) keySetter {
 }
 
 var configKeySetters = map[string]keySetter{
-	"llm.provider": setEnum(func(c *config.Config, v string) { c.LLM.Provider = config.LLMProvider(v) },
-		"openai", "anthropic", "openai-compatible"),
+	"llm.provider":  setEnum(setProvider, "openai", "anthropic", "openai-compatible"),
 	"llm.model":     setNonEmptyString(func(c *config.Config, v string) { c.LLM.Model = v }),
 	"llm.apiKeyEnv": setStringPtr(func(c *config.Config, v *string) { c.LLM.APIKeyEnv = v }),
 	"llm.baseUrl":   setStringPtr(func(c *config.Config, v *string) { c.LLM.BaseURL = v }),
@@ -290,11 +302,21 @@ var configKeySetters = map[string]keySetter{
 	"history.path":                  setNonEmptyString(func(c *config.Config, v string) { c.History.Path = v }),
 	"history.maxStdoutPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStdoutPreviewBytes = v }),
 	"history.maxStderrPreviewBytes": setInt(func(c *config.Config, v int) { c.History.MaxStderrPreviewBytes = v }),
+	"history.maxBytes":              setInt(func(c *config.Config, v int) { c.History.MaxBytes = v }),
 
 	"ui.mode":     setEnum(func(c *config.Config, v string) { c.UI.Mode = v }, "auto", "rich", "plain"),
 	"ui.color":    setEnum(func(c *config.Config, v string) { c.UI.Color = v }, "auto", "always", "never"),
 	"ui.language": setEnum(func(c *config.Config, v string) { c.UI.Language = v }, "auto", "en", "ko", "ja"),
 	"ui.mouse":    setEnum(func(c *config.Config, v string) { c.UI.Mouse = v }, "auto", "on", "off"),
+}
+
+// setProvider also replaces the model, key variable, base URL and capabilities,
+// which only make sense for the provider they were written for.
+func setProvider(cfg *config.Config, name string) {
+	provider := config.LLMProvider(name)
+	if provider != cfg.LLM.Provider {
+		*cfg = config.MergeModel(*cfg, applyProviderDefaults(provider, cfg.LLM))
+	}
 }
 
 func parseBool(s string) (bool, error) {

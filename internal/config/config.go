@@ -65,7 +65,13 @@ type HistoryConfig struct {
 	Path                  string `json:"path"`
 	MaxStdoutPreviewBytes int    `json:"maxStdoutPreviewBytes"`
 	MaxStderrPreviewBytes int    `json:"maxStderrPreviewBytes"`
+	MaxBytes              int    `json:"maxBytes"`
 }
+
+const (
+	minHistoryBytes = 64 << 10
+	maxHistoryBytes = 1 << 30
+)
 
 type UIConfig struct {
 	Mode     string `json:"mode"`
@@ -107,7 +113,7 @@ type rawModelConfig struct {
 
 func Default() Config {
 	return Config{
-		LLM:        defaultModel(DefaultProvider),
+		LLM:        DefaultModel(DefaultProvider),
 		Classifier: ClassifierConfig{},
 		Safety:     defaultSafety(),
 		Context:    defaultContext(),
@@ -117,7 +123,7 @@ func Default() Config {
 	}
 }
 
-func defaultModel(p LLMProvider) ModelConfig {
+func DefaultModel(p LLMProvider) ModelConfig {
 	d := ProviderDefaultsFor(p)
 	return ModelConfig{
 		Provider:     p,
@@ -156,6 +162,7 @@ func defaultHistory() HistoryConfig {
 		Path:                  paths.Default().HistoryFile,
 		MaxStdoutPreviewBytes: 8192,
 		MaxStderrPreviewBytes: 8192,
+		MaxBytes:              10 << 20,
 	}
 }
 
@@ -169,24 +176,23 @@ func defaultUI() UIConfig {
 }
 
 type ProviderDefaults struct {
-	Model        string
+	Model string
+	// ModelEnv names an environment variable that overrides Model during setup.
+	ModelEnv     string
 	APIKeyEnv    string
 	BaseURL      string
 	TimeoutMs    int
 	Capabilities ProviderCapabilities
 }
 
-// ProviderDefaultsFor returns the per-provider defaults applied when the user
-// has not specified explicit values. The full provider registry lives in the
-// llm package (added in S3); these S1 defaults are deliberately conservative
-// and will be replaced when the registry exists.
+// ProviderDefaultsFor is the only table of per-provider defaults. An unknown
+// provider gets the default provider's values; validate rejects its name.
 func ProviderDefaultsFor(p LLMProvider) ProviderDefaults {
 	switch p {
 	case ProviderOpenAI:
 		return ProviderDefaults{
-			Model:     "gpt-4o-mini",
+			Model:     "gpt-5.2",
 			APIKeyEnv: "OPENAI_API_KEY",
-			BaseURL:   "",
 			TimeoutMs: 30000,
 			Capabilities: ProviderCapabilities{
 				StructuredOutput: true,
@@ -197,31 +203,22 @@ func ProviderDefaultsFor(p LLMProvider) ProviderDefaults {
 		}
 	case ProviderAnthropic:
 		return ProviderDefaults{
-			Model:     "claude-3-5-haiku-latest",
+			Model:     "claude-opus-4-7",
 			APIKeyEnv: "ANTHROPIC_API_KEY",
-			BaseURL:   "",
 			TimeoutMs: 30000,
 			Capabilities: ProviderCapabilities{
-				StructuredOutput: false,
-				ToolUse:          true,
-				JSONMode:         false,
-				Streaming:        true,
+				ToolUse:   true,
+				Streaming: true,
 			},
 		}
-	case ProviderOpenAICompatible:
-		fallthrough
 	default:
 		return ProviderDefaults{
-			Model:     "openrouter/auto",
-			APIKeyEnv: "OPENROUTER_API_KEY",
-			BaseURL:   "https://openrouter.ai/api/v1",
-			TimeoutMs: 30000,
-			Capabilities: ProviderCapabilities{
-				StructuredOutput: false,
-				ToolUse:          false,
-				JSONMode:         false,
-				Streaming:        true,
-			},
+			Model:        "openrouter/auto",
+			ModelEnv:     "OPENROUTER_API_MODEL",
+			APIKeyEnv:    "OPENROUTER_API_KEY",
+			BaseURL:      "https://openrouter.ai/api/v1",
+			TimeoutMs:    30000,
+			Capabilities: ProviderCapabilities{Streaming: true},
 		}
 	}
 }
@@ -310,6 +307,7 @@ func parse(data []byte) (Config, error) {
 		Path                  *string `json:"path,omitempty"`
 		MaxStdoutPreviewBytes *int    `json:"maxStdoutPreviewBytes,omitempty"`
 		MaxStderrPreviewBytes *int    `json:"maxStderrPreviewBytes,omitempty"`
+		MaxBytes              *int    `json:"maxBytes,omitempty"`
 	}{}
 	if raw.History != nil {
 		if err := strictUnmarshal(*raw.History, &rawHistory); err != nil {
@@ -326,6 +324,9 @@ func parse(data []byte) (Config, error) {
 		}
 		if rawHistory.MaxStderrPreviewBytes != nil {
 			cfg.History.MaxStderrPreviewBytes = *rawHistory.MaxStderrPreviewBytes
+		}
+		if rawHistory.MaxBytes != nil {
+			cfg.History.MaxBytes = *rawHistory.MaxBytes
 		}
 	}
 
@@ -376,40 +377,24 @@ func strictUnmarshal(data json.RawMessage, target any) error {
 }
 
 func applyModelDefaults(p LLMProvider, raw rawModelConfig) ModelConfig {
-	d := ProviderDefaultsFor(p)
-	model := d.Model
+	model := DefaultModel(p)
 	if raw.Model != nil && *raw.Model != "" {
-		model = *raw.Model
+		model.Model = *raw.Model
 	}
-	apiKeyEnv := strPtr(d.APIKeyEnv)
 	if raw.APIKeyEnv != nil {
-		apiKeyEnv = raw.APIKeyEnv
+		model.APIKeyEnv = raw.APIKeyEnv
 	}
-	var apiKey *string
-	if raw.APIKey != nil {
-		apiKey = raw.APIKey
-	}
-	baseURL := strPtr(d.BaseURL)
+	model.APIKey = raw.APIKey
 	if raw.BaseURL != nil {
-		baseURL = raw.BaseURL
+		model.BaseURL = raw.BaseURL
 	}
-	timeout := d.TimeoutMs
 	if raw.TimeoutMs != nil {
-		timeout = *raw.TimeoutMs
+		model.TimeoutMs = *raw.TimeoutMs
 	}
-	caps := d.Capabilities
 	if raw.Capabilities != nil {
-		caps = *raw.Capabilities
+		model.Capabilities = *raw.Capabilities
 	}
-	return ModelConfig{
-		Provider:     p,
-		Model:        model,
-		APIKeyEnv:    apiKeyEnv,
-		APIKey:       apiKey,
-		BaseURL:      baseURL,
-		TimeoutMs:    timeout,
-		Capabilities: caps,
-	}
+	return model
 }
 
 func validate(cfg Config) error {
@@ -442,6 +427,9 @@ func validate(cfg Config) error {
 	if cfg.History.MaxStderrPreviewBytes <= 0 || cfg.History.MaxStderrPreviewBytes > 1024*1024 {
 		return apperrors.Schema("error.config.history_stderr_preview_range", cfg.History.MaxStderrPreviewBytes)
 	}
+	if cfg.History.MaxBytes < minHistoryBytes || cfg.History.MaxBytes > maxHistoryBytes {
+		return apperrors.Schema("error.config.history_max_bytes_range", minHistoryBytes, maxHistoryBytes, cfg.History.MaxBytes)
+	}
 	switch cfg.UI.Mode {
 	case "auto", "rich", "plain":
 	default:
@@ -465,7 +453,12 @@ func validate(cfg Config) error {
 	return nil
 }
 
+// MergeModel replaces the model settings. A classifier model belongs to the
+// provider it was chosen for, so it is dropped when the provider changes.
 func MergeModel(cfg Config, model ModelConfig) Config {
+	if cfg.LLM.Provider != model.Provider {
+		cfg.Classifier.Model = ""
+	}
 	cfg.LLM = model
 	return cfg
 }

@@ -27,7 +27,7 @@
   "cli.cmd.config.path.short": "Print config path",
   "cli.cmd.config.get.short": "Print a single config key",
   "cli.cmd.config.set.short": "Set a single config key",
-  "cli.cmd.config.set.long": "Set a single config key.\n\nKnown keys:\n  llm.provider, llm.model, llm.apiKeyEnv, llm.baseUrl, llm.timeoutMs\n  context.enabled, context.includeGit, context.includePackageScripts\n  stdin.enabled, stdin.maxBytes, stdin.historyPreviewBytes\n  history.enabled, history.path, history.maxStdoutPreviewBytes, history.maxStderrPreviewBytes\n  ui.mode, ui.color, ui.language, ui.mouse",
+  "cli.cmd.config.set.long": "Set a single config key.\n\nKnown keys:\n  llm.provider, llm.model, llm.apiKeyEnv, llm.baseUrl, llm.timeoutMs\n  classifier.model, classifier.timeoutMs\n  context.enabled, context.includeGit, context.includePackageScripts\n  stdin.enabled, stdin.maxBytes, stdin.historyPreviewBytes\n  history.enabled, history.path, history.maxStdoutPreviewBytes, history.maxStderrPreviewBytes, history.maxBytes\n  ui.mode, ui.color, ui.language, ui.mouse",
   "cli.cmd.config.keys.short": "List settable config keys",
   "cli.cmd.config.reset.short": "Remove config file",
   "cli.cmd.history.short": "Show or manage JSONL history",

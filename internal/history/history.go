@@ -2,6 +2,8 @@ package history
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -70,7 +72,9 @@ func NewID(now time.Time) string {
 	return now.UTC().Format(time.RFC3339Nano) + "-" + uuid.NewString()
 }
 
-func Append(filePath string, entry Entry) error {
+// Append writes one row. A write that would push the file past maxBytes first
+// moves the current file to rotatedPath, replacing the older one.
+func Append(filePath string, entry Entry, maxBytes int) error {
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
 		return err
 	}
@@ -83,6 +87,9 @@ func Append(filePath string, entry Entry) error {
 		return err
 	}
 	line = append(line, '\n')
+	if err := rotate(filePath, len(line), maxBytes); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -107,6 +114,30 @@ func Append(filePath string, entry Entry) error {
 	}
 	_ = os.Chmod(filePath, 0o600)
 	return nil
+}
+
+func rotatedPath(filePath string) string { return filePath + ".1" }
+
+func rotate(filePath string, added, maxBytes int) error {
+	info, err := os.Stat(filePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size()+int64(added) <= int64(maxBytes) {
+		return nil
+	}
+	return os.Rename(filePath, rotatedPath(filePath))
+}
+
+// Clear removes every recorded row, including the rotated file.
+func Clear(filePath string) error {
+	if err := os.Remove(rotatedPath(filePath)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.WriteFile(filePath, nil, 0o600)
 }
 
 // redactEntry produces a copy of `e` with user/LLM-generated content scrubbed

@@ -11,6 +11,7 @@
   "model.prompt.validate": "Validate connection now?",
   "model.error.invalid_provider": "Unknown provider: %s",
   "model.saved": "Saved %s model configuration.",
+  "model.classifier_cleared": "Cleared classifier.model (%s) because it belonged to the previous provider. Safety reviews now use %s.",
   "model.validate_skipped": "Validation skipped.",
   "model.validate_ok": "Validation ok: %s",
   "model.validate_failed": "Validation failed: %s",

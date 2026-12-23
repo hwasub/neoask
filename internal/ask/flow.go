@@ -139,17 +139,17 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 	}
 	convInput, err := buildConversationInput(ctx, runtime, state, clarification)
 	if err != nil {
-		return stepResult{}, err
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	convInput.ResponseMode = string(llm.ModeCommand)
 	convInput.Turns = sessionWithQuestion.Turns
-	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
+	response, err := ContinueWithContext(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
-		return stepResult{}, wrapFlowLLMError(err)
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	handled, err := handleContinuationResponse(runtime, response, session.AddTurn(sessionWithQuestion, llm.ConversationTurn{Role: "user", Content: clarification}), clarification)
 	if err != nil {
-		return stepResult{}, err
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	if handled.kind == "answer" {
 		fmt.Fprintln(runtime.Output, runtime.Renderer(&state.proposal, nil, append(append([]FollowUpNote{}, state.followUpNotes...), handled.note)))
@@ -479,16 +479,16 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 	}
 	base, err := buildConversationInput(ctx, runtime, state, "")
 	if err != nil {
-		return stepResult{}, err
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	convInput := llm.BuildSaferAlternativeConversationInput(base, state.proposal, *classification)
-	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_safer_alternative"))
+	response, err := ContinueWithContext(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_safer_alternative"))
 	if err != nil {
-		return stepResult{}, wrapFlowLLMError(err)
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	handled, err := handleContinuationResponse(runtime, response, state.session, i18n.T("ui.plain.followup.safer_alternative_label"))
 	if err != nil {
-		return stepResult{}, err
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceSaferAlternative, i18n.T("ui.plain.followup.safer_alternative_label"))
 	return stepResult{state: applyContinuation(state, handled, "alternative")}, nil
@@ -511,18 +511,18 @@ func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state command
 	}
 	convInput, err := buildConversationInput(ctx, runtime, state, followUp)
 	if err != nil {
-		return stepResult{}, err
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	if classification != nil {
 		convInput.LastClassificationResult = classification
 	}
-	response, err := continueConversation(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
+	response, err := ContinueWithContext(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
-		return stepResult{}, wrapFlowLLMError(err)
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	handled, err := handleContinuationResponse(runtime, response, session.AddTurn(state.session, llm.ConversationTurn{Role: "user", Content: followUp}), followUp)
 	if err != nil {
-		return stepResult{}, err
+		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceFollowUp, followUp)
 	return stepResult{state: applyContinuation(state, handled, "")}, nil
@@ -649,8 +649,16 @@ func buildConversationInput(ctx context.Context, runtime *Runtime, state command
 	return input, nil
 }
 
-func continueConversation(ctx context.Context, runtime *Runtime, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
-	return ContinueWithContext(ctx, runtime, input, status)
+// keepCommandAfterModelError reports a failed model call and returns to the
+// command under review. Local failures and cancellation still end the flow.
+func keepCommandAfterModelError(ctx context.Context, runtime *Runtime, state commandFlowState, err error) (stepResult, error) {
+	var typed *apperrors.Error
+	if ctx.Err() != nil || !errors.As(err, &typed) ||
+		(typed.Kind() != apperrors.KindLLM && typed.Kind() != apperrors.KindSchemaValidation) {
+		return stepResult{}, err
+	}
+	fmt.Fprintf(runtime.ErrorOutput, "%s\n\n", redact.Text(apperrors.FormatUserFacing(typed)))
+	return stepResult{state: state}, nil
 }
 
 func printRendered(output io.Writer, rendered string) {
