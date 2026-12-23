@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -259,6 +260,75 @@ func TestConfig_CFG6_ResetRemovesFile(t *testing.T) {
 	require.True(t, os.IsNotExist(err))
 }
 
+func TestConfigSetHelpListsEveryKey(t *testing.T) {
+	t.Cleanup(func() { require.NoError(t, i18n.Load("en")) })
+	for _, locale := range []string{"en", "ko", "ja"} {
+		require.NoError(t, i18n.Load(locale))
+		help := i18n.T("cli.cmd.config.set.long")
+		for _, key := range KnownConfigKeys() {
+			assert.Contains(t, help, key, locale)
+		}
+	}
+}
+
+func TestConfigSetProviderLoadsItsDefaults(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	cfg.Classifier.Model = "openai/reviewer"
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "llm.provider", "anthropic", &stdout, &stderr))
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, config.DefaultModel(config.ProviderAnthropic), loaded.LLM)
+	assert.Empty(t, loaded.Classifier.Model)
+	assert.Contains(t, stdout.String(), "claude-opus-4-7")
+	assert.Contains(t, stdout.String(), "ANTHROPIC_API_KEY")
+	assert.Contains(t, stdout.String(), "openai/reviewer")
+}
+
+func TestConfigSetOutOfRangeExplainsTheLimit(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	var stdout, stderr bytes.Buffer
+	err := RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "history.maxBytes", "5", &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "between 65536 and 1073741824")
+	assert.NoFileExists(t, cfgPath)
+}
+
+func TestConfigSetSameProviderKeepsSettings(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	baseURL, key := "http://localhost:11434/v1", "stored-key"
+	cfg.LLM.Model, cfg.LLM.BaseURL, cfg.LLM.APIKey = "llama", &baseURL, &key
+	cfg.Classifier.Model = "reviewer"
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "llm.provider", "openai-compatible", &stdout, &stderr))
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, cfg, loaded)
+}
+
+func TestConfigSetProviderRefusesToReuseStoredKey(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	key := "stored-key"
+	cfg.LLM.APIKey = &key
+	require.NoError(t, config.Save(cfgPath, cfg))
+
+	var stdout, stderr bytes.Buffer
+	err := RunConfigSet(ConfigOptions{ConfigPath: cfgPath}, "llm.provider", "openai", &stdout, &stderr)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "neoask model")
+	assert.NotContains(t, err.Error(), key)
+	loaded, err := config.Load(cfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, cfg, loaded)
+}
+
 func TestConfig_APIKeySetIsForbidden(t *testing.T) {
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "config.json")
@@ -300,7 +370,7 @@ func TestHistory_HS2_LastNEntriesWithRelativeTime(t *testing.T) {
 			ResponseMode: "command",
 			Decision:     history.DecisionRan,
 		}
-		require.NoError(t, history.Append(cfg.History.Path, entry))
+		require.NoError(t, history.Append(cfg.History.Path, entry, cfg.History.MaxBytes))
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -337,7 +407,7 @@ func TestHistory_HS3_FilterSinceAndGrep(t *testing.T) {
 			ResponseMode: "command",
 			Decision:     history.DecisionRan,
 		}
-		require.NoError(t, history.Append(cfg.History.Path, entry))
+		require.NoError(t, history.Append(cfg.History.Path, entry, cfg.History.MaxBytes))
 	}
 
 	// Grep only
@@ -383,7 +453,7 @@ func TestHistory_HS4_ApiKeysAreRedacted(t *testing.T) {
 		ResponseMode: "command",
 		Decision:     history.DecisionRan,
 	}
-	require.NoError(t, history.Append(cfg.History.Path, entry))
+	require.NoError(t, history.Append(cfg.History.Path, entry, cfg.History.MaxBytes))
 
 	var stdout, stderr bytes.Buffer
 	require.NoError(t, RunHistoryList(HistoryOptions{ConfigPath: cfgPath}, &stdout, &stderr))
@@ -402,7 +472,7 @@ func TestHistory_InvalidSinceReturnsError(t *testing.T) {
 	require.NoError(t, history.Append(cfg.History.Path, history.Entry{
 		ID: "x", Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 		UserPrompt: "x", ResponseMode: "command", Decision: history.DecisionRan,
-	}))
+	}, cfg.History.MaxBytes))
 
 	var stdout, stderr bytes.Buffer
 	err := RunHistoryList(HistoryOptions{
@@ -422,7 +492,7 @@ func TestHistory_ShowNotFoundReturnsError(t *testing.T) {
 	require.NoError(t, history.Append(cfg.History.Path, history.Entry{
 		ID: "aaaaaaaa-1111-2222-3333-444444444444", Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 		UserPrompt: "x", ResponseMode: "command", Decision: history.DecisionRan,
-	}))
+	}, cfg.History.MaxBytes))
 
 	var stdout, stderr bytes.Buffer
 	err := RunHistoryShow(HistoryOptions{ConfigPath: cfgPath}, "ffffffff", &stdout, &stderr)
@@ -445,7 +515,7 @@ func TestHistory_ShowAmbiguousPrefixReturnsSingleError(t *testing.T) {
 		require.NoError(t, history.Append(cfg.History.Path, history.Entry{
 			ID: id, Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
 			UserPrompt: "x", ResponseMode: "command", Decision: history.DecisionRan,
-		}))
+		}, cfg.History.MaxBytes))
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -505,9 +575,11 @@ func TestModel_MD1_Interactive_WritesConfig(t *testing.T) {
 	require.NotNil(t, loaded.LLM.APIKeyEnv)
 	assert.Empty(t, *loaded.LLM.APIKeyEnv)
 	assert.NotContains(t, stdout.String(), "sk-ant-direct")
-	info, err := os.Stat(cfgPath)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(cfgPath)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
 }
 
 func TestModel_MD2_NonInteractiveUsesDefaults(t *testing.T) {

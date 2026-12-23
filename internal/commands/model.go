@@ -134,6 +134,7 @@ func RunModel(ctx context.Context, opts ModelOptions, stdout, stderr io.Writer) 
 		return apperrors.Config("model.error.save_failed", configPath).WithCause(err)
 	}
 	fmt.Fprintln(stdout, i18n.T("model.saved", string(provider)))
+	reportClearedClassifier(stdout, cfg, merged)
 	return nil
 }
 
@@ -215,23 +216,7 @@ func backupInvalidConfig(configPath string) (string, error) {
 }
 
 func applyProviderDefaults(provider config.LLMProvider, current config.ModelConfig) config.ModelConfig {
-	d := llm.GetProviderDefaults(llm.ProviderFromConfig(provider), llm.OSEnv())
-	envName := d.APIKeyEnv
-	caps := config.ProviderCapabilities{
-		StructuredOutput: d.Capabilities.StructuredOutput,
-		ToolUse:          d.Capabilities.ToolUse,
-		JSONMode:         d.Capabilities.JSONMode,
-		Streaming:        d.Capabilities.Streaming,
-	}
-	out := config.ModelConfig{
-		Provider:     provider,
-		Model:        d.Model,
-		APIKeyEnv:    &envName,
-		APIKey:       nil,
-		BaseURL:      d.BaseURL,
-		TimeoutMs:    d.TimeoutMs,
-		Capabilities: caps,
-	}
+	out := llm.GetProviderDefaults(llm.ProviderFromConfig(provider), llm.OSEnv())
 	// Preserve current settings when staying on the same provider.
 	if current.Provider == provider {
 		if current.Model != "" {
@@ -251,6 +236,12 @@ func applyProviderDefaults(provider config.LLMProvider, current config.ModelConf
 		}
 	}
 	return out
+}
+
+func reportClearedClassifier(stdout io.Writer, before, after config.Config) {
+	if before.Classifier.Model != "" && after.Classifier.Model == "" {
+		fmt.Fprintln(stdout, i18n.T("model.classifier_cleared", before.Classifier.Model, after.LLM.Model))
+	}
 }
 
 func promptProvider(scanner *bufio.Scanner, stdout io.Writer, current config.LLMProvider) config.LLMProvider {

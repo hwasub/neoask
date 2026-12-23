@@ -25,7 +25,7 @@
   "cli.cmd.config.path.short": "設定ファイルのパスを表示",
   "cli.cmd.config.get.short": "設定キーを1つ表示",
   "cli.cmd.config.set.short": "設定キーを1つ変更",
-  "cli.cmd.config.set.long": "設定キーを1つ変更します。\n\n既知のキー:\n  llm.provider, llm.model, llm.apiKeyEnv, llm.baseUrl, llm.timeoutMs\n  context.enabled, context.includeGit, context.includePackageScripts\n  stdin.enabled, stdin.maxBytes, stdin.historyPreviewBytes\n  history.enabled, history.path, history.maxStdoutPreviewBytes, history.maxStderrPreviewBytes\n  ui.mode, ui.color, ui.language, ui.mouse",
+  "cli.cmd.config.set.long": "設定キーを1つ変更します。\n\n既知のキー:\n  llm.provider, llm.model, llm.apiKeyEnv, llm.baseUrl, llm.timeoutMs\n  classifier.model, classifier.timeoutMs\n  context.enabled, context.includeGit, context.includePackageScripts\n  stdin.enabled, stdin.maxBytes, stdin.historyPreviewBytes\n  history.enabled, history.path, history.maxStdoutPreviewBytes, history.maxStderrPreviewBytes, history.maxBytes\n  ui.mode, ui.color, ui.language, ui.mouse",
   "cli.cmd.config.keys.short": "変更可能な設定キーを一覧表示",
   "cli.cmd.config.reset.short": "設定ファイルを削除",
   "cli.cmd.history.short": "JSONL 履歴を表示または管理",

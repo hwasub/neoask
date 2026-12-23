@@ -11,6 +11,7 @@
   "error.config.stdin_preview_range": "stdin.historyPreviewBytes는 1에서 65536 사이여야 합니다 (현재 %d)",
   "error.config.history_stdout_preview_range": "history.maxStdoutPreviewBytes는 1에서 1048576 사이여야 합니다 (현재 %d)",
   "error.config.history_stderr_preview_range": "history.maxStderrPreviewBytes는 1에서 1048576 사이여야 합니다 (현재 %d)",
+  "error.config.history_max_bytes_range": "history.maxBytes는 %d에서 %d 사이여야 합니다 (현재 %d)",
   "error.config.ui_mode_invalid": "ui.mode는 auto, rich 또는 plain이어야 합니다",
   "error.config.ui_color_invalid": "ui.color는 auto, always 또는 never여야 합니다",
   "error.config.ui_language_invalid": "ui.language는 auto, en, ko 또는 ja여야 합니다",

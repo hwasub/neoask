@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -92,7 +91,7 @@ func checkHistoryRead(report history.ScanReport, err error, stderr io.Writer) er
 		return apperrors.Config("history.error.read_failed", redact.Text(err.Error())).WithCause(err)
 	}
 	if report.Skipped > 0 {
-		fmt.Fprintln(stderr, i18n.T("history.warning.skipped", report.Skipped, report.FirstInvalidLine))
+		fmt.Fprintln(stderr, i18n.T("history.warning.skipped", report.Skipped, report.FirstInvalidLine, report.FirstInvalidFile))
 	}
 	return nil
 }
@@ -140,13 +139,13 @@ func RunHistoryShow(opts HistoryOptions, id string, stdout, stderr io.Writer) er
 	}
 }
 
-// RunHistoryClear truncates the history file to empty.
+// RunHistoryClear removes every recorded history entry.
 func RunHistoryClear(opts HistoryOptions, stdout, _ io.Writer) error {
 	cfg, err := config.Load(configPathOr(opts.ConfigPath))
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(cfg.History.Path, []byte{}, 0o600); err != nil {
+	if err := history.Clear(cfg.History.Path); err != nil {
 		return apperrors.Config("history.error.clear_failed", err).WithCause(err)
 	}
 	fmt.Fprintln(stdout, i18n.T("history.clear.success"))

@@ -39,7 +39,7 @@ func TestAppendCreatesFileWithRestrictedPerms(t *testing.T) {
 		Provider:     "openai",
 		Model:        "gpt-4o",
 	}
-	require.NoError(t, Append(path, entry))
+	require.NoError(t, Append(path, entry, testMaxBytes))
 
 	if runtime.GOOS != "windows" {
 		info, err := osStat(path)
@@ -54,10 +54,10 @@ func TestAppendThenReadRoundtrip(t *testing.T) {
 	path := filepath.Join(dir, "history.jsonl")
 	e1 := Entry{ID: "a", Timestamp: "t1", CWD: "/x", OS: "linux", Shell: "bash", UserPrompt: "p1", ResponseMode: "answer", Decision: DecisionAnswered, Provider: "openai", Model: "m"}
 	e2 := Entry{ID: "b", Timestamp: "t2", CWD: "/x", OS: "linux", Shell: "bash", UserPrompt: "p2", ResponseMode: "command", Decision: DecisionRan, Provider: "openai", Model: "m"}
-	require.NoError(t, Append(path, e1))
-	require.NoError(t, Append(path, e2))
+	require.NoError(t, Append(path, e1, testMaxBytes))
+	require.NoError(t, Append(path, e2, testMaxBytes))
 
-	got, err := Read(path)
+	got, err := readAll(path)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	assert.Equal(t, "a", got[0].ID)
@@ -65,7 +65,7 @@ func TestAppendThenReadRoundtrip(t *testing.T) {
 }
 
 func TestReadMissingFileReturnsEmpty(t *testing.T) {
-	got, err := Read(filepath.Join(t.TempDir(), "missing.jsonl"))
+	got, err := readAll(filepath.Join(t.TempDir(), "missing.jsonl"))
 	require.NoError(t, err)
 	assert.Nil(t, got)
 }
@@ -95,9 +95,9 @@ func TestRedactsSecretsInPromptAndProposal(t *testing.T) {
 			LLM: &classifier.Assessment{RiskLevel: classifier.RiskMedium, Authorization: classifier.AuthorizationMedium, Outcome: classifier.OutcomeAllow, Rationale: "sk-abcdefghijklmnop123"},
 		},
 	}
-	require.NoError(t, Append(path, e))
+	require.NoError(t, Append(path, e, testMaxBytes))
 
-	got, err := Read(path)
+	got, err := readAll(path)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.NotContains(t, got[0].UserPrompt, "sk-abcdefghijklmnop123")

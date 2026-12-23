@@ -11,6 +11,7 @@
   "error.config.stdin_preview_range": "stdin.historyPreviewBytes must be between 1 and 65536 (got %d)",
   "error.config.history_stdout_preview_range": "history.maxStdoutPreviewBytes must be between 1 and 1048576 (got %d)",
   "error.config.history_stderr_preview_range": "history.maxStderrPreviewBytes must be between 1 and 1048576 (got %d)",
+  "error.config.history_max_bytes_range": "history.maxBytes must be between %d and %d (got %d)",
   "error.config.ui_mode_invalid": "ui.mode must be auto, rich, or plain",
   "error.config.ui_color_invalid": "ui.color must be auto, always, or never",
   "error.config.ui_language_invalid": "ui.language must be auto, en, ko, or ja",

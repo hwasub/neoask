@@ -11,6 +11,7 @@
   "error.config.stdin_preview_range": "stdin.historyPreviewBytes は 1 から 65536 の範囲である必要があります (現在 %d)",
   "error.config.history_stdout_preview_range": "history.maxStdoutPreviewBytes は 1 から 1048576 の範囲である必要があります (現在 %d)",
   "error.config.history_stderr_preview_range": "history.maxStderrPreviewBytes は 1 から 1048576 の範囲である必要があります (現在 %d)",
+  "error.config.history_max_bytes_range": "history.maxBytes は %d から %d の範囲である必要があります (現在 %d)",
   "error.config.ui_mode_invalid": "ui.mode は auto、rich、plain のいずれかである必要があります",
   "error.config.ui_color_invalid": "ui.color は auto、always、never のいずれかである必要があります",
   "error.config.ui_language_invalid": "ui.language は auto、en、ko、ja のいずれかである必要があります",

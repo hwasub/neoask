@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"slices"
 )
 
 const (
@@ -16,23 +15,36 @@ const (
 )
 
 type ScanReport struct {
-	Valid            int
-	Skipped          int
+	Valid   int
+	Skipped int
+	// FirstInvalidFile and FirstInvalidLine locate the oldest skipped row.
+	FirstInvalidFile string
 	FirstInvalidLine int
 }
 
-func Read(filePath string) ([]Entry, error) {
-	var entries []Entry
-	_, err := ScanNewest(filePath, func(entry Entry) bool {
-		entries = append(entries, entry)
-		return true
-	})
-	slices.Reverse(entries)
-	return entries, err
+// ScanNewest visits valid rows newest first until visit returns false,
+// continuing into the rotated file.
+func ScanNewest(filePath string, visit func(Entry) bool) (ScanReport, error) {
+	var total ScanReport
+	stopped := false
+	for _, path := range []string{filePath, rotatedPath(filePath)} {
+		report, err := scanFile(path, func(entry Entry) bool {
+			stopped = !visit(entry)
+			return !stopped
+		})
+		total.Valid += report.Valid
+		total.Skipped += report.Skipped
+		if report.Skipped > 0 {
+			total.FirstInvalidFile, total.FirstInvalidLine = path, report.FirstInvalidLine
+		}
+		if err != nil || stopped {
+			return total, err
+		}
+	}
+	return total, nil
 }
 
-// ScanNewest visits valid rows newest first until visit returns false.
-func ScanNewest(filePath string, visit func(Entry) bool) (ScanReport, error) {
+func scanFile(filePath string, visit func(Entry) bool) (ScanReport, error) {
 	info, err := os.Stat(filePath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ScanReport{}, nil

@@ -11,6 +11,7 @@
   "model.prompt.validate": "지금 연결을 검증할까요?",
   "model.error.invalid_provider": "알 수 없는 제공자입니다: %s",
   "model.saved": "%s 모델 설정을 저장했습니다.",
+  "model.classifier_cleared": "classifier.model(%s)은 이전 제공자용이어서 지웠습니다. 이제 안전 검토에 %s 모델을 사용합니다.",
   "model.validate_skipped": "검증을 건너뛰었습니다.",
   "model.validate_ok": "검증 성공: %s",
   "model.validate_failed": "검증 실패: %s",

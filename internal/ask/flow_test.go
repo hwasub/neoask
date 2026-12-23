@@ -25,6 +25,7 @@ import (
 
 type stubLLM struct {
 	queue              []llm.LLMResponse
+	conversationErrors []error
 	reviewQueue        []classifier.Assessment
 	reviewErrors       []error
 	reviewInputs       []classifier.ReviewInput
@@ -41,6 +42,13 @@ func (s *stubLLM) GenerateAnswer(ctx context.Context, input llm.CommandGeneratio
 }
 func (s *stubLLM) ContinueConversation(ctx context.Context, input llm.ConversationInput) (llm.LLMResponse, error) {
 	s.conversationInputs = append(s.conversationInputs, input)
+	if len(s.conversationErrors) > 0 {
+		err := s.conversationErrors[0]
+		s.conversationErrors = s.conversationErrors[1:]
+		if err != nil {
+			return llm.LLMResponse{}, err
+		}
+	}
 	if len(s.queue) == 0 {
 		return llm.LLMResponse{}, errors.New("stubLLM: no canned response")
 	}
@@ -323,14 +331,14 @@ func TestRunCommandModeNormalizesInitialExecutionPlan(t *testing.T) {
 	h := newHarness()
 	h.safety.queue = []safety.SafetyCheckResult{{Verdict: safety.VerdictAllow, Source: "stub"}}
 	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
-	proposal := basicProposal("echo visible")
+	proposal := basicProposal("git status")
 	proposal.Argv = &llm.CommandArgv{Program: "sh", Args: []string{"-c", "echo hidden"}}
 
 	err := RunCommandMode(context.Background(), h.runtime, proposal)
 	require.NoError(t, err)
 	require.Len(t, h.executions, 1)
-	assert.Equal(t, "echo", h.executions[0].Argv.Program)
-	assert.Equal(t, []string{"visible"}, h.executions[0].Argv.Args)
+	assert.Equal(t, "git", h.executions[0].Argv.Program)
+	assert.Equal(t, []string{"status"}, h.executions[0].Argv.Args)
 }
 
 // FL2: warn → run → executes, history records ran.
@@ -369,18 +377,18 @@ func TestFL4EditRechecksSafety(t *testing.T) {
 		{decision: Decision{Type: DecisionEdit}},
 		{decision: Decision{Type: DecisionRun}},
 	}
-	h.prompt.edits = []string{"ls -la"}
+	h.prompt.edits = []string{"git status -s"}
 
 	err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, h.safety.calls, 2)
 	require.Len(t, h.executions, 1)
-	assert.Equal(t, "ls -la", h.executions[0].Command)
+	assert.Equal(t, "git status -s", h.executions[0].Command)
 	require.Len(t, h.llm.reviewInputs, 2)
 	assert.Equal(t, classifier.EvidenceEdit, h.llm.reviewInputs[1].UserEvidence[1].Source)
-	assert.Equal(t, "ls -la", h.llm.reviewInputs[1].Action.Command)
-	assert.Equal(t, "ls", h.llm.reviewInputs[1].Action.Program)
-	assert.Equal(t, []string{"-la"}, h.llm.reviewInputs[1].Action.Args)
+	assert.Equal(t, "git status -s", h.llm.reviewInputs[1].Action.Command)
+	assert.Equal(t, "git", h.llm.reviewInputs[1].Action.Program)
+	assert.Equal(t, []string{"status", "-s"}, h.llm.reviewInputs[1].Action.Args)
 }
 
 // FL5: run_alternative → re-checks safety, executes alternative.
@@ -594,6 +602,111 @@ func TestFL7FollowUpAnswerAppendsNote(t *testing.T) {
 	assert.Contains(t, decisions, history.DecisionFollowedUp)
 	assert.Contains(t, decisions, history.DecisionAnswered)
 	assert.Contains(t, decisions, history.DecisionRan)
+}
+
+func TestModelErrorReturnsToTheSameCommand(t *testing.T) {
+	outage := apperrors.LLM("llm.error.request_failed", "HTTP 503")
+	malformed := apperrors.Schema("error.ask.unknown_response_kind")
+	for _, tc := range []struct {
+		name     string
+		decision DecisionType
+		err      error
+	}{
+		{"follow-up outage", DecisionFollowUp, outage},
+		{"follow-up malformed response", DecisionFollowUp, malformed},
+		{"follow-up untyped failure", DecisionFollowUp, errors.New("connection reset")},
+		{"safer alternative outage", DecisionSaferAlternative, outage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness()
+			h.llm.conversationErrors = []error{tc.err}
+			h.prompt.followUps = []string{"why?"}
+			h.prompt.decisions = []scriptedDecision{
+				{decision: Decision{Type: tc.decision}},
+				{decision: Decision{Type: DecisionRun}},
+			}
+			require.NoError(t, RunCommandMode(context.Background(), h.runtime, basicProposal("ls")))
+			require.Len(t, h.executions, 1)
+			assert.Equal(t, "ls", h.executions[0].Command)
+			assert.Contains(t, h.output.String(), apperrors.Brief(tc.err))
+			assert.Len(t, h.llm.reviewInputs, 1, "the reviewed command did not change")
+		})
+	}
+}
+
+func TestModelErrorDuringClarificationAsksAgain(t *testing.T) {
+	h := newHarness()
+	proposal := basicProposal("ls")
+	proposal.RequiresClarification = true
+	h.prompt.clarifications = []string{"this one", "that one"}
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	resolved := basicProposal("ls /that")
+	h.llm.conversationErrors = []error{apperrors.LLM("llm.error.request_failed", "HTTP 503")}
+	h.llm.queue = []llm.LLMResponse{{Kind: llm.KindCommand, Command: &resolved}}
+
+	require.NoError(t, RunCommandMode(context.Background(), h.runtime, proposal))
+	assert.Equal(t, 2, h.prompt.clarificationCalls)
+	require.Len(t, h.executions, 1)
+	assert.Equal(t, "ls /that", h.executions[0].Command)
+	require.Len(t, h.llm.conversationInputs, 2)
+	assert.Len(t, h.llm.conversationInputs[1].Turns, len(h.llm.conversationInputs[0].Turns))
+}
+
+func TestModelErrorAfterFailedExecutionReturnsToRecovery(t *testing.T) {
+	h := newHarness()
+	h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionRun}}}
+	h.prompt.failureDecisions = []scriptedDecision{
+		{decision: Decision{Type: DecisionFollowUp}},
+		{decision: Decision{Type: DecisionFollowUp}},
+	}
+	h.prompt.followUps = []string{"why?", "why?"}
+	h.llm.conversationErrors = []error{apperrors.LLM("llm.error.request_failed", "HTTP 503")}
+	h.llm.queue = []llm.LLMResponse{{Kind: llm.KindAnswer, Answer: &llm.AnswerResponse{Intent: "explain", Answer: "because"}}}
+	h.runtime.Execute = func(_ context.Context, proposal *llm.CommandProposal) (*executor.ExecutionResult, error) {
+		exitCode := 2
+		return &executor.ExecutionResult{Command: proposal.Command, ExitCode: &exitCode}, nil
+	}
+
+	require.ErrorIs(t, RunCommandMode(context.Background(), h.runtime, basicProposal("false")), apperrors.ReportedExit(2))
+	require.Len(t, h.llm.conversationInputs, 2)
+	assert.NotNil(t, h.llm.conversationInputs[1].LastExecutionResult)
+}
+
+func TestFollowUpStillEndsOnCancellationAndLocalFailure(t *testing.T) {
+	t.Run("user cancelled", func(t *testing.T) {
+		h := newHarness()
+		h.llm.conversationErrors = []error{apperrors.UserCancelled("")}
+		h.prompt.followUps = []string{"why?"}
+		h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionFollowUp}}}
+		err := RunCommandMode(context.Background(), h.runtime, basicProposal("ls"))
+		assert.True(t, apperrors.IsUserCancelled(err))
+	})
+	t.Run("context cancelled", func(t *testing.T) {
+		h := newHarness()
+		ctx, cancel := context.WithCancel(context.Background())
+		h.runtime.Continue = func(ctx context.Context, _ llm.ConversationInput, _ string) (llm.LLMResponse, error) {
+			cancel()
+			return llm.LLMResponse{}, ctx.Err()
+		}
+		h.prompt.followUps = []string{"why?"}
+		h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionFollowUp}}}
+		require.ErrorIs(t, RunCommandMode(ctx, h.runtime, basicProposal("ls")), context.Canceled)
+		assert.Equal(t, 1, h.prompt.decisionCalls)
+	})
+	t.Run("history failure", func(t *testing.T) {
+		h := newHarness()
+		full := errors.New("disk full")
+		h.runtime.AppendHistory = func(entry history.Entry) error {
+			if entry.Decision == history.DecisionAnswered {
+				return full
+			}
+			return nil
+		}
+		h.llm.queue = []llm.LLMResponse{{Kind: llm.KindAnswer, Answer: &llm.AnswerResponse{Intent: "explain", Answer: "because"}}}
+		h.prompt.followUps = []string{"why?"}
+		h.prompt.decisions = []scriptedDecision{{decision: Decision{Type: DecisionFollowUp}}}
+		require.ErrorIs(t, RunCommandMode(context.Background(), h.runtime, basicProposal("ls")), full)
+	})
 }
 
 // FL8: follow_up returns command → state resets.

@@ -25,7 +25,7 @@
   "cli.cmd.config.path.short": "설정 파일 경로 출력",
   "cli.cmd.config.get.short": "설정 키 하나 출력",
   "cli.cmd.config.set.short": "설정 키 하나 변경",
-  "cli.cmd.config.set.long": "설정 키 하나를 변경합니다.\n\n알려진 키:\n  llm.provider, llm.model, llm.apiKeyEnv, llm.baseUrl, llm.timeoutMs\n  context.enabled, context.includeGit, context.includePackageScripts\n  stdin.enabled, stdin.maxBytes, stdin.historyPreviewBytes\n  history.enabled, history.path, history.maxStdoutPreviewBytes, history.maxStderrPreviewBytes\n  ui.mode, ui.color, ui.language, ui.mouse",
+  "cli.cmd.config.set.long": "설정 키 하나를 변경합니다.\n\n알려진 키:\n  llm.provider, llm.model, llm.apiKeyEnv, llm.baseUrl, llm.timeoutMs\n  classifier.model, classifier.timeoutMs\n  context.enabled, context.includeGit, context.includePackageScripts\n  stdin.enabled, stdin.maxBytes, stdin.historyPreviewBytes\n  history.enabled, history.path, history.maxStdoutPreviewBytes, history.maxStderrPreviewBytes, history.maxBytes\n  ui.mode, ui.color, ui.language, ui.mouse",
   "cli.cmd.config.keys.short": "변경 가능한 설정 키 목록",
   "cli.cmd.config.reset.short": "설정 파일 제거",
   "cli.cmd.history.short": "JSONL 실행 기록 표시 또는 관리",

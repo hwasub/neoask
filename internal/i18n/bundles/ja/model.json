@@ -11,6 +11,7 @@
   "model.prompt.validate": "今すぐ接続を検証しますか?",
   "model.error.invalid_provider": "不明なプロバイダです: %s",
   "model.saved": "%s のモデル設定を保存しました。",
+  "model.classifier_cleared": "classifier.model (%s) は以前のプロバイダ用のため消去しました。今後の安全検査には %s を使用します。",
   "model.validate_skipped": "検証を省略しました。",
   "model.validate_ok": "検証成功: %s",
   "model.validate_failed": "検証失敗: %s",

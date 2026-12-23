@@ -1,4 +1,4 @@
 {
-  "history.warning.skipped": "경고 — 읽을 수 없는 기록 %d건을 건너뛰었습니다. 첫 오류는 %d번째 줄에 있습니다. 원본 파일은 그대로입니다.",
+  "history.warning.skipped": "경고 — 읽을 수 없는 기록 %d건을 건너뛰었습니다. 첫 오류는 %d번째 줄에 있습니다(%s). 원본 파일은 그대로입니다.",
   "doctor.hint.history_unreadable": "실행 기록을 읽지 못했습니다. 파일과 접근 권한을 확인하세요. %s"
 }

@@ -233,7 +233,7 @@ func historyFileCheck(path string) ui.Check {
 		check.Hint = i18n.T("doctor.hint.history_unreadable", redact.Text(err.Error()))
 	case report.Skipped > 0:
 		check.Status = ui.CheckWarn
-		check.Hint = i18n.T("history.warning.skipped", report.Skipped, report.FirstInvalidLine)
+		check.Hint = i18n.T("history.warning.skipped", report.Skipped, report.FirstInvalidLine, report.FirstInvalidFile)
 	}
 	return check
 }

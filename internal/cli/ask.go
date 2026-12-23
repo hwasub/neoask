@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -326,7 +327,7 @@ func appendHistoryFn(cfg config.Config) func(history.Entry) error {
 		if !cfg.History.Enabled {
 			return nil
 		}
-		return history.Append(cfg.History.Path, e)
+		return history.Append(cfg.History.Path, e, cfg.History.MaxBytes)
 	}
 }
 
@@ -343,14 +344,20 @@ func executeFn(cfg config.Config, stdin io.Reader) func(context.Context, *llm.Co
 
 func executeContextProbeFn(cwd string) func(context.Context, llm.ContextRequest) (*executor.ExecutionResult, error) {
 	return func(ctx context.Context, request llm.ContextRequest) (*executor.ExecutionResult, error) {
+		interruptible, stop := signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
 		proposal := &llm.CommandProposal{
 			Command: request.Command, ExecutionMode: request.ExecutionMode,
 			Argv: &llm.CommandArgv{Program: request.Argv.Program, Args: append([]string(nil), request.Argv.Args...)},
 		}
-		return executor.ExecuteCommand(ctx, proposal, executor.Options{
+		result, err := executor.ExecuteCommand(interruptible, proposal, executor.Options{
 			Cwd: cwd, Stdout: io.Discard, Stderr: io.Discard, Stdin: strings.NewReader(""),
 			MaxStdoutPreviewBytes: 8192, MaxStderrPreviewBytes: 8192,
-			RetainRawPreview: true,
+			RetainRawPreview: true, Isolated: true,
 		})
+		if interruptible.Err() != nil && ctx.Err() == nil {
+			return nil, apperrors.UserCancelled("")
+		}
+		return result, err
 	}
 }
