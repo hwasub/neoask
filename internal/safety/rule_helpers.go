@@ -22,6 +22,7 @@ var (
 	windowsRootPattern    = regexp.MustCompile(`(?i)^(?:[a-z]:|\$\{?env:systemdrive\}?|%systemdrive%)[\\/]*(?:\*(?:\.\*)?)?$`)
 	windowsHomePattern    = regexp.MustCompile(`(?i)^(?:\$\{?env:userprofile\}?|%userprofile%|\$\{?env:homepath\}?|%homepath%)[\\/]*(?:\*(?:\.\*)?)?$`)
 	homeDirectoryPattern  = regexp.MustCompile(`^(?:~[A-Za-z0-9._-]*|\$HOME)(?:/+(?:\.?\*|\.)?)?$`)
+	homeWidePattern       = regexp.MustCompile(`^(?:\.\./.*|(?:[./*?!{},]|\[[^\]]*\]|\$\w+|\$\{[^}]*\}|\$\(.*\)|` + "`.*`" + `)+)$`)
 )
 
 func first(args []string) string {
@@ -142,8 +143,14 @@ func isHomeDirectory(target string) bool {
 	return homeDirectoryPattern.MatchString(target) || windowsHomePattern.MatchString(target)
 }
 
-func isInsideHome(target string) bool {
-	return strings.HasPrefix(target, "~/") || strings.HasPrefix(target, "$HOME/")
+// mayCoverHome matches paths under home that name no folder of their own, such
+// as ~/*/* or ~/$DIR with DIR empty, and paths that climb back out of it.
+func mayCoverHome(target string) bool {
+	rest, ok := strings.CutPrefix(target, "~/")
+	if !ok {
+		rest, ok = strings.CutPrefix(target, "$HOME/")
+	}
+	return ok && homeWidePattern.MatchString(path.Clean(strings.TrimLeft(rest, "/")))
 }
 
 func isWorldWritableMode(mode string) bool {
