@@ -14,12 +14,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
 	apperrors "github.com/hwasub/neoask/internal/errors"
 	"github.com/hwasub/neoask/internal/llm"
+	"github.com/hwasub/neoask/internal/platform"
 	"github.com/hwasub/neoask/internal/redact"
 	"github.com/hwasub/neoask/internal/shell"
 )
@@ -52,9 +52,17 @@ type Options struct {
 	MaxStderrPreviewBytes int
 	InstallSigintHandler  bool
 	RetainRawPreview      bool
+	// Isolated runs the command in its own process group, so that a timeout or
+	// cancellation also ends the processes it started.
+	Isolated bool
 }
 
-const defaultPreviewBytes = 8192
+const (
+	defaultPreviewBytes = 8192
+	// lingeringOutputWait bounds how long a finished command's output stays
+	// open when a process it left behind still holds the pipe.
+	lingeringOutputWait = 500 * time.Millisecond
+)
 
 // ExecuteCommand runs `proposal` as a subprocess and returns its result.
 func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Options) (*ExecutionResult, error) {
@@ -95,14 +103,29 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 	}
 	cmd.Stdin = opts.Stdin
 
-	stdoutCap := newCapturingWriter(opts.Stdout, opts.MaxStdoutPreviewBytes)
-	stderrCap := newCapturingWriter(opts.Stderr, opts.MaxStderrPreviewBytes)
-	cmd.Stdout = stdoutCap
-	cmd.Stderr = stderrCap
+	if opts.Isolated {
+		isolateProcess(cmd)
+	}
 
-	if err := cmd.Start(); err != nil {
+	needsTerminal := shell.NeedsTerminal(proposal.Command)
+	stdout, err := openOutput(opts.Stdout, opts.MaxStdoutPreviewBytes, needsTerminal)
+	if err != nil {
 		return nil, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
 	}
+	stderr, err := openOutput(opts.Stderr, opts.MaxStderrPreviewBytes, needsTerminal)
+	if err != nil {
+		stdout.abandon()
+		return nil, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
+	}
+	cmd.Stdout, cmd.Stderr = stdout.child, stderr.child
+
+	if err := cmd.Start(); err != nil {
+		stdout.abandon()
+		stderr.abandon()
+		return nil, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
+	}
+	stdout.start()
+	stderr.start()
 
 	var sigCh chan os.Signal
 	doneCh := make(chan struct{})
@@ -113,7 +136,8 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 			for {
 				select {
 				case <-sigCh:
-					if cmd.Process != nil {
+					// The terminal already sent Ctrl+C to the child as well.
+					if !terminalInterruptsChildren() {
 						_ = cmd.Process.Signal(syscall.SIGINT)
 					}
 				case <-doneCh:
@@ -124,6 +148,8 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 	}
 
 	waitErr := cmd.Wait()
+	stdout.finish()
+	stderr.finish()
 	close(doneCh)
 	if sigCh != nil {
 		signal.Stop(sigCh)
@@ -136,8 +162,8 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 
 	endedAt := time.Now().UTC().Format(time.RFC3339Nano)
 
-	stdoutPreview := redact.TruncateUTF8(string(stdoutCap.captured()), opts.MaxStdoutPreviewBytes)
-	stderrPreview := redact.TruncateUTF8(string(stderrCap.captured()), opts.MaxStderrPreviewBytes)
+	stdoutPreview := plainPreview(redact.TruncateUTF8(string(stdout.capture.captured()), opts.MaxStdoutPreviewBytes))
+	stderrPreview := plainPreview(redact.TruncateUTF8(string(stderr.capture.captured()), opts.MaxStderrPreviewBytes))
 	if !opts.RetainRawPreview {
 		stdoutPreview = redact.Text(stdoutPreview)
 		stderrPreview = redact.Text(stderrPreview)
@@ -150,8 +176,8 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 		EndedAt:         endedAt,
 		StdoutPreview:   stdoutPreview,
 		StderrPreview:   stderrPreview,
-		StdoutTruncated: stdoutCap.truncated(),
-		StderrTruncated: stderrCap.truncated(),
+		StdoutTruncated: stdout.capture.truncated(),
+		StderrTruncated: stderr.capture.truncated(),
 	}
 
 	state := cmd.ProcessState
@@ -188,92 +214,42 @@ func buildCommand(ctx context.Context, proposal *llm.CommandProposal, opts Optio
 		c.Dir = opts.Cwd
 		return c, nil
 	}
-	shell := opts.Shell
-	if shell == "" {
-		shell = defaultShell()
+	executable := opts.Shell
+	if executable == "" {
+		var ok bool
+		if executable, ok = platform.DetectShellExecutable(platform.OSEnv(), platform.DetectOS()); !ok {
+			executable = "/bin/sh"
+		}
 	}
-	flag := "-c"
-	if isWindowsShell(shell) {
-		flag = "/C"
+	c := exec.CommandContext(ctx, executable, shellArguments(executable, proposal.Command)...)
+	if isCmdShell(executable) {
+		passCmdLine(c, proposal.Command)
 	}
-	c := exec.CommandContext(ctx, shell, flag, proposal.Command)
 	c.Dir = opts.Cwd
 	return c, nil
+}
+
+func shellArguments(executable, command string) []string {
+	switch shellName(executable) {
+	case "powershell", "pwsh":
+		return []string{"-NoProfile", "-Command", command}
+	case "cmd":
+		return []string{"/C", command}
+	default:
+		return []string{"-c", command}
+	}
+}
+
+func isCmdShell(executable string) bool { return shellName(executable) == "cmd" }
+
+func shellName(executable string) string {
+	name := executable[strings.LastIndexAny(executable, `/\`)+1:]
+	return strings.TrimSuffix(strings.ToLower(name), ".exe")
 }
 
 func executionModeFor(command string) string {
 	mode, _, _ := shell.PlanExecution(command)
 	return string(mode)
-}
-
-// capturingWriter is an io.Writer that fans out to a destination and stores
-// up to maxBytes of output for later access.
-type capturingWriter struct {
-	mu      sync.Mutex
-	dst     io.Writer
-	max     int
-	cap     []byte
-	overage int
-}
-
-func newCapturingWriter(dst io.Writer, max int) *capturingWriter {
-	if max < 0 {
-		max = 0
-	}
-	return &capturingWriter{dst: dst, max: max, cap: make([]byte, 0, max)}
-}
-
-// Write fans out to the destination and captures up to max bytes.
-func (w *capturingWriter) Write(p []byte) (int, error) {
-	n, err := w.dst.Write(p)
-	w.mu.Lock()
-	remaining := w.max - len(w.cap)
-	if remaining > 0 {
-		if n <= remaining {
-			w.cap = append(w.cap, p[:n]...)
-		} else {
-			w.cap = append(w.cap, p[:remaining]...)
-			w.overage += n - remaining
-		}
-	} else {
-		w.overage += n
-	}
-	w.mu.Unlock()
-	return n, err
-}
-
-func (w *capturingWriter) captured() []byte {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	out := make([]byte, len(w.cap))
-	copy(out, w.cap)
-	return out
-}
-
-func (w *capturingWriter) truncated() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.overage > 0
-}
-
-func defaultShell() string {
-	if isWindows() {
-		if v := os.Getenv("ComSpec"); v != "" {
-			return v
-		}
-		return "cmd.exe"
-	}
-	if v := os.Getenv("SHELL"); v != "" {
-		return v
-	}
-	return "/bin/sh"
-}
-
-func isWindows() bool { return os.PathSeparator == '\\' }
-
-func isWindowsShell(shell string) bool {
-	low := strings.ToLower(shell)
-	return strings.HasSuffix(low, "cmd.exe") || strings.HasSuffix(low, "cmd") || strings.HasSuffix(low, "powershell.exe") || strings.HasSuffix(low, "powershell")
 }
 
 func signalName(sig os.Signal) string {
