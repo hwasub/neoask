@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
@@ -30,11 +30,17 @@ type PromptIO struct {
 	out   io.Writer
 	width int
 	mouse bool
+
+	profile colorprofile.Profile
 }
 
 // New constructs a PromptIO.
-func New(in io.Reader, out io.Writer, width int, mouse bool) *PromptIO {
-	return &PromptIO{in: in, out: out, width: width, mouse: mouse}
+func New(in io.Reader, out io.Writer, width int, mouse bool, profile colorprofile.Profile) *PromptIO {
+	return &PromptIO{in: in, out: out, width: width, mouse: mouse, profile: profile}
+}
+
+func (p *PromptIO) runOptions() runOptions {
+	return runOptions{in: p.in, out: p.out, profile: p.profile}
 }
 
 // Decision implements ask.PromptIO.Decision.
@@ -62,7 +68,7 @@ func (p *PromptIO) ConfirmHighRisk(ctx context.Context, _ *classifier.Result, pr
 		challenge.Expected,
 		challenge.Choices,
 	).WithMouse(p.mouse)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return ask.ConfirmationResult{}, err
 	}
@@ -130,7 +136,7 @@ func (p *PromptIO) ConfirmSecretDisclosure(ctx context.Context, request ask.Secr
 		challenge.Expected,
 		challenge.Choices,
 	).WithMouse(p.mouse)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return ask.ConfirmationResult{}, err
 	}
@@ -146,8 +152,8 @@ func (p *PromptIO) ConfirmSecretDisclosure(ctx context.Context, request ask.Secr
 }
 
 func (p *PromptIO) runSecretChoice(header, title string, choices []screens.Choice, defaultIndex int) (int, bool, error) {
-	model := screens.NewChoiceModel(header, title, choices).WithCursor(defaultIndex)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
+	model := screens.NewChoiceModel(header, title, choices).WithMouse(p.mouse).WithCursor(defaultIndex)
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return 0, false, err
 	}
@@ -202,8 +208,8 @@ func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *ll
 	view := decisionView(choices, defaultIndex)
 	prompt := title
 	for {
-		model := screens.NewChoiceModel("", prompt, view).WithCursor(defaultIndex).WithLayout(p.width, layout)
-		final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
+		model := screens.NewChoiceModel("", prompt, view).WithMouse(p.mouse).WithCursor(defaultIndex).WithLayout(p.width, layout)
+		final, err := runProgram(model, p.runOptions())
 		if err != nil {
 			return ask.Decision{}, err
 		}
@@ -259,8 +265,8 @@ func (p *PromptIO) selectAlternative(proposal *llm.CommandProposal) (int, error)
 			Hotkey: strconv.Itoa(i + 1),
 		}
 	}
-	model := screens.NewChoiceModel("", i18n.T("ui.rich.prompt.alternative_title"), view)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
+	model := screens.NewChoiceModel("", i18n.T("ui.rich.prompt.alternative_title"), view).WithMouse(p.mouse)
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return 0, err
 	}
@@ -284,7 +290,7 @@ func (p *PromptIO) Edit(ctx context.Context, current string) (string, error) {
 		i18n.T("ui.rich.prompt.edit_submit"),
 		false,
 	).WithBack()
-	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return "", err
 	}
@@ -315,7 +321,7 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 			i18n.T("ui.rich.prompt.continue_submit"),
 			false,
 		)
-		final, err := runProgram(model, runOptions{in: p.in, out: p.out})
+		final, err := runProgram(model, p.runOptions())
 		if err != nil {
 			return "", err
 		}
@@ -339,8 +345,8 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 		Value:  otherSentinel,
 		Hotkey: strconv.Itoa(len(options) + 1),
 	})
-	model := screens.NewChoiceModel("", question, view)
-	final, err := runProgram(model, mouseRunOptions(p.in, p.out, p.mouse))
+	model := screens.NewChoiceModel("", question, view).WithMouse(p.mouse)
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return "", err
 	}
@@ -358,7 +364,7 @@ func (p *PromptIO) Clarification(ctx context.Context, question string, options [
 			i18n.T("ui.rich.prompt.continue_submit"),
 			false,
 		)
-		freeFinal, err := runProgram(freeModel, runOptions{in: p.in, out: p.out})
+		freeFinal, err := runProgram(freeModel, p.runOptions())
 		if err != nil {
 			return "", err
 		}
@@ -389,7 +395,7 @@ func (p *PromptIO) PlaceholderValues(ctx context.Context, placeholders []llm.Com
 		fields[i] = screens.PlaceholderField{Name: ph.Name, Description: desc, Default: def}
 	}
 	model := screens.NewPlaceholderFormModel("", fields)
-	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +422,7 @@ func (p *PromptIO) FollowUp(ctx context.Context) (string, error) {
 		i18n.T("ui.rich.prompt.follow_up_submit"),
 		false,
 	).WithBack()
-	final, err := runProgram(model, runOptions{in: p.in, out: p.out})
+	final, err := runProgram(model, p.runOptions())
 	if err != nil {
 		return "", err
 	}
@@ -463,14 +469,6 @@ func decisionChoices(result *classifier.Result, policyChoices []decisionpolicy.C
 		}
 	}
 	return choices
-}
-
-func mouseRunOptions(in io.Reader, out io.Writer, enabled bool) runOptions {
-	options := runOptions{in: in, out: out}
-	if enabled {
-		options.teaOpt = []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseAllMotion()}
-	}
-	return options
 }
 
 func placeholderDecisionChoices(proposal *llm.CommandProposal) []choiceEntry {

@@ -9,7 +9,6 @@ import (
 	"os/signal"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
 	"github.com/hwasub/neoask/internal/ask"
@@ -63,9 +62,6 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	}
 	cfg.Stdin = effectiveStdinConfig(cfg.Stdin, options)
 	env := envMap()
-	if profile, ok := ui.ColorProfileOverride(cfg.UI.Color, env); ok {
-		lipgloss.SetColorProfile(profile)
-	}
 
 	registry := llm.RegistryOptions{Env: llm.OSEnv(), Debug: newRequestDiagnostics(stderr, options.Verbose)}
 	backend, err := llm.CreateLLMBackend(cfg.LLM, registry)
@@ -130,6 +126,10 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		StdinCtx:    &stdinCtx,
 	}
 	promptIO, proposalRenderer, renderer, answerRenderer, uiMode := ui.SelectPromptIO(uiOpts)
+	if uiMode == ui.ModeRich {
+		stdout = ui.ColorWriter(cfg.UI.Color, env, stdout)
+		stderr = ui.ColorWriter(cfg.UI.Color, env, stderr)
+	}
 	secretDisclosureGate := ask.NewSecretDisclosureGate(input.disclosurePrompt(promptIO), string(backend.Provider()), backend.Model())
 
 	refreshContext := func(ctx context.Context) (llm.RuntimeContext, error) {

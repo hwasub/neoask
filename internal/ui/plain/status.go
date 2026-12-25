@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
@@ -73,7 +77,10 @@ func WithStatusAnimated[T any](
 	var retry atomic.Uint32
 	ctx = llm.WithRetryObserver(ctx, func(reason llm.RetryReason) { retry.Store(uint32(reason)) })
 	started := time.Now()
-	lastLabel := label
+	statusFor := func(elapsed time.Duration, reason llm.RetryReason) string {
+		return fitStatus(statusLabel(label, elapsed, reason), streamWidth(stream))
+	}
+	lastLabel := statusFor(0, llm.RetryReason(0))
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -83,14 +90,14 @@ func WithStatusAnimated[T any](
 		defer ticker.Stop()
 		// Immediate first frame so the user sees something before the first
 		// tick fires.
-		writeStatusFrame(stream, label, decorate(frames[0]))
+		writeStatusFrame(stream, lastLabel, decorate(frames[0]))
 		idx := 1
 		for {
 			select {
 			case <-stop:
 				return
 			case <-ticker.C:
-				nextLabel := statusLabel(label, time.Since(started), llm.RetryReason(retry.Load()))
+				nextLabel := statusFor(time.Since(started), llm.RetryReason(retry.Load()))
 				if lipgloss.Width(nextLabel) < lipgloss.Width(lastLabel) {
 					clearStatusLine(stream, lastLabel)
 				}
@@ -121,6 +128,30 @@ func statusLabel(label string, elapsed time.Duration, retry llm.RetryReason) str
 		label += " · " + i18n.T("ui.plain.status.elapsed", int(elapsed/time.Second))
 	}
 	return label
+}
+
+// fitStatus keeps the label and its spinner on one row: "\r" only returns to
+// the start of the last row, so a wrapped line could not be rewritten.
+func fitStatus(label string, width int) string {
+	if width <= 0 {
+		return label
+	}
+	return ansi.Truncate(label, max(1, width-3), "…")
+}
+
+func streamWidth(stream io.Writer) int {
+	if colored, ok := stream.(*colorprofile.Writer); ok {
+		stream = colored.Forward
+	}
+	file, ok := stream.(*os.File)
+	if !ok {
+		return 0
+	}
+	width, _, err := term.GetSize(file.Fd())
+	if err != nil {
+		return 0
+	}
+	return width
 }
 
 func writeStatusFrame(stream io.Writer, label, frame string) {

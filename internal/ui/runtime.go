@@ -75,6 +75,7 @@ func SelectPromptIO(opts SelectOptions) (
 			Request:     opts.Request,
 			Mouse:       opts.UI.Mouse != "off",
 			DryRun:      opts.DryRun,
+			Profile:     ColorProfile(opts.UI.Color, opts.Env, opts.Stderr),
 			StdinCtx:    opts.StdinCtx,
 		})
 		if built.Mode == "rich" {

@@ -4,8 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,12 +35,6 @@ func TestRenderHistoryTableAlignsMixedWidths(t *testing.T) {
 }
 
 func TestRenderHistoryTableStyledColorsDecisionOnly(t *testing.T) {
-	// Test output is not a TTY, so force a color profile the way
-	// ui.color=always does in production.
-	prev := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.ANSI256)
-	defer lipgloss.SetColorProfile(prev)
-
 	rows := []HistoryRow{
 		{When: "just now", ID: "abcd1234", Decision: "ran", Mode: "command", Prompt: "x", Tone: "ok"},
 		{When: "just now", ID: "abcd5678", Decision: "blocked", Mode: "command", Prompt: "y", Tone: "danger"},

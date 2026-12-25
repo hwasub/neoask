@@ -1,7 +1,9 @@
 package ui
 
 import (
-	"github.com/muesli/termenv"
+	"io"
+
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/hwasub/neoask/internal/platform"
 )
@@ -22,19 +24,29 @@ func ColorEnabled(setting string, env platform.MapEnv, isTTY bool) bool {
 	return isTTY
 }
 
-// ColorProfileOverride reports whether the lipgloss color profile must be
-// forced, and to what. When ok is false the library's own detection applies.
-func ColorProfileOverride(setting string, env platform.MapEnv) (profile termenv.Profile, ok bool) {
+// ColorProfile resolves how many colors styled output written to out may use.
+// Renderers always emit the full palette; the profile downsamples it.
+func ColorProfile(setting string, env platform.MapEnv, out io.Writer) colorprofile.Profile {
 	switch setting {
 	case "never":
-		return termenv.Ascii, true
+		return colorprofile.ASCII
 	case "always":
-		return termenv.ANSI256, true
+		return colorprofile.ANSI256
 	}
 	if noColor(env) {
-		return termenv.Ascii, true
+		return colorprofile.ASCII
 	}
-	return 0, false
+	environ := make([]string, 0, len(env))
+	for key, value := range env {
+		environ = append(environ, key+"="+value)
+	}
+	return colorprofile.Detect(out, environ)
+}
+
+// ColorWriter downsamples the styles written to out according to the ui.color
+// setting, NO_COLOR and the terminal.
+func ColorWriter(setting string, env platform.MapEnv, out io.Writer) io.Writer {
+	return &colorprofile.Writer{Forward: out, Profile: ColorProfile(setting, env, out)}
 }
 
 // noColor follows no-color.org: set and non-empty disables color.

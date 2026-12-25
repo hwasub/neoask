@@ -149,7 +149,7 @@ func (p *prompter) confirmNumeric(ctx context.Context, heading, warning, subject
 
 func parseSecretSelection(value string, findings []redact.Finding) (ask.SecretDisclosureSelection, bool) {
 	trimmed := strings.TrimSpace(strings.ToLower(value))
-	switch trimmed {
+	switch decisionpolicy.LatinKeys(trimmed) {
 	case "":
 		return ask.SecretDisclosureSelection{}, true
 	case "q", "quit", "cancel":

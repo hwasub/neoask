@@ -3,6 +3,8 @@ package plain
 import (
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/redact"
@@ -62,7 +64,7 @@ func classifierVerdictBadge(verdict classifier.Verdict) string {
 }
 
 func renderClassificationText(value string) string {
-	return redact.TruncateUTF8(redact.Text(value), 1000)
+	return ansi.Truncate(redact.Text(value), 1000, "…")
 }
 
 // RenderSafety renders a safety result without ANSI styling. Verdict badges

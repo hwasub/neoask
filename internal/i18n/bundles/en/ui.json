@@ -195,6 +195,7 @@
   "ui.rich.help.submit_hint": "Enter %s",
   "ui.rich.choice.recommended": "Recommended",
   "ui.rich.choice.confirmation_required": "numeric confirmation required",
+  "ui.rich.choice.unknown_key": "No option for “%s” · Use ↑↓ or a [key]",
   "ui.rich.choice.click_again": "click again to continue",
   "ui.rich.scroll.position": "↕ %d–%d of %d · wheel to scroll",
   "ui.rich.help.cancel_hint": "Esc/Ctrl+C: cancel",

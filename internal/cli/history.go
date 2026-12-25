@@ -59,10 +59,15 @@ func runHistoryList(cmd *cobra.Command, stdout, stderr io.Writer) error {
 	if cfg, err := config.Load(""); err == nil {
 		colorSetting = cfg.UI.Color
 	}
+	env := envMap()
+	styled := ui.ColorEnabled(colorSetting, env, isStdoutTTY())
+	if styled {
+		stdout = ui.ColorWriter(colorSetting, env, stdout)
+	}
 	return commands.RunHistoryList(commands.HistoryOptions{
 		Limit:  limit,
 		Since:  since,
 		Grep:   grep,
-		Styled: ui.ColorEnabled(colorSetting, envMap(), isStdoutTTY()),
+		Styled: styled,
 	}, stdout, stderr)
 }

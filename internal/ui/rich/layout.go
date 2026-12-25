@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hwasub/neoask/internal/ask"
@@ -104,7 +104,7 @@ func RenderProposalPreview(
 		parts = append(parts,
 			"",
 			defaultStyles.Heading.Render(i18n.T("ui.rich.heading.why")),
-			lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(proposal.Explanation),
+			lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).Render(proposal.Explanation),
 		)
 	}
 	if change != nil && change.Kind == "edit" {
@@ -221,7 +221,7 @@ func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPen
 			Render(defaultStyles.Muted.Render(i18n.T("ui.shared.verdict.frame.block"))))
 	}
 	if reason := primaryReason(result); reason != "" && result.Verdict != classifier.VerdictAllow {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(contentWidth-2).MarginLeft(2).Render(reason))
+		parts = append(parts, lipgloss.NewStyle().Width(contentWidth-2).MarginLeft(2).Render(reason))
 	}
 	if result.Verdict != classifier.VerdictAllow {
 		if rationale := secondaryRationale(result); rationale != "" {
@@ -254,20 +254,20 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 	detailWidth := max(20, contentWidth-4)
 	parts := []string{detailStatusLine(i18n.T("ui.rich.detail.native"), string(result.Native.Verdict))}
 	if result.Native.Source != "" {
-		parts = append(parts, detailField(i18n.T("ui.rich.label.source"), result.Native.Source, detailWidth, colorMuted))
+		parts = append(parts, detailField(i18n.T("ui.rich.label.source"), defaultStyles.Muted.Render(result.Native.Source), detailWidth))
 	}
 	for _, finding := range result.Native.Findings {
-		ruleStyle := lipgloss.NewStyle().Foreground(colorWhite).Bold(true)
+		ruleStyle := lipgloss.NewStyle().Bold(true)
 		parts = append(parts,
-			detailField(i18n.T("ui.rich.detail.rule"), ruleStyle.Render(finding.RuleID), detailWidth, colorWhite),
-			detailField(i18n.T("ui.rich.detail.reason"), detailText(finding.Message), detailWidth, colorWhite),
+			detailField(i18n.T("ui.rich.detail.rule"), ruleStyle.Render(finding.RuleID), detailWidth),
+			detailField(i18n.T("ui.rich.detail.reason"), detailText(finding.Message), detailWidth),
 		)
 		if finding.Remediation != "" {
-			parts = append(parts, detailField(i18n.T("ui.rich.detail.remediation"), detailText(finding.Remediation), detailWidth, colorWhite))
+			parts = append(parts, detailField(i18n.T("ui.rich.detail.remediation"), detailText(finding.Remediation), detailWidth))
 		}
 	}
 	if result.NativeError != "" {
-		parts = append(parts, "  "+lipgloss.NewStyle().Foreground(colorNormal).Render(detailText(result.NativeError)))
+		parts = append(parts, "  "+detailText(result.NativeError))
 	}
 
 	parts = append(parts, "")
@@ -276,13 +276,13 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 	} else {
 		parts = append(parts,
 			detailStatusLine(i18n.T("ui.rich.detail.llm"), string(result.LLM.Outcome)),
-			detailField(i18n.T("ui.rich.label.risk"), strings.ToUpper(string(result.LLM.RiskLevel)), detailWidth, colorWhite),
-			detailField(i18n.T("ui.rich.label.authorization"), strings.ToUpper(string(result.LLM.Authorization)), detailWidth, colorWhite),
-			detailField(i18n.T("ui.rich.detail.reason"), detailText(result.LLM.Rationale), detailWidth, colorWhite),
+			detailField(i18n.T("ui.rich.label.risk"), strings.ToUpper(string(result.LLM.RiskLevel)), detailWidth),
+			detailField(i18n.T("ui.rich.label.authorization"), strings.ToUpper(string(result.LLM.Authorization)), detailWidth),
+			detailField(i18n.T("ui.rich.detail.reason"), detailText(result.LLM.Rationale), detailWidth),
 		)
 	}
 	if result.LLMError != "" {
-		parts = append(parts, "  "+lipgloss.NewStyle().Foreground(colorNormal).Render(detailText(result.LLMError)))
+		parts = append(parts, "  "+detailText(result.LLMError))
 	}
 	for _, finding := range result.PolicyFindings {
 		parts = append(parts, "  "+i18n.T("ui.rich.label.policy")+"  "+defaultStyles.Muted.Render(finding.Code))
@@ -396,7 +396,7 @@ func verdictPresentation(verdict classifier.Verdict) (string, string) {
 func detailStatusLine(label, verdict string) string {
 	upper := strings.ToUpper(verdict)
 	return defaultStyles.Muted.Render(label) + "  " +
-		lipgloss.NewStyle().Foreground(colorWhite).Bold(true).Render(upper)
+		lipgloss.NewStyle().Bold(true).Render(upper)
 }
 
 func renderDetailBox(width int, lines []string) string {
@@ -430,7 +430,7 @@ func RenderExecutionResult(width int, result *executor.ExecutionResult) string {
 	}
 	parts := []string{lipgloss.NewStyle().Foreground(colorBlock).Render("■") + " " + status}
 	if reason := lastNonEmptyLine(result.StderrPreview); reason != "" {
-		parts = append(parts, lipgloss.NewStyle().Foreground(colorNormal).Width(renderWidth(width)-2).MarginLeft(2).Render(compactText(reason, 300)))
+		parts = append(parts, lipgloss.NewStyle().Width(renderWidth(width)-2).MarginLeft(2).Render(compactText(reason, 300)))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, parts...)
 }
@@ -447,13 +447,13 @@ func lastNonEmptyLine(value string) string {
 	return lines[len(lines)-1]
 }
 
-func detailField(label, value string, width int, valueColor lipgloss.Color) string {
+func detailField(label, value string, width int) string {
 	labelWidth := 17
 	if width < 48 {
 		labelWidth = 14
 	}
 	labelPart := lipgloss.NewStyle().Foreground(colorMuted).Width(labelWidth).Render("  " + label)
-	valuePart := lipgloss.NewStyle().Foreground(valueColor).Width(max(1, width-labelWidth)).Render(value)
+	valuePart := lipgloss.NewStyle().Width(max(1, width-labelWidth)).Render(value)
 	return lipgloss.JoinHorizontal(lipgloss.Top, labelPart, valuePart)
 }
 
@@ -478,12 +478,8 @@ func hasUnresolvedPlaceholders(proposal *llm.CommandProposal) bool {
 	return len(shell.PlaceholderNamesInCommand(proposal.Command)) > 0
 }
 
-func compactText(value string, maxBytes int) string {
-	value = redact.Text(value)
-	if len(value) <= maxBytes {
-		return value
-	}
-	return strings.TrimSpace(redact.TruncateUTF8(value, maxBytes-len("…"))) + "…"
+func compactText(value string, maxWidth int) string {
+	return ansi.Truncate(redact.Text(value), maxWidth, "…")
 }
 
 func detailText(value string) string {

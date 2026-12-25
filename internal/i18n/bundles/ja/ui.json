@@ -177,6 +177,7 @@
   "ui.rich.help.submit_hint": "Enter %s",
   "ui.rich.choice.recommended": "推奨",
   "ui.rich.choice.confirmation_required": "数字確認が必要",
+  "ui.rich.choice.unknown_key": "「%s」は無効 · ↑↓ か [キー] で選択",
   "ui.rich.choice.click_again": "続けるにはもう一度クリック",
   "ui.rich.scroll.position": "↕ %d–%d / %d · ホイールでスクロール",
   "ui.rich.help.cancel_hint": "Esc/Ctrl+C: キャンセル",

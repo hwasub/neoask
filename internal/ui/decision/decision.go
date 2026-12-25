@@ -1,12 +1,12 @@
 package decision
 
 import (
-	"bytes"
 	"io"
+	"os"
 	"strings"
 	"unicode"
 
-	"github.com/muesli/termenv"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
@@ -68,9 +68,13 @@ func canCopy(result *classifier.Result, proposal *llm.CommandProposal) bool {
 
 // OSC 52 has no acknowledgement from the terminal.
 func RequestCopy(out io.Writer, command string) string {
-	var sequence bytes.Buffer
-	termenv.NewOutput(&sequence, termenv.WithProfile(termenv.Ascii)).Copy(command)
-	if _, err := sequence.WriteTo(out); err != nil {
+	sequence := ansi.SetSystemClipboard(command)
+	// GNU screen drops OSC 52 unless it is passed through in small pieces.
+	// tmux may also use a screen-* TERM but handles the sequence itself.
+	if strings.HasPrefix(os.Getenv("TERM"), "screen") && os.Getenv("TMUX") == "" {
+		sequence = ansi.ScreenPassthrough(sequence, 76)
+	}
+	if _, err := io.WriteString(out, sequence); err != nil {
 		return i18n.T("ui.shared.copy.failed")
 	}
 	return i18n.T("ui.shared.copy.requested")
