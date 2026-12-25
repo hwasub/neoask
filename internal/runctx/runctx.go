@@ -116,7 +116,7 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 	}
 	osName := platform.DetectOS()
 	shellExecutable, _ := platform.DetectShellExecutable(env, osName)
-	locale := detectLocale(env)
+	locale := redact.TruncateUTF8(platform.DetectLocale(env), 100)
 
 	return llm.RuntimeContext{
 		CapturedAt:      now.UTC().Format(time.RFC3339Nano),
@@ -138,18 +138,6 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 			PackageScripts: packageScripts,
 		},
 	}, nil
-}
-
-func detectLocale(env platform.Env) string {
-	if env == nil {
-		return ""
-	}
-	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if value, ok := env.Lookup(key); ok && strings.TrimSpace(value) != "" {
-			return redact.TruncateUTF8(strings.TrimSpace(value), 100)
-		}
-	}
-	return ""
 }
 
 func languageFromLocale(locale string) string {
@@ -251,7 +239,8 @@ func collectGitContext(ctx context.Context, cwd string, ex ExecFunc) llm.GitCont
 	}
 
 	go func() { branchCh <- run("git", "branch", "--show-current") }()
-	go func() { statusCh <- run("git", "status", "--short") }()
+	// Collecting context must not refresh .git/index behind the user's back.
+	go func() { statusCh <- run("git", "--no-optional-locks", "status", "--short") }()
 	go func() { remotesCh <- run("git", "remote", "-v") }()
 	go func() { branchVerboseCh <- run("git", "branch", "-vv") }()
 
@@ -391,18 +380,6 @@ func dirExists(path string) bool {
 		return false
 	}
 	return info.IsDir()
-}
-
-// dirWritable probes by trying to create+remove a temp file under path.
-func dirWritable(path string) bool {
-	f, err := os.CreateTemp(path, ".neoask-write-*")
-	if err != nil {
-		return false
-	}
-	name := f.Name()
-	_ = f.Close()
-	_ = os.Remove(name)
-	return true
 }
 
 func sliceContains(xs []string, target string) bool {
