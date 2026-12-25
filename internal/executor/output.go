@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"strings"
@@ -12,21 +13,30 @@ import (
 )
 
 // commandOutput carries one output stream of a running command. The child gets
-// either the terminal itself or a pipe that is copied and captured.
+// the terminal itself, or a pipe or pseudo-terminal that is copied and captured.
 type commandOutput struct {
-	child   *os.File
-	pipe    *os.File
-	capture *capturingWriter
-	done    chan struct{}
+	child *os.File
+	pipe  *os.File
+	// terminal is set when pipe belongs to a pseudo-terminal standing in for it.
+	terminal   *os.File
+	stopResize func()
+	capture    *capturingWriter
+	done       chan struct{}
 }
 
-func openOutput(dst io.Writer, maxBytes int, needsTerminal bool) (*commandOutput, error) {
+func openOutput(dst io.Writer, maxBytes int, needsTerminal, keepColor bool) (*commandOutput, error) {
 	out := &commandOutput{capture: newCapturingWriter(dst, maxBytes)}
-	if file, ok := dst.(*os.File); ok && needsTerminal && term.IsTerminal(file.Fd()) {
-		out.child = file
-		return out, nil
-	}
 	var err error
+	if file, ok := dst.(*os.File); ok && (needsTerminal || keepColor) && term.IsTerminal(file.Fd()) {
+		if needsTerminal {
+			out.child = file
+			return out, nil
+		}
+		if out.pipe, out.child, err = openPty(file); err == nil {
+			out.terminal = file
+			return out, nil
+		}
+	}
 	out.pipe, out.child, err = os.Pipe()
 	return out, err
 }
@@ -43,6 +53,9 @@ func (o *commandOutput) start() {
 		return
 	}
 	_ = o.child.Close()
+	if o.terminal != nil {
+		o.stopResize = followSize(o.terminal, o.pipe)
+	}
 	o.done = make(chan struct{})
 	go func() {
 		defer close(o.done)
@@ -57,6 +70,9 @@ func (o *commandOutput) start() {
 func (o *commandOutput) finish() {
 	if o.pipe == nil {
 		return
+	}
+	if o.stopResize != nil {
+		o.stopResize()
 	}
 	ended := time.Now()
 	poll := time.NewTicker(lingeringOutputWait / 10)
@@ -83,6 +99,24 @@ func plainPreview(text string) string {
 		lines[i] = line[strings.LastIndexByte(line, '\r')+1:]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// dropRedrawn shortens captured output that contains control sequences and
+// overwritten lines, which progress displays produce in quantity. The unfinished
+// last line is kept as it is, because the next write continues it.
+func dropRedrawn(captured []byte) []byte {
+	if !bytes.ContainsAny(captured, "\r\x1b") {
+		return captured
+	}
+	end := bytes.LastIndexAny(captured, "\r\n") + 1
+	if end == 0 {
+		return captured
+	}
+	finished := []byte(plainPreview(string(captured[:end])))
+	if captured[end-1] == '\r' {
+		finished = append(finished, '\r')
+	}
+	return append(finished, captured[end:]...)
 }
 
 // capturingWriter is an io.Writer that fans out to a destination and stores
@@ -113,6 +147,9 @@ func (w *capturingWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.writing, w.lastWrite = false, time.Now()
+	if len(w.cap)+n > w.max {
+		w.cap = dropRedrawn(w.cap)
+	}
 	kept := min(n, w.max-len(w.cap))
 	w.cap = append(w.cap, p[:kept]...)
 	w.overage += n - kept
