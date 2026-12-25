@@ -28,12 +28,17 @@ type Choice struct {
 	ConfirmClick bool
 }
 
+type ChoiceHeader struct {
+	Summary, Body, Details string
+}
+
 // ChoiceModel is the bubbletea model for a discrete-decision prompt.
 //
 // The model exposes its result via the SelectedIndex / Cancelled fields after
 // tea.Program.Run returns.
 type ChoiceModel struct {
-	header      string
+	header      ChoiceHeader
+	menuStart   int
 	title       string
 	choices     []Choice
 	cursor      int
@@ -41,11 +46,10 @@ type ChoiceModel struct {
 	done        bool
 	cancel      bool
 	help        string
-	details     string
 	showDetails bool
 	width       int
 	height      int
-	layout      func(int) (string, string)
+	layout      func(int) ChoiceHeader
 	scroll      int
 	armed       int
 	unknownKey  string
@@ -57,18 +61,18 @@ func (m ChoiceModel) WithMouse(enabled bool) ChoiceModel {
 	return m
 }
 
-func (m ChoiceModel) WithLayout(width int, layout func(int) (string, string)) ChoiceModel {
+func (m ChoiceModel) WithLayout(width int, layout func(int) ChoiceHeader) ChoiceModel {
 	m.width = width
 	m.layout = layout
-	m.header, m.details = layout(width)
-	if m.details != "" {
-		return m.WithDetails(m.details)
+	m.header = layout(width)
+	if m.header.Details != "" {
+		return m.WithDetails(m.header.Details)
 	}
 	return m
 }
 
 func (m ChoiceModel) WithDetails(details string) ChoiceModel {
-	m.details = details
+	m.header.Details = details
 	m.help = i18n.T("ui.rich.help.choice_details")
 	return m
 }
@@ -86,7 +90,7 @@ func (m ChoiceModel) WithCursor(index int) ChoiceModel {
 // printed above the list. Pass "" to omit.
 func NewChoiceModel(header, title string, choices []Choice) ChoiceModel {
 	return ChoiceModel{
-		header:  header,
+		header:  ChoiceHeader{Body: header},
 		title:   title,
 		choices: choices,
 		help:    i18n.T("ui.rich.help.choice"),
@@ -116,14 +120,16 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if size.Width != m.width && size.Width > 0 {
 			m.width = size.Width
 			if m.layout != nil {
-				m.header, m.details = m.layout(size.Width)
+				m.header = m.layout(size.Width)
 				m.scroll = 0
 				if m.showDetails {
-					m.scroll = m.maxScroll()
+					m.scroll = m.frame().detailsStart
 				}
 			}
 		}
-		m.clampScroll()
+		frame := m.frame()
+		m.menuStart = frame.first
+		m.scroll = min(m.scroll, frame.top.last)
 		return m, nil
 	}
 	if mouse, ok := msg.(tea.MouseMsg); ok {
@@ -144,18 +150,20 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "up", "left", "shift+tab", "k":
 		m.armed = -1
 		m.cursor = (m.cursor + len(m.choices) - 1) % len(m.choices)
+		m.fitMenu()
 		return m, nil
 	case "down", "right", "tab", "j":
 		m.armed = -1
 		m.cursor = (m.cursor + 1) % len(m.choices)
+		m.fitMenu()
 		return m, nil
 	case "pgup", "ctrl+u":
-		m.scroll -= max(1, m.topLimit()-1)
-		m.clampScroll()
+		v := m.frame().top
+		m.scroll = v.move(m.scroll, -v.page)
 		return m, nil
 	case "pgdown", "ctrl+d":
-		m.scroll += max(1, m.topLimit()-1)
-		m.clampScroll()
+		v := m.frame().top
+		m.scroll = v.move(m.scroll, v.page)
 		return m, nil
 	case "enter":
 		// A letter that matched nothing was probably meant to move the cursor.
@@ -167,7 +175,7 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.done = true
 		return m, tea.Quit
 	case "d":
-		if m.details != "" {
+		if m.header.Details != "" {
 			m.toggleDetails()
 			return m, nil
 		}
@@ -175,6 +183,7 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	for i, c := range m.choices {
 		if c.Hotkey != "" && c.Hotkey == name {
 			m.cursor = i
+			m.fitMenu()
 			m.armed = -1
 			return m, nil
 		}
@@ -182,27 +191,27 @@ func (m ChoiceModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key.Text != "" {
 		m.armed = -1
 		m.unknownKey = ansi.Truncate(key.Text, 8, "…")
+		m.fitMenu()
 	}
 	return m, nil
 }
 
 func (m ChoiceModel) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	mouse := msg.Mouse()
-	if m.height > 0 {
-		// Bubble Tea clips rows from the top when even the menu cannot fit.
-		mouse.Y += max(0, lipgloss.Height(m.content())+1-m.height)
+	if !m.mouse {
+		return m, nil
 	}
 	switch msg.(type) {
 	case tea.MouseWheelMsg:
+		v := m.frame().top
 		switch mouse.Button {
 		case tea.MouseWheelUp:
-			m.scroll -= 3
+			m.scroll = v.move(m.scroll, -3)
 		case tea.MouseWheelDown:
-			m.scroll += 3
+			m.scroll = v.move(m.scroll, 3)
 		}
-		m.clampScroll()
 	case tea.MouseMotionMsg:
-		if index, found := m.choiceAt(mouse.X, mouse.Y); found {
+		if index, found := m.frame().choiceAt(mouse.X, mouse.Y); found {
 			if m.cursor != index {
 				m.armed = -1
 			}
@@ -212,12 +221,13 @@ func (m ChoiceModel) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if mouse.Button != tea.MouseLeft {
 			break
 		}
+		frame := m.frame()
 		m.unknownKey = ""
-		if m.detailToggleAt(mouse.X, mouse.Y) {
+		if m.header.Details != "" && frame.detailToggleAt(mouse.X, mouse.Y) {
 			m.toggleDetails()
 			break
 		}
-		index, found := m.choiceAt(mouse.X, mouse.Y)
+		index, found := frame.choiceAt(mouse.X, mouse.Y)
 		if !found {
 			m.armed = -1
 			break
@@ -234,109 +244,99 @@ func (m ChoiceModel) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m ChoiceModel) choiceAt(x, y int) (int, bool) {
-	row := y - lipgloss.Height(m.titleBlock())
-	if top := m.visibleTop(); top != "" {
-		row -= lipgloss.Height(top) + 1
-	}
-	if row < 0 {
-		return 0, false
-	}
-	for index := range m.choices {
-		label := strings.Split(m.choiceLabel(index), "\n")
-		if row >= len(label) {
-			row -= len(label)
-			continue
-		}
-		x -= choiceMarkerWidth
-		if tag := lipgloss.Width(m.hotkeyTag(index)); tag > 0 {
-			if row == 0 && x >= 0 && x < tag-1 {
-				return index, true
-			}
-			x -= tag
-		}
-		return index, x >= 0 && x < lipgloss.Width(label[row])
-	}
-	return 0, false
+type choiceRow struct {
+	text                                  string
+	index, tagWidth, labelStart, labelEnd int
 }
 
-func (m ChoiceModel) detailToggleAt(x, y int) bool {
-	top := m.visibleTop()
-	if top == "" || y < 0 {
-		return false
+type choiceFrame struct {
+	top          viewport
+	above        []string
+	menu         []choiceRow
+	first        int
+	detailsStart int
+	help         bool
+}
+
+func (f choiceFrame) choiceAt(x, y int) (int, bool) {
+	row := y - len(f.above)
+	if row < 0 || row >= len(f.menu) {
+		return 0, false
 	}
-	lines := strings.Split(top, "\n")
+	r := f.menu[row]
+	return r.index, (x >= choiceMarkerWidth && x < choiceMarkerWidth+r.tagWidth) || (x >= r.labelStart && x < r.labelEnd)
+}
+
+func (f choiceFrame) detailToggleAt(x, y int) bool {
 	hint := i18n.T("ui.rich.detail.hint")
-	return m.details != "" && y < len(lines) && strings.Contains(lines[y], hint) && x >= 0 && x < lipgloss.Width(hint)
+	return y >= 0 && y < len(f.top.lines) && strings.TrimSpace(ansi.Strip(f.top.lines[y])) == hint && x >= 0 && x < lipgloss.Width(hint)
 }
 
 func (m *ChoiceModel) toggleDetails() {
 	m.armed = -1
 	m.showDetails = !m.showDetails
 	if m.showDetails {
-		m.scroll = m.maxScroll()
+		m.scroll = m.frame().detailsStart
 	} else {
 		m.scroll = 0
 	}
 }
 
-func (m ChoiceModel) topContent() string {
-	parts := make([]string, 0, 3)
-	if m.header != "" {
-		parts = append(parts, m.header)
-	}
+func (m ChoiceModel) frame() choiceFrame {
+	summary := linesOf(wrap(m.header.Summary, m.width))
+	lines := append(summary, linesOf(wrap(m.header.Body, m.width))...)
+	detailsStart := len(lines)
 	if m.showDetails {
-		if len(parts) > 0 {
-			parts = append(parts, "")
+		if len(lines) > 0 {
+			lines = append(lines, "")
 		}
-		parts = append(parts, m.details)
+		detailsStart = len(lines)
+		lines = append(lines, linesOf(wrap(m.header.Details, m.width))...)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+	var rows []choiceRow
+	var focus int
+	for i := range m.choices {
+		if i == m.cursor {
+			focus = len(rows)
+		}
+		rows = append(rows, m.choiceRows(i)...)
+	}
+	limit := availableRows(m.height, m.mouse)
+	title := linesOf(lipgloss.NewStyle().Bold(true).Render(m.titleBlock()))
+	// Reserve the verdict and command plus a scrollable line and its position.
+	minTop := min(len(lines), min(2, len(summary))+2)
+	room := max(1, limit-minTop)
+	help := room > len(rows) || (m.unknownKey != "" && room > 1)
+	if help {
+		room--
+	}
+	if len(title)+len(rows) > room {
+		title = nil
+	}
+	room -= len(title)
+	count := min(len(rows), room)
+	first := min(max(m.menuStart, focus-count+1), focus, len(rows)-count)
+	space := limit - count - len(title)
+	if help {
+		space--
+	}
+	gap := len(lines) > 0 && space > minTop
+	if gap {
+		space--
+	}
+	top := scrollRows(lines, len(summary), space, m.scroll, m.width, m.mouse)
+	above := top.lines
+	if gap {
+		above = append(above, "")
+	}
+	above = append(above, title...)
+	return choiceFrame{
+		top: top, above: above, menu: rows[first : first+count], first: first, help: help,
+		detailsStart: min(top.last, detailsStart-top.pinned),
+	}
 }
 
-func (m ChoiceModel) visibleTop() string {
-	content := m.topContent()
-	if content == "" || m.height <= 0 {
-		return content
-	}
-	lines := strings.Split(content, "\n")
-	limit := m.topLimit()
-	if limit <= 0 || len(lines) <= limit {
-		return content
-	}
-	contentRows := max(1, limit-1)
-	start := min(m.scroll, max(0, len(lines)-contentRows))
-	end := min(len(lines), start+contentRows)
-	visible := append([]string(nil), lines[start:end]...)
-	visible = append(visible, lipgloss.NewStyle().Foreground(theme.Muted).Render(
-		i18n.T("ui.rich.scroll.position", start+1, end, len(lines)),
-	))
-	return strings.Join(visible, "\n")
-}
-
-func (m ChoiceModel) topLimit() int {
-	menu := lipgloss.Height(m.titleBlock())
-	for index := range m.choices {
-		menu += lipgloss.Height(m.choiceLabel(index))
-	}
-	return max(1, m.height-menu-3)
-}
-
-func (m ChoiceModel) maxScroll() int {
-	if m.height <= 0 {
-		return 0
-	}
-	lines := strings.Split(m.topContent(), "\n")
-	limit := m.topLimit()
-	if len(lines) <= limit {
-		return 0
-	}
-	return max(0, len(lines)-max(1, limit-1))
-}
-
-func (m *ChoiceModel) clampScroll() {
-	m.scroll = min(max(0, m.scroll), m.maxScroll())
-}
+func (m *ChoiceModel) fitMenu() { m.menuStart = m.frame().first }
 
 const choiceMarkerWidth = 2
 
@@ -358,7 +358,7 @@ func (m ChoiceModel) choiceLabel(index int) string {
 	return wrap(label, max(1, m.width-choiceMarkerWidth-lipgloss.Width(m.hotkeyTag(index))))
 }
 
-func (m ChoiceModel) choiceBlock(index int) string {
+func (m ChoiceModel) choiceRows(index int) []choiceRow {
 	choice := m.choices[index]
 	marker := strings.Repeat(" ", choiceMarkerWidth)
 	style := lipgloss.NewStyle()
@@ -374,12 +374,15 @@ func (m ChoiceModel) choiceBlock(index int) string {
 	tag := m.hotkeyTag(index)
 	lines := strings.Split(m.choiceLabel(index), "\n")
 	indent := strings.Repeat(" ", choiceMarkerWidth+lipgloss.Width(tag))
+	rows := make([]choiceRow, len(lines))
 	for i, line := range lines {
+		rows[i] = choiceRow{index: index, labelStart: len(indent), labelEnd: len(indent) + lipgloss.Width(line)}
 		lines[i] = style.Render(line)
 		if i > 0 {
 			lines[i] = indent + lines[i]
 		}
 	}
+	rows[0].tagWidth = max(0, lipgloss.Width(tag)-1)
 	lines[0] = marker + lipgloss.NewStyle().Foreground(theme.Accent).Render(tag) + lines[0]
 
 	hint := choice.Hint
@@ -389,15 +392,20 @@ func (m ChoiceModel) choiceBlock(index int) string {
 	if hint != "" {
 		last := len(lines) - 1
 		// The hint never adds a row: a second click must land where the first did.
-		lines[last] += lipgloss.NewStyle().Foreground(theme.Muted).Render("  " + hint)
-		if m.width > 0 {
-			lines[last] = ansi.Truncate(lines[last], m.width, "…")
+		if m.width <= 0 || rows[last].labelEnd+2 < m.width {
+			lines[last] += lipgloss.NewStyle().Foreground(theme.Muted).Render("  " + hint)
+			if m.width > 0 {
+				lines[last] = ansi.Truncate(lines[last], m.width, "…")
+			}
 		}
 	}
-	return strings.Join(lines, "\n")
+	for i := range rows {
+		rows[i].text = lines[i]
+	}
+	return rows
 }
 
-func (m ChoiceModel) helpLine() string {
+func (m ChoiceModel) helpLine(scrollable bool) string {
 	if m.unknownKey != "" {
 		notice := i18n.T("ui.rich.choice.unknown_key", m.unknownKey)
 		if m.width > 0 {
@@ -409,15 +417,15 @@ func (m ChoiceModel) helpLine() string {
 	if m.showDetails {
 		help = i18n.T("ui.rich.help.choice_details_hide")
 	}
-	if m.maxScroll() > 0 {
+	if scrollable {
 		help += " · " + i18n.T("ui.rich.help.scroll")
 	}
 	if m.width > 0 && lipgloss.Width(help) > m.width {
 		help = i18n.T("ui.rich.help.compact")
-		if m.details != "" {
+		if m.header.Details != "" {
 			help += " · " + i18n.T("ui.rich.detail.hint")
 		}
-		if m.maxScroll() > 0 {
+		if scrollable {
 			help += " · PgUp/PgDn"
 		}
 		if lipgloss.Width(help) > m.width {
@@ -427,17 +435,14 @@ func (m ChoiceModel) helpLine() string {
 	return lipgloss.NewStyle().Foreground(theme.Muted).Render(help)
 }
 
-func (m ChoiceModel) content() string {
-	parts := make([]string, 0, len(m.choices)+4)
-	if top := m.visibleTop(); top != "" {
-		parts = append(parts, top, "")
+func (m ChoiceModel) View() tea.View {
+	f := m.frame()
+	lines := f.above
+	for _, r := range f.menu {
+		lines = append(lines, r.text)
 	}
-	parts = append(parts, lipgloss.NewStyle().Bold(true).Render(m.titleBlock()))
-	for i := range m.choices {
-		parts = append(parts, m.choiceBlock(i))
+	if f.help {
+		lines = append(lines, m.helpLine(f.top.last > 0))
 	}
-	parts = append(parts, m.helpLine())
-	return strings.Join(parts, "\n")
+	return screenView(strings.Join(lines, "\n"), m.mouse)
 }
-
-func (m ChoiceModel) View() tea.View { return screenView(m.content(), m.mouse) }

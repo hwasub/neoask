@@ -109,7 +109,7 @@ func TestAlternativeActionsByKeyboardAndMouse(t *testing.T) {
 	policy := decisionpolicy.Choices(result, &llm.CommandProposal{Command: "pwd"}, decisionpolicy.Options{CanGoBack: true, CanCopy: true})
 	index := decisionpolicy.DefaultIndex(result, policy)
 	view := decisionView(decisionChoices(result, policy), index)
-	menu := screens.NewChoiceModel("", "title", view).WithCursor(index)
+	menu := screens.NewChoiceModel("", "title", view).WithMouse(true).WithCursor(index)
 	for key, action := range map[string]ask.DecisionType{"c": decisionpolicy.Copy, "b": ask.DecisionBack, "s": ask.DecisionSaferAlternative, "f": ask.DecisionFollowUp} {
 		updated, cmd := menu.Update(tea.KeyPressMsg{Text: key})
 		require.Nil(t, cmd)
@@ -131,8 +131,8 @@ func TestDecisionContentPrioritizesActionAfterResize(t *testing.T) {
 		result := richClassification(verdict, safetyAllow())
 		choices := decisionpolicy.Choices(result, proposal, decisionpolicy.Options{CanCopy: true})
 		index := decisionpolicy.DefaultIndex(result, choices)
-		menu := screens.NewChoiceModel("", "title", decisionView(decisionChoices(result, choices), index)).WithCursor(index).WithLayout(130, func(width int) (string, string) {
-			return renderDecisionHeader(width, proposal, result, []ask.FollowUpNote{{Question: "why", Answer: "이유입니다"}}), RenderClassificationDetails(width, result)
+		menu := screens.NewChoiceModel("", "title", decisionView(decisionChoices(result, choices), index)).WithCursor(index).WithLayout(130, func(width int) screens.ChoiceHeader {
+			return renderDecisionHeader(width, proposal, result, []ask.FollowUpNote{{Question: "why", Answer: "이유입니다"}})
 		})
 		for _, height := range []int{16, 24} {
 			sized, _ := menu.Update(tea.WindowSizeMsg{Width: 80, Height: height})

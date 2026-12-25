@@ -26,6 +26,7 @@ type ConfirmationModel struct {
 	mouse     bool
 	width     int
 	height    int
+	scroll    int
 }
 
 func NewConfirmationModel(heading, warning, subject, expected string, choices []string) ConfirmationModel {
@@ -54,9 +55,19 @@ func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width, m.height = size.Width, size.Height
 		fitInput(&m.input, m.width-2)
+		m.scroll = min(m.scroll, m.layout().info.last)
 		return m, nil
 	}
 	if mouse, ok := msg.(tea.MouseMsg); ok {
+		if wheel, ok := mouse.(tea.MouseWheelMsg); ok && m.mouse {
+			switch wheel.Button {
+			case tea.MouseWheelUp:
+				m.scroll = m.layout().info.move(m.scroll, -3)
+			case tea.MouseWheelDown:
+				m.scroll = m.layout().info.move(m.scroll, 3)
+			}
+			return m, nil
+		}
 		mouse, click := mouse.(tea.MouseClickMsg)
 		if m.mouse && click && mouse.Button == tea.MouseLeft {
 			if choice, found := m.choiceAt(mouse.X, mouse.Y); found {
@@ -73,6 +84,14 @@ func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.String() {
+		case "pgup", "pgdown":
+			info := m.layout().info
+			delta := info.page
+			if key.String() == "pgup" {
+				delta = -delta
+			}
+			m.scroll = info.move(m.scroll, delta)
+			return m, nil
 		case "ctrl+c", "esc":
 			m.cancelled = true
 			return m, tea.Quit
@@ -92,12 +111,9 @@ func (m ConfirmationModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m ConfirmationModel) choiceAt(x, y int) (string, bool) {
-	if m.height > 0 {
-		content, _ := m.content()
-		y += max(0, lipgloss.Height(content)+1-m.height)
-	}
-	y -= lipgloss.Height(m.beforeChoices())
-	for row, choices := range m.choiceRows() {
+	layout := m.layout()
+	y -= layout.buttonRow
+	for row, choices := range layout.buttons {
 		if row != y {
 			continue
 		}
@@ -136,15 +152,6 @@ func (m ConfirmationModel) choiceRows() [][]string {
 	return rows
 }
 
-func (m ConfirmationModel) beforeChoices() string {
-	return strings.Join([]string{
-		lipgloss.NewStyle().Foreground(theme.Block).Bold(true).Render(hanging("■ ", m.heading, m.width)),
-		hanging("  ", m.warning, m.width),
-		lipgloss.JoinHorizontal(lipgloss.Top, accentStyle.Render("❯ "), m.wrappedSubject()),
-		hanging("  ", i18n.T("ui.shared.confirmation.target", m.expected), m.width),
-	}, "\n")
-}
-
 func (m ConfirmationModel) wrappedSubject() string {
 	if m.width <= 2 {
 		return m.subject
@@ -154,31 +161,73 @@ func (m ConfirmationModel) wrappedSubject() string {
 
 var accentStyle = lipgloss.NewStyle().Foreground(theme.Accent)
 
-// content also returns the row of the input so the cursor can be placed on it.
-func (m ConfirmationModel) content() (string, int) {
+type confirmationLayout struct {
+	info                viewport
+	lines               []string
+	buttons             [][]string
+	buttonRow, inputRow int
+}
+
+func (m ConfirmationModel) layout() confirmationLayout {
 	prompt, help := i18n.T("ui.shared.confirmation.prompt_typed"), i18n.T("ui.rich.confirmation.help_typed")
 	if m.mouse {
 		prompt, help = i18n.T("ui.shared.confirmation.prompt"), i18n.T("ui.rich.confirmation.help")
 	}
-	parts := []string{m.beforeChoices()}
-	for _, row := range m.choiceRows() {
-		parts = append(parts, strings.Repeat(" ", choiceIndent)+m.renderChoices(row))
+	heading := lipgloss.NewStyle().Foreground(theme.Block).Bold(true).Render(hanging("■ ", m.heading, m.width))
+	warning := hanging("  ", m.warning, m.width)
+	subject := lipgloss.JoinHorizontal(lipgloss.Top, accentStyle.Render("❯ "), m.wrappedSubject())
+	target := linesOf(hanging("  ", i18n.T("ui.shared.confirmation.target", m.expected), m.width))
+	buttons := m.choiceRows()
+	limit := availableRows(m.height, m.mouse)
+	if len(target) >= limit {
+		target = []string{accentStyle.Render("<" + m.expected + ">")}
 	}
-	parts = append(parts, hanging("  ", prompt, m.width))
-	inputRow := lipgloss.Height(strings.Join(parts, "\n"))
-	parts = append(parts, accentStyle.Render("┃ ")+m.input.View())
+	room := limit - len(target) - 1
+	if room <= len(buttons) || (m.width > 0 && m.width < choiceIndent+4) {
+		buttons = nil
+		prompt, help = i18n.T("ui.shared.confirmation.prompt_typed"), i18n.T("ui.rich.confirmation.help_typed")
+	}
+	room -= len(buttons)
+	description := linesOf(strings.Join([]string{heading, warning, subject}, "\n"))
+	notice := linesOf(hanging("  ", prompt, m.width))
+	if len(description)+len(notice) > room {
+		notice = nil
+	}
+	// Keep the number buttons stationary after a wrong click.
+	infoRoom := min(len(description), max(1, room-max(1, len(notice))))
+	pinned := 0
+	if len(description) > infoRoom {
+		description = linesOf(strings.Join([]string{subject, heading, warning}, "\n"))
+		pinned = lipgloss.Height(subject)
+	}
+	info := scrollRows(description, pinned, min(room, infoRoom), m.scroll, m.width, m.mouse)
 	if m.mismatch {
-		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Block).Bold(true).
-			Render(hanging("  ", i18n.T("ui.shared.confirmation.mismatch"), m.width)))
+		message := hanging("  ", i18n.T("ui.shared.confirmation.mismatch"), m.width)
+		if lipgloss.Height(message) > room-len(info.lines) {
+			message = i18n.T("ui.rich.confirmation.mismatch_short")
+		}
+		notice = linesOf(lipgloss.NewStyle().Foreground(theme.Block).Bold(true).Render(message))
+		notice = notice[:min(len(notice), max(0, room-len(info.lines)))]
 	}
-	parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(wrap(help, m.width)))
-	return strings.Join(parts, "\n"), inputRow
+	lines := append(info.lines, target...)
+	buttonRow := len(lines)
+	for _, row := range buttons {
+		lines = append(lines, strings.Repeat(" ", choiceIndent)+m.renderChoices(row))
+	}
+	lines = append(lines, notice...)
+	inputRow := len(lines)
+	lines = append(lines, accentStyle.Render("┃ ")+m.input.View())
+	footer := linesOf(lipgloss.NewStyle().Foreground(theme.Muted).Render(wrap(help, m.width)))
+	if len(lines)+len(footer) <= limit {
+		lines = append(lines, footer...)
+	}
+	return confirmationLayout{info, lines, buttons, buttonRow, inputRow}
 }
 
 func (m ConfirmationModel) View() tea.View {
-	content, inputRow := m.content()
-	view := screenView(content, m.mouse)
-	view.Cursor = inputCursor(m.input, 2, inputRow)
+	layout := m.layout()
+	view := screenView(strings.Join(layout.lines, "\n"), m.mouse)
+	view.Cursor = inputCursor(m.input, 2, layout.inputRow)
 	return view
 }
 

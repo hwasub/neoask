@@ -17,6 +17,7 @@ import (
 	"github.com/hwasub/neoask/internal/safety"
 	"github.com/hwasub/neoask/internal/shell"
 	"github.com/hwasub/neoask/internal/ui/plain"
+	"github.com/hwasub/neoask/internal/ui/rich/screens"
 	"github.com/hwasub/neoask/internal/version"
 )
 
@@ -153,7 +154,7 @@ func renderCommandLine(width int, command string) string {
 		ansi.Hardwrap(RenderCommand(command), max(1, renderWidth(width)-2), true))
 }
 
-func renderDecisionHeader(width int, proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) string {
+func renderDecisionHeader(width int, proposal *llm.CommandProposal, result *classifier.Result, notes []FollowUpNote) screens.ChoiceHeader {
 	command := renderCommandLine(width, proposal.Command)
 	symbol, headline := verdictPresentation(result.Verdict)
 	badge := i18n.T("ui.plain.safety.verdict." + string(result.Verdict))
@@ -164,10 +165,11 @@ func renderDecisionHeader(width int, proposal *llm.CommandProposal, result *clas
 			verdict += defaultStyles.Muted.Render(risk)
 		}
 	}
-	parts := []string{command, verdict}
+	summary := command + "\n" + verdict
 	if lipgloss.Height(command) > 1 {
-		parts[0], parts[1] = verdict, command
+		summary = verdict + "\n" + command
 	}
+	var parts []string
 	body := lipgloss.NewStyle().Width(max(1, renderWidth(width)-2)).MarginLeft(2)
 	if result.Verdict != classifier.VerdictAllow {
 		if reason := primaryReason(result); reason != "" {
@@ -189,7 +191,7 @@ func renderDecisionHeader(width int, proposal *llm.CommandProposal, result *clas
 		parts = append(parts, body.Render(defaultStyles.Muted.Render(prefix)+RenderCommand(a.Command)))
 	}
 	parts = append(parts, defaultStyles.HotkeyTag.Render(i18n.T("ui.rich.detail.hint")))
-	return lipgloss.JoinVertical(lipgloss.Left, parts...)
+	return screens.ChoiceHeader{Summary: summary, Body: strings.Join(parts, "\n"), Details: RenderClassificationDetails(width, result)}
 }
 
 func RenderDecisionSummary(width int, result *classifier.Result, placeholdersPending bool) string {

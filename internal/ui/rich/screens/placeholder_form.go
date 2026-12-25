@@ -30,6 +30,7 @@ type PlaceholderFormModel struct {
 	back      bool
 	submitted bool
 	width     int
+	height    int
 }
 
 // NewPlaceholderFormModel constructs a model with a textinput per field.
@@ -80,7 +81,7 @@ func (m *PlaceholderFormModel) retreat() {
 
 func (m PlaceholderFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
-		m.width = size.Width
+		m.width, m.height = size.Width, size.Height
 		for i := range m.inputs {
 			fitInput(&m.inputs[i], m.width-2*inputBoxInset)
 		}
@@ -152,6 +153,7 @@ const inputBoxInset = 2
 
 func (m PlaceholderFormModel) View() tea.View {
 	inputRow := 0
+	fieldStart := 0
 	parts := []string{}
 	if m.header != "" {
 		parts = append(parts, m.header)
@@ -188,16 +190,32 @@ func (m PlaceholderFormModel) View() tea.View {
 		parts = append(parts, "", header)
 		if isFocused {
 			inputRow = lipgloss.Height(strings.Join(parts, "\n")) + 1
+			fieldStart = inputRow - 1 - lipgloss.Height(header)
 		}
 		parts = append(parts, box)
 	}
+	lines := linesOf(strings.Join(parts, "\n"))
+	limit := availableRows(m.height, false)
+	var tail []string
 	if m.showError {
-		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Block).Render(wrap(i18n.T("ui.rich.placeholder_form.error_required"), m.width)))
+		tail = linesOf(lipgloss.NewStyle().Foreground(theme.Block).Render(wrap(i18n.T("ui.rich.placeholder_form.error_required"), m.width)))
+		tail = tail[:min(len(tail), max(0, limit-4))]
 	}
 	footer := lipgloss.NewStyle().Foreground(theme.Allow).Render(i18n.T("ui.rich.placeholder_form.next_or_submit")) +
 		lipgloss.NewStyle().Foreground(theme.Muted).Render("  "+i18n.T("ui.rich.placeholder_form.help_keys"))
-	parts = append(parts, "", wrap(footer, m.width))
-	view := screenView(strings.Join(parts, "\n"), false)
+	hints := linesOf(wrap(footer, m.width))
+	if len(tail)+len(hints)+1+inputRow-fieldStart+2 <= limit {
+		tail = append(tail, "")
+		tail = append(tail, hints...)
+	}
+	room := limit - len(tail)
+	if len(lines) > room {
+		start := min(max(0, fieldStart-1), len(lines)-room)
+		start = max(start, inputRow+min(room, 2)-room)
+		lines = lines[start : start+room]
+		inputRow -= start
+	}
+	view := screenView(strings.Join(append(lines, tail...), "\n"), false)
 	view.Cursor = inputCursor(m.inputs[m.focused], inputBoxInset, inputRow)
 	return view
 }

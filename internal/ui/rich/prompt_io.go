@@ -52,8 +52,8 @@ func (p *PromptIO) Decision(ctx context.Context, result *classifier.Result, prop
 	policyChoices := decisionpolicy.Choices(result, proposal, policyOptions)
 	choices := decisionChoices(result, policyChoices)
 	defaultIndex := decisionpolicy.DefaultIndex(result, policyChoices)
-	return p.runDecision(i18n.T("ui.rich.prompt.decision_title"), choices, proposal, defaultIndex, func(width int) (string, string) {
-		return renderDecisionHeader(width, proposal, result, options.FollowUpNotes), RenderClassificationDetails(width, result)
+	return p.runDecision(i18n.T("ui.rich.prompt.decision_title"), choices, proposal, defaultIndex, func(width int) screens.ChoiceHeader {
+		return renderDecisionHeader(width, proposal, result, options.FollowUpNotes)
 	})
 }
 
@@ -184,12 +184,12 @@ func (p *PromptIO) ExecutionFailure(ctx context.Context, failure ask.ExecutionFa
 		{label: i18n.T("ui.shared.decision.edit_retry"), value: string(ask.DecisionEdit)},
 		{label: i18n.T("ui.shared.decision.close"), value: string(ask.DecisionCancel)},
 	}
-	return p.runDecision(i18n.T("ui.rich.prompt.failure_title"), choices, proposal, 0, func(width int) (string, string) {
+	return p.runDecision(i18n.T("ui.rich.prompt.failure_title"), choices, proposal, 0, func(width int) screens.ChoiceHeader {
 		message := RenderExecutionResult(width, failure.Result)
 		if failure.StartError != "" {
 			message = defaultStyles.Error.Width(renderWidth(width)).Render(failure.StartError)
 		}
-		return renderCommandLine(width, proposal.Command) + "\n" + message, ""
+		return screens.ChoiceHeader{Summary: renderCommandLine(width, proposal.Command), Body: message}
 	})
 }
 
@@ -199,12 +199,12 @@ func (p *PromptIO) PlaceholderDecision(ctx context.Context, proposal *llm.Comman
 		return ask.Decision{}, err
 	}
 	choices := placeholderDecisionChoices(proposal)
-	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal, 0, func(width int) (string, string) {
-		return RenderProposalPreview(width, "", proposal, nil, nil, nil), ""
+	return p.runDecision(i18n.T("ui.rich.prompt.placeholder_title"), choices, proposal, 0, func(width int) screens.ChoiceHeader {
+		return screens.ChoiceHeader{Body: RenderProposalPreview(width, "", proposal, nil, nil, nil)}
 	})
 }
 
-func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal, defaultIndex int, layout func(int) (string, string)) (ask.Decision, error) {
+func (p *PromptIO) runDecision(title string, choices []choiceEntry, proposal *llm.CommandProposal, defaultIndex int, layout func(int) screens.ChoiceHeader) (ask.Decision, error) {
 	view := decisionView(choices, defaultIndex)
 	prompt := title
 	for {

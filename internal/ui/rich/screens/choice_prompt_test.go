@@ -115,7 +115,7 @@ func TestChoicePromptMouseClickSelectsRow(t *testing.T) {
 		{Label: "Run", Value: "run"},
 		{Label: "Edit", Value: "edit"},
 		{Label: "Cancel", Value: "cancel"},
-	})
+	}).WithMouse(true)
 	updated, cmd := model.Update(tea.MouseClickMsg{X: 4, Y: 2, Button: tea.MouseLeft})
 	final := updated.(ChoiceModel)
 
@@ -127,7 +127,7 @@ func TestChoicePromptMouseHoverMovesCursor(t *testing.T) {
 	model := NewChoiceModel("", "Next action", []Choice{
 		{Label: "Run", Value: "run"},
 		{Label: "Edit", Value: "edit"},
-	})
+	}).WithMouse(true)
 	updated, cmd := model.Update(tea.MouseMotionMsg{X: 4, Y: 2})
 	final := updated.(ChoiceModel)
 
@@ -139,7 +139,7 @@ func TestChoicePromptRiskyMouseClickRequiresSecondClick(t *testing.T) {
 	model := NewChoiceModel("", "Next action", []Choice{
 		{Label: "Run", Value: "run", ConfirmClick: true},
 		{Label: "Cancel", Value: "cancel"},
-	})
+	}).WithMouse(true)
 	updated, cmd := model.Update(tea.MouseClickMsg{X: 4, Y: 1, Button: tea.MouseLeft})
 	armed := updated.(ChoiceModel)
 
@@ -153,7 +153,7 @@ func TestChoicePromptRiskyMouseClickRequiresSecondClick(t *testing.T) {
 }
 
 func TestChoicePromptMouseClickTogglesDetails(t *testing.T) {
-	model := NewChoiceModel("[d] Details", "Next action", []Choice{{Label: "Run", Value: "run"}}).
+	model := NewChoiceModel("[d] Details", "Next action", []Choice{{Label: "Run", Value: "run"}}).WithMouse(true).
 		WithDetails("DETAIL CONTENT")
 	updated, cmd := model.Update(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
 	final := updated.(ChoiceModel)
@@ -166,7 +166,7 @@ func TestChoicePromptMouseClickTogglesDetails(t *testing.T) {
 func TestChoicePromptWheelScrollsLongContent(t *testing.T) {
 	model := NewChoiceModel(strings.Join([]string{
 		"line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7",
-	}, "\n"), "Next action", []Choice{{Label: "Run", Value: "run"}})
+	}, "\n"), "Next action", []Choice{{Label: "Run", Value: "run"}}).WithMouse(true)
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 8})
 	updated, _ = updated.(ChoiceModel).Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
 	final := updated.(ChoiceModel)
@@ -188,7 +188,7 @@ func TestChoicePromptKeyboardScrollsLongContent(t *testing.T) {
 }
 
 func TestMouseOnlyTargetsVisibleLabelAndHotkey(t *testing.T) {
-	model := NewChoiceModel("", "Next", []Choice{{Label: "실행", Hotkey: "r", Hint: "권장"}, {Label: "Edit"}}).WithCursor(1)
+	model := NewChoiceModel("", "Next", []Choice{{Label: "실행", Hotkey: "r", Hint: "권장"}, {Label: "Edit"}}).WithMouse(true).WithCursor(1)
 	for _, x := range []int{0, 1, 5, 10, 12, 74} {
 		for _, msg := range []tea.Msg{tea.MouseMotionMsg{X: x, Y: 1}, tea.MouseClickMsg{X: x, Y: 1, Button: tea.MouseLeft}} {
 			got, cmd := model.Update(msg)
@@ -234,7 +234,7 @@ func TestChoicePromptWrapsLongTextAndTracksClicks(t *testing.T) {
 	model := NewChoiceModel("", "어느 폴더에서 큰 파일을 찾아볼지 선택해 주세요", []Choice{
 		{Label: "1. 다운로드 폴더 전체를 하위 폴더까지 포함", Hotkey: "1", Hint: "권장하는 선택지입니다"},
 		{Label: "2. 홈", Hotkey: "2"},
-	})
+	}).WithMouse(true)
 	sized, _ := model.Update(tea.WindowSizeMsg{Width: 26, Height: 20})
 	lines := strings.Split(viewText(sized), "\n")
 	row := -1

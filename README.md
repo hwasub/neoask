@@ -133,6 +133,10 @@ and uses the display language on Windows when none is set. Hotkeys also work
 while a Korean keyboard layout is active.
 
 The approval menu puts the command and verdict first. Press `d` for details.
+In short windows, use `PgUp` and `PgDn` to read long commands, explanations
+and warnings. The view follows the selected action and the active input field.
+For numeric confirmation, type the requested number and press Enter or click
+the matching number button when mouse support is on.
 Wait for the prompt before pressing Enter. Terminal input queued during review
 is discarded. Click an action label or its hotkey to select it. While editing,
 filling in values or writing a follow-up in rich mode, Esc goes back and Ctrl+C

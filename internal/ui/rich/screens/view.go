@@ -7,10 +7,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/hwasub/neoask/internal/i18n"
+	"github.com/hwasub/neoask/internal/ui/rich/theme"
 )
 
 func screenView(content string, mouse bool) tea.View {
-	view := tea.NewView(content + "\n")
+	if !mouse {
+		content += "\n"
+	}
+	view := tea.NewView(content)
 	// Mouse coordinates only map to the model's rows on the alternate screen.
 	if mouse {
 		view.AltScreen = true
@@ -66,4 +72,57 @@ func hanging(prefix, text string, width int) string {
 		text = wrap(text, max(1, width-indent))
 	}
 	return prefix + strings.ReplaceAll(text, "\n", "\n"+strings.Repeat(" ", indent))
+}
+
+// Inline prompts leave a row for the next shell output. AltScreen starts at (0,0).
+func availableRows(height int, mouse bool) int {
+	if height <= 0 {
+		return 1 << 30
+	}
+	if !mouse {
+		height--
+	}
+	return max(1, height)
+}
+
+func linesOf(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+type viewport struct {
+	lines              []string
+	page, last, pinned int
+}
+
+func scrollRows(lines []string, pinned, limit, offset, width int, mouse bool) viewport {
+	if len(lines) <= limit {
+		return viewport{lines: lines}
+	}
+	if limit <= 0 {
+		return viewport{}
+	}
+	pinned = min(pinned, max(0, limit-2))
+	page := max(1, limit-pinned-1)
+	last := len(lines) - pinned - page
+	start := pinned + min(max(0, offset), last)
+	visible := append(lines[:pinned:pinned], lines[start:start+page]...)
+	if len(visible) < limit {
+		key := "ui.rich.scroll.position"
+		if !mouse {
+			key = "ui.rich.scroll.keyboard"
+		}
+		hint := i18n.T(key, start+1-pinned, start+page-pinned, len(lines)-pinned)
+		if width > 0 {
+			hint = ansi.Truncate(hint, width, "…")
+		}
+		visible = append(visible, lipgloss.NewStyle().Foreground(theme.Muted).Render(hint))
+	}
+	return viewport{lines: visible, page: page, last: last, pinned: pinned}
+}
+
+func (v viewport) move(offset, delta int) int {
+	return min(max(0, offset+delta), v.last)
 }

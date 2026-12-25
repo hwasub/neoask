@@ -25,6 +25,8 @@ type TextInputModel struct {
 	allowEmpty  bool
 	canGoBack   bool
 	width       int
+	height      int
+	scroll      int
 }
 
 // NewTextInputModel builds a TextInputModel.
@@ -62,12 +64,21 @@ func (m TextInputModel) Cancelled() bool { return m.cancel }
 
 func (m TextInputModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
-		m.width = size.Width
+		m.width, m.height = size.Width, size.Height
 		fitInput(&m.input, m.width-2)
+		m.scroll = min(m.scroll, m.question().last)
 		return m, nil
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok {
 		switch k.String() {
+		case "pgup", "pgdown":
+			v := m.question()
+			delta := v.page
+			if k.String() == "pgup" {
+				delta = -delta
+			}
+			m.scroll = v.move(m.scroll, delta)
+			return m, nil
 		case "ctrl+c", "esc":
 			m.back = m.canGoBack && k.String() == "esc"
 			m.cancel = true
@@ -87,7 +98,7 @@ func (m TextInputModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m TextInputModel) View() tea.View {
+func (m TextInputModel) question() viewport {
 	parts := []string{}
 	if m.header != "" {
 		parts = append(parts, m.header)
@@ -96,14 +107,21 @@ func (m TextInputModel) View() tea.View {
 	if m.description != "" {
 		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(wrap(m.description, m.width)))
 	}
-	inputRow := lipgloss.Height(strings.Join(parts, "\n"))
+	return scrollRows(linesOf(strings.Join(parts, "\n")), 0, availableRows(m.height, false)-1, m.scroll, m.width, false)
+}
+
+func (m TextInputModel) View() tea.View {
+	parts := m.question().lines
+	inputRow := len(parts)
 	parts = append(parts, accentStyle.Render("┃ ")+m.input.View())
 	cancelHint := i18n.T("ui.rich.help.cancel_hint")
 	if m.canGoBack {
 		cancelHint = i18n.T("ui.rich.help.back_hint")
 	}
 	footer := i18n.T("ui.rich.help.submit_hint", m.submitLabel) + " · " + cancelHint
-	parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(wrap(footer, m.width)))
+	if len(parts)+lipgloss.Height(wrap(footer, m.width)) <= availableRows(m.height, false) {
+		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Muted).Render(wrap(footer, m.width)))
+	}
 	view := screenView(strings.Join(parts, "\n"), false)
 	view.Cursor = inputCursor(m.input, 2, inputRow)
 	return view
