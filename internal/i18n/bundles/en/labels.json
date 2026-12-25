@@ -1,0 +1,16 @@
+{
+  "ui.shared.risk.low": "LOW",
+  "ui.shared.risk.medium": "MEDIUM",
+  "ui.shared.risk.high": "HIGH",
+  "ui.shared.risk.critical": "CRITICAL",
+  "ui.shared.authorization.unknown": "UNKNOWN",
+  "ui.shared.authorization.low": "LOW",
+  "ui.shared.authorization.medium": "MEDIUM",
+  "ui.shared.authorization.high": "HIGH",
+  "ui.shared.outcome.allow": "ALLOW",
+  "ui.shared.outcome.deny": "DENY",
+  "ui.shared.verdict.label.allow": "ALLOW",
+  "ui.shared.verdict.label.warn": "WARN",
+  "ui.shared.verdict.label.block": "BLOCK",
+  "ui.shared.verdict.label.error": "ERROR"
+}

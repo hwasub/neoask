@@ -12,5 +12,8 @@
   "diagnostics.invalid_response": "Could not read the model response.",
   "diagnostics.schema_failure": "The model response still failed validation after one repair attempt.",
   "diagnostics.missing": "Missing required fields: %s",
-  "diagnostics.auth": "Authentication failed (HTTP %d)"
+  "diagnostics.auth": "Authentication failed (HTTP %d)",
+  "diagnostics.validated": "%s model %s",
+  "diagnostics.unknown": "Unknown provider error",
+  "diagnostics.timed_out": "Timed out"
 }

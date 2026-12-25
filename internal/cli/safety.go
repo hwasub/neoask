@@ -36,7 +36,7 @@ func buildSafetyCommand(stdout, stderr io.Writer) *cobra.Command {
 		&cobra.Command{
 			Use:   "check <command...>",
 			Short: i18n.T("cli.cmd.safety.check.short"),
-			Args:  cobra.MinimumNArgs(1),
+			Args:  someArgs,
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				if ctx == nil {

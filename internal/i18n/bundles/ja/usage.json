@@ -3,5 +3,11 @@
   "llm.prompt.probes.remaining": "自動確認の残り回数は%d回です。依頼と提供された情報で十分ならすぐにコマンドを提案してください。依頼されたコマンド自体を自動確認で実行したり、同じ確認を繰り返したりしないでください。拒否されたら質問を一つするかプレースホルダーを使ってください。",
   "llm.prompt.probes.disabled": "自動確認は利用できません。context_requestを返さず、必要なら質問を一つするかプレースホルダーを使ってください。",
   "error.ask.context_unavailable": "モデルが利用できない自動確認を繰り返しました。必要なローカル情報を依頼に含めてください。",
-  "cli.collecting_context": "ローカル情報を確認中"
+  "cli.collecting_context": "ローカル情報を確認中",
+  "error.cli.unknown_flag": "不明なオプションです: %s\n\n使用できるオプションは `%s --help` で確認してください。",
+  "error.cli.flag_value_required": "オプション %s には値が必要です。",
+  "error.cli.flag_value_invalid": "オプション %[2]s に値 %[1]q は使用できません。",
+  "error.cli.flag_invalid": "オプションを読み取れませんでした: %s",
+  "error.cli.arg_count": "`%s` には引数が %d 個必要ですが、%d 個指定されました。\n\n使い方: %s",
+  "error.cli.arg_required": "`%s` には引数が 1 つ以上必要です。\n\n使い方: %s"
 }

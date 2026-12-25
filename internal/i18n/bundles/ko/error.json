@@ -19,7 +19,7 @@
   "error.next_step.config": "`neoask onboard`를 실행해 neoask를 복구하거나 설정하세요.",
   "error.next_step.connection": "`neoask doctor`로 모델 연결 상태를 확인하세요.",
   "error.next_step.schema": "요청에 `--verbose`를 추가해 제공자 진단 정보를 확인하거나 `neoask model`로 다시 설정하세요.",
-  "error.next_step.safety": "`neoask safety status`로 네이티브 안전 엔진을 확인하세요.",
+  "error.next_step.safety": "`neoask safety status`로 내장 안전 검사 엔진을 확인하세요.",
   "error.next_step.execution": "명령 경로, 실행 권한, 작업 디렉터리를 확인한 뒤 다시 시도하세요.",
   "error.user_cancelled.default": "사용자가 작업을 취소했습니다.",
   "error.exit_status": "종료 코드 %d",
@@ -27,13 +27,12 @@
   "error.label.provider": "제공자: %s",
   "error.label.model": "모델: %s",
   "error.ask.proposal_failed": "명령 제안을 생성하지 못했습니다.\n\n원인: %s",
-  "error.ask.confirmation_failed": "확인 챌린지를 만들지 못했습니다.\n\n원인: %s",
-  "error.ask.context_probe_limit": "모델이 자동 컨텍스트 확인을 %d회보다 많이 요청했습니다. 필요한 정보를 사용자에게 질문해야 합니다.",
-  "error.ask.context_collection_failed": "실행환경 컨텍스트를 수집하지 못했습니다.\n\n원인: %s",
+  "error.ask.confirmation_failed": "확인 숫자를 만들지 못했습니다.\n\n원인: %s",
+  "error.ask.context_probe_limit": "모델이 자동 정보 확인을 %d회보다 많이 요청했습니다. 필요한 정보를 사용자에게 질문해야 합니다.",
+  "error.ask.context_collection_failed": "실행 환경 정보를 수집하지 못했습니다.\n\n원인: %s",
   "error.ask.stdin_read_failed": "stdin을 읽지 못했습니다.\n\n원인: %s",
-  "error.ask.history_append_failed": "실행 기록을 추가하지 못했습니다.\n\n원인: %s",
   "error.ask.execution_failed": "명령 실행에 실패했습니다.\n\n원인: %s",
   "error.ask.unknown_response_kind": "LLM이 지원하지 않는 응답 유형을 반환했습니다.",
   "error.ask.cwd_missing": "작업 디렉터리가 존재하지 않습니다: %s",
-  "error.ask.alternative_index_out_of_range": "선택한 대안의 인덱스가 범위를 벗어났습니다: %s"
+  "error.ask.alternative_index_out_of_range": "선택한 대안 번호가 올바르지 않습니다: %s"
 }

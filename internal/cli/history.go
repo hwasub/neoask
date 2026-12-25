@@ -35,7 +35,7 @@ func buildHistoryCommand(stdout, stderr io.Writer) *cobra.Command {
 		&cobra.Command{
 			Use:   "show <id>",
 			Short: i18n.T("cli.cmd.history.show.short"),
-			Args:  cobra.ExactArgs(1),
+			Args:  exactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return commands.RunHistoryShow(commands.HistoryOptions{}, args[0], stdout, stderr)
 			},

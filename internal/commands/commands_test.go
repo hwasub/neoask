@@ -696,7 +696,7 @@ func TestOnboardSwitchesLanguageAndPersistsSelection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ko", loaded.UI.Language)
 	assert.Contains(t, stdout.String(), "neoask에 오신 것을 환영합니다")
-	assert.Contains(t, stdout.String(), "온보딩 완료")
+	assert.Contains(t, stdout.String(), "설정을 마쳤습니다")
 }
 
 func TestModelProviderPromptShowsDisplayNameDefault(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/config"
+	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/llm"
 )
 
@@ -136,7 +137,7 @@ func (a *OpenAIAdapter) ValidateConfig(ctx context.Context, cfg config.ModelConf
 	}
 	return llm.ModelValidationResult{
 		OK:      true,
-		Message: fmt.Sprintf("Validated %s model %s.", cfg.Provider, cfg.Model),
+		Message: i18n.T("diagnostics.validated", cfg.Provider, cfg.Model),
 	}, nil
 }
 

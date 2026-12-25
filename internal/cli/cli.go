@@ -38,6 +38,7 @@ func buildRoot(stdout, stderr io.Writer) *cobra.Command {
 	root.SilenceErrors = true
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	root.SetFlagErrorFunc(flagError)
 
 	addAskFlags(root)
 	root.Args = cobra.ArbitraryArgs

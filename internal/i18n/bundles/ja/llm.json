@@ -2,15 +2,10 @@
   "llm.error.unknown_provider": "不明な LLM プロバイダです: %s",
   "llm.error.api_key_missing": "モデル API キーがありません。\n\n理由: %s が設定されていません。\n\n`neoask onboard` でプロバイダを設定してください。",
   "llm.error.schema_validation_failed": "%s",
-  "llm.error.schema_validation.detail_label": "スキーマ詳細: %s",
+  "llm.error.schema_validation.detail_label": "形式エラーの詳細: %s",
   "llm.error.stream_truncated": "完全な応答を組み立てる前に LLM ストリームが途切れました。",
   "llm.error.request_failed": "LLM リクエストに失敗しました。\n\n理由: %s",
   "llm.error.refused": "モデルがこのリクエストを拒否しました。\n\n表現を変えるか、`neoask model` で別のモデルを選択してください。",
   "llm.error.output_limit": "長さの上限に達したため、モデルの応答が途中で終わりました。\n\nリクエストまたは入力を短くして、もう一度お試しください。",
-  "llm.error.validation_failed": "モデル検証に失敗しました。\n\n理由: %s\n\n`neoask model` でプロバイダを設定してください。",
-  "llm.error.client_unsupported": "%s クライアントは対応するリクエストメソッドを提供していません。",
-  "llm.error.next_step.set_api_key": "API キー環境変数を設定するか、`neoask onboard` でプロバイダを構成してください。",
-  "llm.error.next_step.check_provider_status": "プロバイダのステータスページを確認して再試行してください。",
-  "llm.error.next_step.review_model_id": "`neoask model` とプロバイダの文書でモデル識別子を確認してください。",
-  "llm.error.next_step.update_neoask": "neoask を更新してください。プロバイダの応答形式が変わった可能性があります。"
+  "llm.error.validation_failed": "モデル検証に失敗しました。\n\n理由: %s\n\n`neoask model` でプロバイダを設定してください。"
 }

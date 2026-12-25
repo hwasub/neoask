@@ -3,5 +3,11 @@
   "llm.prompt.probes.remaining": "남은 자동 확인 횟수는 %d회입니다. 요청과 제공된 정보가 충분하면 바로 명령을 제안하세요. 사용자가 요청한 명령 자체를 자동 확인으로 실행하거나 같은 확인을 반복하지 마세요. 거부되면 하나의 질문을 하거나 플레이스홀더를 사용하세요.",
   "llm.prompt.probes.disabled": "자동 확인을 사용할 수 없습니다. context_request를 반환하지 마세요. 필요하면 질문 하나를 하거나 플레이스홀더를 사용하세요.",
   "error.ask.context_unavailable": "모델이 사용할 수 없는 자동 확인을 반복했습니다. 필요한 로컬 정보를 요청에 포함해 주세요.",
-  "cli.collecting_context": "로컬 정보 확인 중"
+  "cli.collecting_context": "로컬 정보 확인 중",
+  "error.cli.unknown_flag": "알 수 없는 옵션입니다: %s\n\n사용할 수 있는 옵션은 `%s --help`로 확인하세요.",
+  "error.cli.flag_value_required": "%s 옵션에는 값이 필요합니다.",
+  "error.cli.flag_value_invalid": "%[2]s 옵션에 %[1]q 값은 쓸 수 없습니다.",
+  "error.cli.flag_invalid": "옵션을 읽지 못했습니다: %s",
+  "error.cli.arg_count": "`%s`에는 인자 %d개가 필요하지만 %d개를 받았습니다.\n\n사용법: %s",
+  "error.cli.arg_required": "`%s`에는 인자가 하나 이상 필요합니다.\n\n사용법: %s"
 }

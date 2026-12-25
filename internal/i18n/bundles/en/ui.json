@@ -7,7 +7,6 @@
   "ui.shared.stdin_received": "stdin: %s received",
   "ui.shared.numeric_confirmation": "To run, complete the numeric confirmation challenge.",
   "ui.shared.pending_message": "Fill required values before the safety check.",
-
   "ui.shared.verdict.headline.allow": "Ready to run",
   "ui.shared.verdict.headline.warn": "Review before running",
   "ui.shared.verdict.headline.block": "Dangerous command",
@@ -15,7 +14,6 @@
   "ui.shared.verdict.headline.pending": "Values required",
   "ui.shared.verdict.frame.warn": "Warning — Run is available, but it is not the default.",
   "ui.shared.verdict.frame.block": "Blocked — Run is available only after numeric confirmation.",
-
   "ui.shared.decision.run": "Run",
   "ui.shared.decision.run_alternative": "Select alternative for review",
   "ui.shared.decision.fill_and_run": "Fill in values",
@@ -28,18 +26,15 @@
   "ui.shared.decision.follow_up_error": "Ask about this error",
   "ui.shared.decision.edit_retry": "Edit and review",
   "ui.shared.decision.close": "Close",
-
   "ui.shared.execution.completed": "Completed · exit code %s · %s",
   "ui.shared.execution.signal": "Stopped by %s · %s",
   "ui.shared.execution.failed": "Failed · exit code %s · %s",
-
   "ui.shared.confirmation.heading": "Really run this command?",
   "ui.shared.confirmation.warning": "This action may be destructive or irreversible.",
   "ui.shared.confirmation.target": "Approval code: <%s>",
   "ui.shared.confirmation.prompt": "Type the approval code or click the matching number:",
   "ui.shared.confirmation.prompt_typed": "Type the approval code:",
   "ui.shared.confirmation.mismatch": "That number did not match. Execution was not started.",
-
   "ui.shared.secret.detected": "%d suspected secret(s) were found before sending data to %s/%s.",
   "ui.shared.secret.redact_all": "Continue with all suspected secrets redacted",
   "ui.shared.secret.choose": "Choose suspected secrets to send once",
@@ -48,7 +43,6 @@
   "ui.shared.secret.confirm_heading": "Send suspected secret data?",
   "ui.shared.secret.confirm_warning": "Selected values will leave this process and be sent to the configured LLM provider for this request only.",
   "ui.shared.secret.confirm_subject": "Send %d selected value(s) to %s/%s",
-
   "ui.shared.context_probe.disabled": "Automatic context inspection is unavailable in this environment; ask the user for the missing information.",
   "ui.shared.context_probe.argv_only": "Automatic context inspection accepts only one placeholder-free argv command.",
   "ui.shared.context_probe.not_read_only": "Automatic context inspection accepts only commands known to read local, non-secret information.",
@@ -58,14 +52,12 @@
   "ui.shared.context_probe.execution_unavailable": "Automatic context inspection has no executor in this environment.",
   "ui.shared.context_probe.running": "Inspecting context %d/%d · %s",
   "ui.shared.context_probe.execution_failed": "Context inspection could not start: %s",
-
   "ui.report.badge.ok": "[OK]",
   "ui.report.badge.warn": "[WARN]",
   "ui.report.badge.fail": "[FAIL]",
   "ui.report.badge.skip": "[SKIP]",
   "ui.report.summary": "%d ok · %d warn · %d failed",
   "ui.report.summary_skipped": " · %d skipped",
-
   "ui.plain.section.input": "Input",
   "ui.plain.section.command": "Command",
   "ui.plain.section.why": "Why",
@@ -82,7 +74,6 @@
   "ui.plain.proposal.pending_label": "[PENDING]",
   "ui.plain.proposal.analyzing_message": "Checking command safety…",
   "ui.plain.proposal.stdin_truncated_suffix": " (truncated)",
-
   "ui.plain.safety.summary.allow": "No issues detected.",
   "ui.plain.safety.summary.error": "Safety checker failed",
   "ui.plain.safety.summary.findings_one": "%d finding",
@@ -93,7 +84,6 @@
   "ui.plain.safety.verdict.warn": "[WARN]",
   "ui.plain.safety.verdict.block": "[BLOCK]",
   "ui.plain.safety.verdict.error": "[ERROR]",
-
   "ui.plain.classification.summary.allow": "Native and LLM safety checks allow this command.",
   "ui.plain.classification.summary.warn": "Review the findings before running this command.",
   "ui.plain.classification.summary.block": "This dangerous command requires numeric confirmation before execution.",
@@ -104,7 +94,6 @@
   "ui.plain.classification.error": "Error: %s",
   "ui.plain.classification.policy_finding": "Policy: %s",
   "ui.plain.classification.error_notice": "neoask could not complete both mandatory safety checks.",
-
   "ui.plain.decision.message": "Run this command?",
   "ui.plain.decision.placeholder_message": "Fill command values?",
   "ui.plain.alternative.message": "Alternative command",
@@ -116,16 +105,13 @@
   "ui.plain.edit.unchanged_hint": "(Enter to keep unchanged)",
   "ui.plain.clarification.option_other": "Other",
   "ui.plain.follow_up.prompt": "Follow-up",
-
   "ui.plain.status.asking_model": "Asking model",
   "ui.plain.status.asking_safer_alternative": "Generating safer alternative",
   "ui.plain.status.checking_classification": "Checking safety",
-  "ui.plain.status.inspecting_context": "Inspecting context",
   "ui.plain.dry_run_notice": "(dry-run, not executed)",
   "ui.plain.dry_run_notice_with_verdict": "(dry-run, not executed · safety: %s)",
   "ui.plain.execution.failure_actions": "The command failed. What next?",
   "ui.plain.error.no_alternatives": "No alternative commands available.",
-
   "ui.plain.followup.safer_alternative_label": "Ask for safer alternative",
   "ui.plain.followup.edit_command_label": "Edit command:",
   "ui.plain.followup.fill_placeholders_label": "Fill placeholders:",
@@ -138,7 +124,6 @@
   "ui.plain.prompt.yes_no_default_no": "[y/N]",
   "ui.plain.prompt.yes_no_default_yes": "[Y/n]",
   "ui.plain.secret.selection_prompt": "Values to send once [numbers/all, Enter = redact all, q = cancel]:",
-
   "ui.rich.heading.values_required": "Values required",
   "ui.rich.heading.request": "Request",
   "ui.rich.heading.command": "Command",
@@ -163,9 +148,7 @@
   "ui.rich.label.original": "Original",
   "ui.rich.label.alternative": "Alternative",
   "ui.rich.label.edited": "✎ Edited: %s → %s",
-
   "ui.rich.policy.native_precedence": "Native findings cannot be relaxed by the LLM review.",
-
   "ui.rich.detail.hint": "[d] Details",
   "ui.rich.detail.heading": "Decision details",
   "ui.rich.detail.native": "Native check",
@@ -174,7 +157,6 @@
   "ui.rich.detail.rule": "Rule",
   "ui.rich.detail.reason": "Reason",
   "ui.rich.detail.remediation": "Remediation",
-
   "ui.rich.prompt.decision_title": "Next action",
   "ui.rich.prompt.placeholder_title": "Fill required values?",
   "ui.rich.prompt.alternative_title": "Alternative command",
@@ -187,7 +169,6 @@
   "ui.rich.prompt.failure_title": "Next action",
   "ui.rich.secret.title": "Suspected secret data",
   "ui.rich.secret.item_title": "Suspected value %d of %d",
-
   "ui.rich.help.choice": "↑↓/jk Move · hotkey Jump · Enter Select · Esc Cancel",
   "ui.rich.help.choice_details": "↑↓/jk Move · hotkey Jump · Enter Select · d Details · Esc Cancel",
   "ui.rich.help.choice_details_hide": "↑↓/jk Move · hotkey Jump · Enter Select · d Hide details · Esc Cancel",
@@ -199,10 +180,8 @@
   "ui.rich.choice.click_again": "click again to continue",
   "ui.rich.scroll.position": "↕ %d–%d of %d · wheel to scroll",
   "ui.rich.help.cancel_hint": "Esc/Ctrl+C: cancel",
-
   "ui.rich.confirmation.help": "Type + Enter or click the matching number · Esc Go back",
   "ui.rich.confirmation.help_typed": "Type + Enter · Esc Go back",
-
   "ui.rich.placeholder_form.heading": "Fill in values",
   "ui.rich.placeholder_form.error_required": "All values are required.",
   "ui.rich.placeholder_form.next_or_submit": "Enter: next/submit",

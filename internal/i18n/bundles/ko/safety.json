@@ -66,7 +66,7 @@
   "safety.native.rule.system_power.title": "시스템 종료 또는 재시작",
   "safety.native.rule.system_power.message": "컴퓨터를 종료하거나 다시 시작하거나 절전 상태로 바꿉니다.",
   "safety.native.rule.sudo_anything.title": "sudo 실행",
-  "safety.native.rule.sudo_anything.message": "상승된 권한으로 명령을 실행합니다.",
+  "safety.native.rule.sudo_anything.message": "관리자 권한으로 명령을 실행합니다.",
   "safety.native.rule.chmod_recursive.title": "재귀 chmod",
   "safety.native.rule.chmod_recursive.message": "권한을 재귀적으로 변경합니다.",
   "safety.native.rule.chown_recursive.title": "재귀 chown",
@@ -74,7 +74,7 @@
   "safety.native.rule.kill_9.title": "강제 종료",
   "safety.native.rule.kill_9.message": "프로세스를 강제로 종료합니다.",
   "safety.status.engine": "엔진: %s",
-  "safety.status.native_rule_count": "네이티브 규칙: %d개",
+  "safety.status.native_rule_count": "내장 규칙: %d개",
   "safety.error.empty_command": "검사할 명령을 입력하세요.",
   "safety.error.check_failed": "안전 검사에 실패했습니다.\n\n원인: %s"
 }

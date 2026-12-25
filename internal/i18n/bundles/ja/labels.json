@@ -1,0 +1,16 @@
+{
+  "ui.shared.risk.low": "低",
+  "ui.shared.risk.medium": "中",
+  "ui.shared.risk.high": "高",
+  "ui.shared.risk.critical": "重大",
+  "ui.shared.authorization.unknown": "不明",
+  "ui.shared.authorization.low": "低",
+  "ui.shared.authorization.medium": "中",
+  "ui.shared.authorization.high": "高",
+  "ui.shared.outcome.allow": "許可",
+  "ui.shared.outcome.deny": "拒否",
+  "ui.shared.verdict.label.allow": "許可",
+  "ui.shared.verdict.label.warn": "警告",
+  "ui.shared.verdict.label.block": "ブロック",
+  "ui.shared.verdict.label.error": "エラー"
+}

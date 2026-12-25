@@ -1,0 +1,16 @@
+{
+  "ui.shared.risk.low": "낮음",
+  "ui.shared.risk.medium": "보통",
+  "ui.shared.risk.high": "높음",
+  "ui.shared.risk.critical": "매우 높음",
+  "ui.shared.authorization.unknown": "확인 안 됨",
+  "ui.shared.authorization.low": "낮음",
+  "ui.shared.authorization.medium": "보통",
+  "ui.shared.authorization.high": "높음",
+  "ui.shared.outcome.allow": "허용",
+  "ui.shared.outcome.deny": "거부",
+  "ui.shared.verdict.label.allow": "허용",
+  "ui.shared.verdict.label.warn": "경고",
+  "ui.shared.verdict.label.block": "차단",
+  "ui.shared.verdict.label.error": "오류"
+}
