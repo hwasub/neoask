@@ -32,7 +32,13 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 curl -fsSL "$download_url/checksums.txt" -o "$tmp_dir/checksums.txt"
-curl -fsSL "$download_url/$artifact" -o "$tmp_dir/$artifact"
+# Releases before 0.6.1 have no compressed binaries.
+if grep -q "  $artifact\.gz\$" "$tmp_dir/checksums.txt" && command -v gzip >/dev/null 2>&1; then
+  curl -fsSL "$download_url/$artifact.gz" -o "$tmp_dir/$artifact.gz"
+  gzip -d "$tmp_dir/$artifact.gz"
+else
+  curl -fsSL "$download_url/$artifact" -o "$tmp_dir/$artifact"
+fi
 
 expected="$(grep "  $artifact\$" "$tmp_dir/checksums.txt" | awk '{print $1}')"
 if [ -z "$expected" ]; then

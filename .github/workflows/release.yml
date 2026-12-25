@@ -46,5 +46,11 @@ jobs:
             dist/neoask-linux-arm64
             dist/neoask-linux-x64-musl
             dist/neoask-windows-x64.exe
+            dist/neoask-darwin-arm64.gz
+            dist/neoask-darwin-x64.gz
+            dist/neoask-linux-x64.gz
+            dist/neoask-linux-arm64.gz
+            dist/neoask-linux-x64-musl.gz
+            dist/neoask-windows-x64.exe.gz
             dist/LICENSE
             dist/THIRD_PARTY_NOTICES.md

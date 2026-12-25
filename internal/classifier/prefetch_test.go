@@ -2,6 +2,8 @@ package classifier
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,11 +13,20 @@ import (
 
 type slowClassifier struct {
 	delay    time.Duration
+	mu       sync.Mutex
 	commands []string
 }
 
+func (s *slowClassifier) reviewed() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.commands)
+}
+
 func (s *slowClassifier) ClassifyCommand(ctx context.Context, input ReviewInput) Result {
+	s.mu.Lock()
 	s.commands = append(s.commands, input.Action.Command)
+	s.mu.Unlock()
 	result := Result{ActionKey: ActionKey(input), PolicyVersion: PolicyVersion, Verdict: VerdictAllow}
 	select {
 	case <-time.After(s.delay):
@@ -45,10 +56,10 @@ func TestPrefetcherHandsOutAPreparedReviewOnce(t *testing.T) {
 		assert.Equal(t, time.Second, time.Since(start))
 		assert.True(t, result.Matches(input))
 		assert.Equal(t, VerdictAllow, result.Verdict)
-		assert.Equal(t, []string{"ls"}, inner.commands)
+		assert.Equal(t, []string{"ls"}, inner.reviewed())
 
 		prefetcher.ClassifyCommand(t.Context(), input)
-		assert.Equal(t, []string{"ls", "ls"}, inner.commands, "asking again must review again")
+		assert.Equal(t, []string{"ls", "ls"}, inner.reviewed(), "asking again must review again")
 	})
 }
 
@@ -69,7 +80,7 @@ func TestPrefetcherNeverReusesAReviewOfSomethingElse(t *testing.T) {
 				result := prefetcher.ClassifyCommand(t.Context(), asked)
 				assert.True(t, result.Matches(asked))
 				assert.Equal(t, VerdictAllow, result.Verdict)
-				assert.Len(t, inner.commands, 2)
+				assert.Len(t, inner.reviewed(), 2)
 			})
 		})
 	}
@@ -88,7 +99,7 @@ func TestPrefetcherCancelsReplacedAndDroppedReviews(t *testing.T) {
 		prefetcher.Cancel()
 		synctest.Wait()
 		assert.Zero(t, time.Since(start), "both reviews must stop without running to the end")
-		assert.Equal(t, []string{"ls", "pwd"}, inner.commands)
+		assert.Equal(t, []string{"ls", "pwd"}, inner.reviewed())
 	})
 }
 

@@ -18,7 +18,7 @@ The LLM reviewer receives only:
 - the exact normalized action: command, execution mode, argv, cwd, OS, and shell;
 - the classification policy version.
 
-Generated explanations, context-probe output, other tool output, and native findings are not authorization evidence. Payload strings are treated as data rather than reviewer instructions. Suspected secrets are always redacted from the review request.
+The proposal model returns only the command text; neoask derives the execution mode and argv itself. Generated explanations, context-probe output, other tool output, and native findings are not authorization evidence. Payload strings are treated as data rather than reviewer instructions. Suspected secrets are always redacted from the review request.
 
 Every review returns exactly:
 
@@ -76,6 +76,8 @@ The native verdict is a floor: `warn` cannot become `allow`, and `block` cannot 
 ## Stale-result protection
 
 Classification results are bound to a SHA-256 action key covering the policy version (`v1`), all user evidence, and the exact action fields (`command`, `executionMode`, `program`, `args`, `cwd`, `os`, `shell`). Any edit, placeholder fill, alternative, clarification, follow-up, cwd change, or execution-plan change produces a new key and requires both classifiers to run again. A result with a mismatched key or policy version becomes `error` and cannot expose Run.
+
+When a provider streams its response, both classifiers start as soon as the command text is complete, while the rest of the proposal is still arriving. That early result is used at most once, and only if its action key equals the key of the validated final proposal. Otherwise it is cancelled and the command is classified normally. Commands with unfilled placeholders and clarification questions are not classified early.
 
 ## UI behavior
 

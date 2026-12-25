@@ -15,7 +15,9 @@ TARGETS := \
 	linux-x64-musl::linux:amd64 \
 	windows-x64:.exe:windows:amd64
 
-.PHONY: all build build-all clean test vet checksums smoke tidy
+BINARIES := neoask-darwin-arm64 neoask-darwin-x64 neoask-linux-x64 neoask-linux-arm64 neoask-linux-x64-musl neoask-windows-x64.exe
+
+.PHONY: all build build-all compress clean test vet checksums release smoke tidy
 
 all: build
 
@@ -30,10 +32,11 @@ build-all: $(BIN_DIR)
 		CGO_ENABLED=0 GOOS=$$goos GOARCH=$$goarch go build -trimpath -ldflags '$(LDFLAGS)' -o "$$out" $(PKG_MAIN); \
 	done
 
-checksums: build-all
-	cd $(BIN_DIR) && \
-		sha256sum neoask-darwin-arm64 neoask-darwin-x64 neoask-linux-x64 neoask-linux-arm64 neoask-linux-x64-musl neoask-windows-x64.exe \
-		> checksums.txt
+compress: build-all
+	cd $(BIN_DIR) && printf '%s\n' $(BINARIES) | xargs -P 4 -n 1 gzip -9nkf
+
+checksums: compress
+	cd $(BIN_DIR) && sha256sum $(BINARIES) $(BINARIES:=.gz) > checksums.txt
 
 release: clean checksums
 	cp LICENSE $(BIN_DIR)/LICENSE

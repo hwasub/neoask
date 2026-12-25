@@ -41,13 +41,14 @@ If a change doesn't serve that loop, it is out of scope.
 | Vet | `go vet ./...` |
 | CLI parsing | `github.com/spf13/cobra` |
 | Plain prompts | `bufio.Scanner` (model setup, plain UI fallback) |
-| Rich TTY UI | `charmbracelet/bubbletea` + `bubbles` + `lipgloss` |
+| Rich TTY UI | `charm.land/bubbletea/v2` + `bubbles/v2` + `lipgloss/v2`, colors downsampled by `charmbracelet/colorprofile` |
 | JSON Schema validation | `github.com/santhosh-tekuri/jsonschema/v6` |
 | Subprocess | `os/exec` (injected via `ask.Runtime.Execute` / `ExecuteContextProbe` and `runctx.ExecFunc` in tests) |
+| Command output | `github.com/creack/pty` on Unix, so captured commands keep their colors |
 | LLM HTTP | hand-rolled `net/http` (no `openai-go`, no `anthropic-sdk-go`) |
 | IDs | `github.com/google/uuid` |
 | Test helpers | `github.com/stretchr/testify` (the only mocking helper) |
-| Distribution | `make build-all` cross-compiles six static binaries |
+| Distribution | `make build-all` cross-compiles six static binaries; `make release` adds a `.gz` of each |
 
 **Do not introduce new dependencies casually.** Go stdlib first; if you genuinely need a new module, justify it in the PR description and run `go mod tidy`.
 
@@ -63,7 +64,7 @@ These are locked. Do not relitigate without maintainer approval.
 
 - **Default LLM provider:** `openai-compatible` pointed at OpenRouter. Environment-based setup reads `OPENROUTER_API_KEY` and (optionally) `OPENROUTER_API_MODEL`. Interactive `onboard` / `model` setup accepts a hidden API-key prompt and may persist the key in the 0600 config file. `BaseURL = https://openrouter.ai/api/v1`.
 - **License:** Apache-2.0 for neoask.
-- **Distribution names:** the six release binaries (`neoask-darwin-arm64`, `neoask-darwin-x64`, `neoask-linux-x64`, `neoask-linux-arm64`, `neoask-linux-x64-musl`, `neoask-windows-x64.exe`) are pinned because `install.sh` / `install.ps1` resolve them by exact filename.
+- **Distribution names:** the six release binaries (`neoask-darwin-arm64`, `neoask-darwin-x64`, `neoask-linux-x64`, `neoask-linux-arm64`, `neoask-linux-x64-musl`, `neoask-windows-x64.exe`) are pinned because `install.sh` / `install.ps1` resolve them by exact filename. Each has a compressed `<name>.gz` that the installers prefer; keep publishing the plain binaries too.
 
 ---
 
@@ -115,7 +116,7 @@ internal/
 This is the most important section. Every change must satisfy all of it.
 
 - **Every** concrete model-generated command goes through both `safety.SafetyEngine.CheckCommand` and the prompt-aware LLM reviewer before execution. There is no allowlist or shortcut.
-- **Edited, alternative, follow-up, placeholder-resolved, cwd-changed, and execution-plan-changed commands are re-classified.** Previous results are only reusable when the exact action fingerprint and user-evidence fingerprint still match.
+- **Edited, alternative, follow-up, placeholder-resolved, cwd-changed, and execution-plan-changed commands are re-classified.** Previous results are only reusable when the exact action fingerprint and user-evidence fingerprint still match. `classifier.Prefetcher` relies on this: it reviews a streamed command early and hands the result out once, for the same `ActionKey` only.
 - A `block` verdict keeps `Run` available but never as the default. Selecting it requires a randomized three-number challenge before execution. Typing the target or clicking its exact button in rich mode approves; challenge values are never persisted. There is no flag or non-interactive shortcut.
 - A `warn` verdict keeps `Run` available but it is **not** the default selection.
 - The proposal LLM is never the source of truth for safety. The `CommandProposal` struct (and its JSON Schema) does not contain risk fields, and the proposal system prompt forbids the model from emitting them.
@@ -134,6 +135,8 @@ This is the most important section. Every change must satisfy all of it.
 The `CommandProposal`, `AnswerResponse`, and `ContextRequest` shapes are wire contracts with the LLM. Touching them is a deliberate, paired change.
 
 - Define / update the Go struct **and** the JSON Schema **and** the validator before writing the adapter or UI that consumes the new field.
+- Never ask the model for a value neoask computes or ignores. `ExecutionMode` and `Argv` on `CommandProposal` are local fields outside the schema; show a proposal to the model only through `llm.ProposalForPrompt`.
+- Encode prompt payloads with `llm.EncodePromptJSON`. It drops indentation but keeps one field per line, because some secret patterns run to the end of a line.
 - All LLM responses are validated by `santhosh-tekuri/jsonschema/v6` *even when a provider claims to enforce a schema* — provider-side schemas drift, and OpenAI-compatible servers may not honor them.
 - Validators are compiled once at startup (`sync.Once`) and reused; treat them as immutable.
 - Placeholder rules: `<PLACEHOLDER>` tokens never get safety-checked or executed until they're filled. Don't quote tokens in the proposed command — neoask quotes the entered values.
@@ -161,7 +164,7 @@ The `CommandProposal`, `AnswerResponse`, and `ContextRequest` shapes are wire co
 ## 8. Subprocess execution
 
 - `shell.PlanExecution` parses the command with `mvdan.cc/sh`. It picks argv mode only for a single simple command whose words need no expansion and whose program is not a shell builtin. Everything else (operators, globs, `~`, variables, assignments, several lines, `cd`) runs in the user's shell. The text that was classified is always the text that runs.
-- Stream stdio for executions and persist only bounded previews to history (default 8 KB each, configurable in `history`). Programs that `shell.NeedsTerminal` recognizes (editors, pagers, REPLs, `ssh`, `docker run -it`) get the real terminal and have no preview.
+- Stream stdio for executions and persist only bounded previews to history (default 8 KB each, configurable in `history`). Programs that `shell.NeedsTerminal` recognizes (editors, pagers, REPLs, `ssh`, `docker run -it`) get the real terminal and have no preview. Other commands write to a pseudo-terminal of the same size when the output is a terminal and color is enabled; `*PAGER` is then set to `cat`. Windows, redirected output and probes use pipes.
 - Context probes are the exception to streaming: attach empty stdin, discard live stdout/stderr, retain at most 8 KB per stream in memory for the next prompt, and redact before history or logs.
 - If the rich TTY UI is active, `tea.Quit` must release the alternate screen before the child process starts. No bubbletea frame may remain live while the child owns stdin/stdout/stderr.
 - Use `exec.CommandContext` so timeouts cancel cleanly. Probes run in their own process group, which is killed as a whole on timeout. A background process that keeps the output pipe open must not hold up a finished command.
@@ -203,8 +206,11 @@ Otherwise rich mode runs (bubbletea). The rich UI must:
 - Keep `Run` as the default only for `allow`; non-default for `warn` and `block` (default is `Ask for safer alternative`); absent for `error` (default is `Retry safety check`). High-risk and `block` runs require the three-number challenge, with exact-number mouse clicks supported in rich mode. Keep `Edit`, `Ask for safer alternative` (except on `error`), and `Ask a follow-up` available for every nonterminal classification result.
 - Render answer mode without execution prompts.
 - Fall back to plain output if rich UI initialization fails.
-- Resolve `ui.language = auto|en|ko|ja` before Cobra command construction; `auto` checks `LC_ALL`, then `LC_MESSAGES`, then `LANG`, and falls back to English.
+- Resolve `ui.language = auto|en|ko|ja` before Cobra command construction; `auto` checks `LC_ALL`, then `LC_MESSAGES`, then `LANG`, then the Windows display language, and falls back to English.
 - Treat `ui.mouse = auto|on|off` as presentation only. `off` disables mouse reporting and AltScreen prompts but never changes available decisions or confirmation strength.
+- Take colors only from `internal/ui/rich/theme`. They must stay readable on dark and light backgrounds; a contrast test enforces this. Write styled text through `ui.ColorWriter`.
+- Measure and cut text by display width (`x/ansi`), never by bytes or runes, and wrap instead of clipping a command or a warning.
+- Text inputs use the real terminal cursor, so an input method composes Korean and Japanese in the right place. Resolve hotkeys through `decision.LatinKeys` so they work in a Hangul layout.
 - Keep keyboard operation complete when mouse input is enabled or disabled. Action hotkeys move the cursor; Enter selects. Mouse hover moves the cursor, and WARN/BLOCK Run needs a second click before the unchanged numeric gate.
 
 Plain renderers live in `internal/ui/plain/`; rich renderers in `internal/ui/rich/` and `internal/ui/rich/screens/`. The rich code never duplicates business logic from `internal/ask` — it consumes the same flow.
@@ -221,7 +227,7 @@ Plain renderers live in `internal/ui/plain/`; rich renderers in `internal/ui/ric
 - Every native safety rule must have at least one positive fixture and one near-miss negative fixture under `internal/safety/testdata/native/`. The native safety test suite must verify that the normalization pipeline preserves quoted strings, leaves `#` characters intact, and joins `\\\n` line continuations.
 - Hermetic tests: any test that reads env vars uses `llm.MapEnv{...}`; any test that writes files uses `t.TempDir()`. Don't mutate `$HOME` or the real config.
 - CI runs the suite on Linux, macOS and Windows. Use commands that plan the same way everywhere (`git status`, not `ls`) unless the test is about one platform.
-- Use `teatest` (from `charmbracelet/x/exp/teatest`) for bubbletea screen tests where snapshotting is useful, but the snapshot is not the contract — the assertion is.
+- Use `teatest` (from `charmbracelet/x/exp/teatest/v2`) for bubbletea screen tests where snapshotting is useful, but the snapshot is not the contract — the assertion is.
 
 ---
 

@@ -3,7 +3,8 @@
 #
 # Replaces scripts/release.ts. Builds all six cross-platform binaries, copies
 # LICENSE + THIRD_PARTY_NOTICES.md into dist/, and verifies every artifact
-# exists and is non-empty before printing success.
+# exists and is non-empty before printing success. Each binary is also
+# published gzip-compressed, which is what the installers download.
 #
 # Usage:
 #   scripts/release.sh [version]
@@ -43,6 +44,12 @@ required_artifacts=(
   "neoask-linux-arm64"
   "neoask-linux-x64-musl"
   "neoask-windows-x64.exe"
+  "neoask-darwin-arm64.gz"
+  "neoask-darwin-x64.gz"
+  "neoask-linux-x64.gz"
+  "neoask-linux-arm64.gz"
+  "neoask-linux-x64-musl.gz"
+  "neoask-windows-x64.exe.gz"
   "checksums.txt"
   "LICENSE"
   "THIRD_PARTY_NOTICES.md"

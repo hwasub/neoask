@@ -149,7 +149,7 @@
   "ui.rich.label.alternative": "대안",
   "ui.rich.label.edited": "✎ 수정됨: %s → %s",
   "ui.rich.policy.native_precedence": "LLM 검토는 내장 규칙이 찾은 내용을 완화할 수 없습니다.",
-  "ui.rich.detail.hint": "[d] 상세 보기",
+  "ui.rich.detail.hint": "[d] 상세 정보",
   "ui.rich.detail.heading": "판정 상세",
   "ui.rich.detail.native": "내장 규칙 검사",
   "ui.rich.detail.llm": "LLM 의도 검토",
