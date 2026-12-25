@@ -52,6 +52,9 @@ type Options struct {
 	MaxStderrPreviewBytes int
 	InstallSigintHandler  bool
 	RetainRawPreview      bool
+	// KeepColor lets the command see a terminal when its output goes to one, so
+	// it keeps its colors and layout. The output is still captured.
+	KeepColor bool
 	// Isolated runs the command in its own process group, so that a timeout or
 	// cancellation also ends the processes it started.
 	Isolated bool
@@ -108,16 +111,19 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 	}
 
 	needsTerminal := shell.NeedsTerminal(proposal.Command)
-	stdout, err := openOutput(opts.Stdout, opts.MaxStdoutPreviewBytes, needsTerminal)
+	stdout, err := openOutput(opts.Stdout, opts.MaxStdoutPreviewBytes, needsTerminal, opts.KeepColor)
 	if err != nil {
 		return nil, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
 	}
-	stderr, err := openOutput(opts.Stderr, opts.MaxStderrPreviewBytes, needsTerminal)
+	stderr, err := openOutput(opts.Stderr, opts.MaxStderrPreviewBytes, needsTerminal, opts.KeepColor)
 	if err != nil {
 		stdout.abandon()
 		return nil, apperrors.Execution("error.ask.execution_failed", err.Error()).WithCause(err)
 	}
 	cmd.Stdout, cmd.Stderr = stdout.child, stderr.child
+	if stdout.terminal != nil {
+		cmd.Env = withoutPager(cmd.Environ())
+	}
 
 	if err := cmd.Start(); err != nil {
 		stdout.abandon()
@@ -202,6 +208,19 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 		}
 	}
 	return result, nil
+}
+
+// withoutPager keeps programs that page their output for a terminal from
+// waiting for a key press in the middle of a command.
+func withoutPager(env []string) []string {
+	out := make([]string, 0, len(env)+2)
+	for _, entry := range env {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasSuffix(name, "PAGER") {
+			entry = name + "=cat"
+		}
+		out = append(out, entry)
+	}
+	return append(out, "PAGER=cat", "GIT_PAGER=cat")
 }
 
 func buildCommand(ctx context.Context, proposal *llm.CommandProposal, opts Options) (*exec.Cmd, error) {

@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 
+	"github.com/charmbracelet/colorprofile"
 	"github.com/spf13/cobra"
 
 	"github.com/hwasub/neoask/internal/ask"
@@ -174,7 +175,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		ErrorOutput:          stderr,
 		PromptIO:             promptIO,
 		AppendHistory:        appendHistoryFn(cfg),
-		Execute:              executeFn(cfg, input.reader),
+		Execute:              executeFn(cfg, input.reader, ui.ColorProfile(cfg.UI.Color, env, os.Stdout) > colorprofile.ASCII),
 		RefreshContext:       refreshContext,
 		SecretDisclosureGate: secretDisclosureGate,
 		AutoContextEnabled:   cfg.Context.Enabled && !options.DryRun && uiOpts.Interactive(),
@@ -330,13 +331,14 @@ func appendHistoryFn(cfg config.Config) func(history.Entry) error {
 	}
 }
 
-func executeFn(cfg config.Config, stdin io.Reader) func(context.Context, *llm.CommandProposal) (*executor.ExecutionResult, error) {
+func executeFn(cfg config.Config, stdin io.Reader, keepColor bool) func(context.Context, *llm.CommandProposal) (*executor.ExecutionResult, error) {
 	return func(ctx context.Context, p *llm.CommandProposal) (*executor.ExecutionResult, error) {
 		return executor.ExecuteCommand(ctx, p, executor.Options{
 			MaxStdoutPreviewBytes: cfg.History.MaxStdoutPreviewBytes,
 			MaxStderrPreviewBytes: cfg.History.MaxStderrPreviewBytes,
 			InstallSigintHandler:  true,
 			Stdin:                 stdin,
+			KeepColor:             keepColor,
 		})
 	}
 }
