@@ -1,9 +1,11 @@
 package screens
 
 import (
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"strings"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/ui/rich/theme"
@@ -27,15 +29,15 @@ type PlaceholderFormModel struct {
 	cancel    bool
 	back      bool
 	submitted bool
+	width     int
 }
 
 // NewPlaceholderFormModel constructs a model with a textinput per field.
 func NewPlaceholderFormModel(header string, fields []PlaceholderField) PlaceholderFormModel {
 	inputs := make([]textinput.Model, len(fields))
 	for i, f := range fields {
-		ti := textinput.New()
+		ti := newInput(1024)
 		ti.SetValue(f.Default)
-		ti.CharLimit = 1024
 		if i == 0 {
 			ti.Focus()
 		}
@@ -46,7 +48,7 @@ func NewPlaceholderFormModel(header string, fields []PlaceholderField) Placehold
 
 func (m PlaceholderFormModel) Back() bool { return m.back }
 
-func (m PlaceholderFormModel) Init() tea.Cmd { return textinput.Blink }
+func (m PlaceholderFormModel) Init() tea.Cmd { return nil }
 
 // Cancelled reports whether the user aborted the form.
 func (m PlaceholderFormModel) Cancelled() bool { return m.cancel }
@@ -77,7 +79,14 @@ func (m *PlaceholderFormModel) retreat() {
 }
 
 func (m PlaceholderFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if k, ok := msg.(tea.KeyMsg); ok {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width = size.Width
+		for i := range m.inputs {
+			fitInput(&m.inputs[i], m.width-2*inputBoxInset)
+		}
+		return m, nil
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok {
 		switch k.String() {
 		case "ctrl+c", "esc":
 			m.back = k.String() == "esc"
@@ -138,13 +147,17 @@ func (m PlaceholderFormModel) allFieldsFilled() bool {
 	return true
 }
 
-func (m PlaceholderFormModel) View() string {
+// inputBoxInset is the border plus padding on each side of a value.
+const inputBoxInset = 2
+
+func (m PlaceholderFormModel) View() tea.View {
+	inputRow := 0
 	parts := []string{}
 	if m.header != "" {
 		parts = append(parts, m.header)
 	}
 	parts = append(parts,
-		lipgloss.NewStyle().Foreground(theme.Accent).Bold(true).Render(i18n.T("ui.rich.placeholder_form.heading")),
+		lipgloss.NewStyle().Foreground(theme.Accent).Bold(true).Render(wrap(i18n.T("ui.rich.placeholder_form.heading"), m.width)),
 	)
 	for i, f := range m.fields {
 		isFocused := i == m.focused
@@ -157,7 +170,7 @@ func (m PlaceholderFormModel) View() string {
 		desc := f.Description
 		header := nameStyle.Render("<" + f.Name + ">")
 		if desc != "" {
-			header += "  " + lipgloss.NewStyle().Foreground(theme.Muted).Render(desc)
+			header = wrap(header+"  "+lipgloss.NewStyle().Foreground(theme.Muted).Render(desc), m.width)
 		}
 		borderColor := theme.Muted
 		if isFocused {
@@ -172,13 +185,19 @@ func (m PlaceholderFormModel) View() string {
 			BorderForeground(borderColor).
 			Padding(0, 1).
 			Render(m.inputs[i].View())
-		parts = append(parts, "", header, box)
+		parts = append(parts, "", header)
+		if isFocused {
+			inputRow = lipgloss.Height(strings.Join(parts, "\n")) + 1
+		}
+		parts = append(parts, box)
 	}
 	if m.showError {
-		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Block).Render(i18n.T("ui.rich.placeholder_form.error_required")))
+		parts = append(parts, lipgloss.NewStyle().Foreground(theme.Block).Render(wrap(i18n.T("ui.rich.placeholder_form.error_required"), m.width)))
 	}
 	footer := lipgloss.NewStyle().Foreground(theme.Allow).Render(i18n.T("ui.rich.placeholder_form.next_or_submit")) +
 		lipgloss.NewStyle().Foreground(theme.Muted).Render("  "+i18n.T("ui.rich.placeholder_form.help_keys"))
-	parts = append(parts, "", footer)
-	return lipgloss.JoinVertical(lipgloss.Left, parts...) + "\n"
+	parts = append(parts, "", wrap(footer, m.width))
+	view := screenView(strings.Join(parts, "\n"), false)
+	view.Cursor = inputCursor(m.inputs[m.focused], inputBoxInset, inputRow)
+	return view
 }

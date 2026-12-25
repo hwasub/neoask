@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/hwasub/neoask/internal/i18n"
+	decisionpolicy "github.com/hwasub/neoask/internal/ui/decision"
 )
 
 // SelectOption renders a numbered list on out and reads a selection from the
@@ -52,7 +53,7 @@ func ConfirmYesNo(scanner *bufio.Scanner, out io.Writer, label string, def bool)
 		if !scanner.Scan() {
 			return def
 		}
-		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+		switch decisionpolicy.LatinKeys(strings.TrimSpace(scanner.Text())) {
 		case "":
 			return def
 		case "y", "yes":

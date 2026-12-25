@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -110,13 +111,13 @@ func TestAlternativeActionsByKeyboardAndMouse(t *testing.T) {
 	view := decisionView(decisionChoices(result, policy), index)
 	menu := screens.NewChoiceModel("", "title", view).WithCursor(index)
 	for key, action := range map[string]ask.DecisionType{"c": decisionpolicy.Copy, "b": ask.DecisionBack, "s": ask.DecisionSaferAlternative, "f": ask.DecisionFollowUp} {
-		updated, cmd := menu.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		updated, cmd := menu.Update(tea.KeyPressMsg{Text: key})
 		require.Nil(t, cmd)
-		selected, cmd := updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		selected, cmd := updated.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		require.NotNil(t, cmd)
 		row := selected.(screens.ChoiceModel).SelectedIndex()
 		require.Equal(t, action, policy[row].Value)
-		clicked, cmd := menu.Update(tea.MouseMsg{X: 2, Y: row + 1, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+		clicked, cmd := menu.Update(tea.MouseClickMsg{X: 2, Y: row + 1, Button: tea.MouseLeft})
 		require.NotNil(t, cmd)
 		require.Equal(t, row, clicked.(screens.ChoiceModel).SelectedIndex())
 	}
@@ -135,7 +136,7 @@ func TestDecisionContentPrioritizesActionAfterResize(t *testing.T) {
 		})
 		for _, height := range []int{16, 24} {
 			sized, _ := menu.Update(tea.WindowSizeMsg{Width: 80, Height: height})
-			view := sized.View()
+			view := ansi.Strip(sized.View().Content)
 			require.Contains(t, view, proposal.Command)
 			_, headline := verdictPresentation(verdict)
 			require.Contains(t, view, headline)
@@ -149,7 +150,7 @@ func TestDecisionContentPrioritizesActionAfterResize(t *testing.T) {
 		}
 		proposal.Command = "ls -d " + strings.Repeat("한글 ", 16) + " END"
 		resized, _ := menu.Update(tea.WindowSizeMsg{Width: 52, Height: 24})
-		require.Contains(t, resized.View(), "END")
-		require.LessOrEqual(t, lipgloss.Width(resized.View()), 52)
+		require.Contains(t, ansi.Strip(resized.View().Content), "END")
+		require.LessOrEqual(t, lipgloss.Width(ansi.Strip(resized.View().Content)), 52)
 	}
 }

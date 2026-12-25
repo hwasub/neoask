@@ -3,7 +3,7 @@ package ui
 import (
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/hwasub/neoask/internal/i18n"
 	"github.com/hwasub/neoask/internal/ui/rich/theme"

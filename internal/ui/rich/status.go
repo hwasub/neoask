@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/hwasub/neoask/internal/ui/plain"
 	"github.com/hwasub/neoask/internal/ui/rich/theme"

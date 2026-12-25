@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 
 	"github.com/hwasub/neoask/internal/ask"
@@ -33,7 +34,7 @@ func TestRenderProposalUsesSingleColumnDecisionSheet(t *testing.T) {
 		Verdict: safety.VerdictAllow,
 		Source:  "native",
 	})
-	out := RenderProposal(120, "list files", sampleProposal(), result, nil, nil)
+	out := ansi.Strip(RenderProposal(120, "list files", sampleProposal(), result, nil, nil))
 
 	require.Contains(t, out, "neoask")
 	require.Contains(t, out, "❯ ls -la | sort")
@@ -52,18 +53,18 @@ func TestRenderProposalWarnExplainsNativePrecedence(t *testing.T) {
 			{RuleID: "find_exec", Severity: safety.SeverityMedium, Message: "find -exec invokes another command"},
 		},
 	})
-	out := RenderProposal(120, "list files", sampleProposal(), result, nil, nil)
+	out := ansi.Strip(RenderProposal(120, "list files", sampleProposal(), result, nil, nil))
 
 	require.Contains(t, out, "▲ "+i18n.T("ui.shared.verdict.headline.warn"))
 	require.Contains(t, out, "native warn · llm allow · auth medium")
 	require.Contains(t, out, "find -exec invokes another command")
 	require.NotContains(t, out, i18n.T("ui.rich.policy.native_precedence"))
-	require.Contains(t, RenderClassificationDetails(120, result), i18n.T("ui.rich.policy.native_precedence"))
+	require.Contains(t, ansi.Strip(RenderClassificationDetails(120, result)), i18n.T("ui.rich.policy.native_precedence"))
 }
 
 func TestRenderProposalBlockShowsBlockNotice(t *testing.T) {
 	result := richClassification(classifier.VerdictBlock, safety.SafetyCheckResult{Verdict: safety.VerdictBlock})
-	out := RenderProposal(100, "remove files", sampleProposal(), result, nil, nil)
+	out := ansi.Strip(RenderProposal(100, "remove files", sampleProposal(), result, nil, nil))
 
 	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.block"))
 	require.Contains(t, out, i18n.T("ui.shared.verdict.frame.block"))
@@ -75,7 +76,7 @@ func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {
 		Verdict:  safety.VerdictWarn,
 		Findings: []safety.SafetyFinding{{RuleID: "find_exec", Severity: safety.SeverityMedium, Message: "find -exec invokes du"}},
 	})
-	out := RenderDecisionSummary(72, result, false)
+	out := ansi.Strip(RenderDecisionSummary(72, result, false))
 
 	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.warn"))
 	require.Contains(t, out, "find -exec invokes du")
@@ -85,8 +86,8 @@ func TestNarrowDecisionSummaryDefersEngineMetricsToDetails(t *testing.T) {
 
 func TestAlternativeAndEditPresentationsKeepTheNewCommandPrimary(t *testing.T) {
 	proposal := sampleProposal()
-	alternative := RenderProposalPreview(100, "find large files", proposal, nil, nil, &ask.CommandChange{Kind: "alternative", PreviousCommand: "find . -exec du {} +"})
-	edited := RenderProposalPreview(100, "list files", proposal, nil, nil, &ask.CommandChange{Kind: "edit", PreviousCommand: "ls"})
+	alternative := ansi.Strip(RenderProposalPreview(100, "find large files", proposal, nil, nil, &ask.CommandChange{Kind: "alternative", PreviousCommand: "find . -exec du {} +"}))
+	edited := ansi.Strip(RenderProposalPreview(100, "list files", proposal, nil, nil, &ask.CommandChange{Kind: "edit", PreviousCommand: "ls"}))
 
 	require.Contains(t, alternative, i18n.T("ui.rich.label.original"))
 	require.Contains(t, alternative, "✕ find . -exec du {} +")
@@ -98,9 +99,9 @@ func TestRenderExecutionResultShowsCompactOutcome(t *testing.T) {
 	start := time.Date(2026, 7, 17, 12, 0, 0, 0, time.UTC)
 	end := start.Add(1200 * time.Millisecond)
 	exitCode := 0
-	out := RenderExecutionResult(100, &executor.ExecutionResult{
+	out := ansi.Strip(RenderExecutionResult(100, &executor.ExecutionResult{
 		ExitCode: &exitCode, StartedAt: start.Format(time.RFC3339Nano), EndedAt: end.Format(time.RFC3339Nano),
-	})
+	}))
 
 	require.Contains(t, out, "●")
 	require.Contains(t, out, "Completed · exit code 0 · 1.2s")
@@ -115,7 +116,7 @@ func TestRenderProposalStaysWithinTerminalWidth(t *testing.T) {
 
 	for _, width := range []int{60, 80, 100, 120, 160} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
-			out := RenderProposal(width, "현재 폴더의 파일목록보기", proposal, result, nil, nil)
+			out := ansi.Strip(RenderProposal(width, "현재 폴더의 파일목록보기", proposal, result, nil, nil))
 			for _, line := range strings.Split(out, "\n") {
 				require.LessOrEqual(t, lipgloss.Width(line), width)
 			}
@@ -130,7 +131,7 @@ func TestKoreanRenderStaysWithinTerminalWidth(t *testing.T) {
 	proposal.Explanation = strings.Repeat("현재 디렉터리를 안전하게 확인합니다. ", 5)
 	result := richClassification(classifier.VerdictWarn, safety.SafetyCheckResult{Verdict: safety.VerdictWarn})
 
-	out := RenderProposal(60, "현재 폴더에서 큰 파일을 찾아줘", proposal, result, nil, nil)
+	out := ansi.Strip(RenderProposal(60, "현재 폴더에서 큰 파일을 찾아줘", proposal, result, nil, nil))
 	for _, line := range strings.Split(out, "\n") {
 		require.LessOrEqual(t, lipgloss.Width(line), 60)
 	}
@@ -142,8 +143,8 @@ func TestAllowSummaryDefersRationaleToDetails(t *testing.T) {
 	result := richClassification(classifier.VerdictAllow, safety.SafetyCheckResult{Verdict: safety.VerdictAllow})
 	result.LLM.Rationale = strings.Repeat("read-only rationale ", 18) + "decisive ending"
 
-	summary := RenderDecisionSummary(100, result, false)
-	details := RenderClassificationDetails(100, result)
+	summary := ansi.Strip(RenderDecisionSummary(100, result, false))
+	details := ansi.Strip(RenderClassificationDetails(100, result))
 
 	require.NotContains(t, summary, "read-only rationale")
 	require.NotContains(t, summary, "decisive ending")
@@ -157,7 +158,7 @@ func TestAllowSummaryDefersRationaleToDetails(t *testing.T) {
 func TestPendingPlaceholderHasNoSafetyVerdict(t *testing.T) {
 	proposal := sampleProposal()
 	proposal.Command = "git clone <REPO_URL>"
-	out := RenderProposal(80, "clone", proposal, nil, nil, nil)
+	out := ansi.Strip(RenderProposal(80, "clone", proposal, nil, nil, nil))
 
 	require.Contains(t, out, "<REPO_URL>")
 	require.Contains(t, out, i18n.T("ui.shared.verdict.headline.pending"))
@@ -176,7 +177,19 @@ func richClassification(verdict classifier.Verdict, native safety.SafetyCheckRes
 }
 
 func TestExecutionStatusShowsSignal(t *testing.T) {
-	out := RenderExecutionResult(80, &executor.ExecutionResult{Signal: "SIGINT"})
+	out := ansi.Strip(RenderExecutionResult(80, &executor.ExecutionResult{Signal: "SIGINT"}))
 	require.Contains(t, out, "Stopped by SIGINT")
 	require.NotContains(t, out, "exit code")
+}
+
+func TestCompactTextGivesEveryLanguageTheSameSpace(t *testing.T) {
+	korean := compactText(strings.Repeat("이 명령은 파일을 삭제합니다 ", 40), 220)
+	english := compactText(strings.Repeat("this command removes files ", 40), 220)
+	require.InDelta(t, ansi.StringWidth(english), ansi.StringWidth(korean), 2)
+	require.True(t, strings.HasSuffix(korean, "…"))
+	require.Equal(t, "짧은 설명", compactText("짧은 설명", 220))
+}
+
+func TestPrimaryTextUsesTheTerminalForeground(t *testing.T) {
+	require.Equal(t, "ls -la", RenderCommand("ls -la"))
 }

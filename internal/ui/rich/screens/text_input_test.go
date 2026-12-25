@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/exp/teatest"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/exp/teatest/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,7 +16,7 @@ func TestTextInputAcceptsMultiCharInput(t *testing.T) {
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
 
 	tm.Type("ls -la /tmp")
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(2*time.Second))
 
 	final := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(TextInputModel)
@@ -30,7 +30,7 @@ func TestTextInputCtrlCCancels(t *testing.T) {
 	model := NewTextInputModel("", "Edit", "", "ls", "Submit", false)
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
+	tm.Send(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
 
 	final := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(TextInputModel)
@@ -43,10 +43,10 @@ func TestTextInputEmptyDisallowed(t *testing.T) {
 	model := NewTextInputModel("", "Edit", "", "", "Submit", false)
 	tm := teatest.NewTestModel(t, model, teatest.WithInitialTermSize(80, 24))
 
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// Should still be running. Type something then submit.
 	tm.Type("ok")
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
 	tm.WaitFinished(t, teatest.WithFinalTimeout(time.Second))
 
 	final := tm.FinalModel(t, teatest.WithFinalTimeout(time.Second)).(TextInputModel)
@@ -54,12 +54,12 @@ func TestTextInputEmptyDisallowed(t *testing.T) {
 }
 
 func TestEscapeGoesBackAndCtrlCAborts(t *testing.T) {
-	for _, key := range []tea.KeyType{tea.KeyEsc, tea.KeyCtrlC} {
-		entry, _ := NewTextInputModel("", "Question", "", "", "Ask", false).WithBack().Update(tea.KeyMsg{Type: key})
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEsc}, {Code: 'c', Mod: tea.ModCtrl}} {
+		entry, _ := NewTextInputModel("", "Question", "", "", "Ask", false).WithBack().Update(key)
 		require.True(t, entry.(TextInputModel).Cancelled())
-		require.Equal(t, key == tea.KeyEsc, entry.(TextInputModel).Back())
-		form, _ := NewPlaceholderFormModel("", []PlaceholderField{{Name: "DIR"}}).Update(tea.KeyMsg{Type: key})
+		require.Equal(t, key.Code == tea.KeyEsc, entry.(TextInputModel).Back())
+		form, _ := NewPlaceholderFormModel("", []PlaceholderField{{Name: "DIR"}}).Update(key)
 		require.True(t, form.(PlaceholderFormModel).Cancelled())
-		require.Equal(t, key == tea.KeyEsc, form.(PlaceholderFormModel).Back())
+		require.Equal(t, key.Code == tea.KeyEsc, form.(PlaceholderFormModel).Back())
 	}
 }

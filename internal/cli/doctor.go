@@ -25,9 +25,14 @@ func buildDoctorCommand(stdout, stderr io.Writer) *cobra.Command {
 		if cfg, err := config.Load(""); err == nil {
 			colorSetting = cfg.UI.Color
 		}
+		env := envMap()
+		styled := ui.ColorEnabled(colorSetting, env, isStdoutTTY())
+		if styled {
+			stdout = ui.ColorWriter(colorSetting, env, stdout)
+		}
 		outcome, err := commands.RunDoctor(ctx, commands.DoctorOptions{
 			Offline: offline,
-			Styled:  ui.ColorEnabled(colorSetting, envMap(), isStdoutTTY()),
+			Styled:  styled,
 		}, stdout, stderr)
 		if err != nil {
 			return err

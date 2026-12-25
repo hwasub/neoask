@@ -3,6 +3,8 @@ package rich
 import (
 	"io"
 
+	"github.com/charmbracelet/colorprofile"
+
 	"github.com/hwasub/neoask/internal/ask"
 	"github.com/hwasub/neoask/internal/classifier"
 	"github.com/hwasub/neoask/internal/llm"
@@ -24,6 +26,7 @@ type BuildOptions struct {
 	Request     string
 	Mouse       bool
 	DryRun      bool
+	Profile     colorprofile.Profile
 
 	StdinCtx *llm.StdinContext
 }
@@ -57,7 +60,7 @@ func BuildRichPromptIO(opts BuildOptions) Built {
 	if !(opts.StdinIsTTY && opts.StdoutIsTTY && opts.StderrIsTTY) {
 		return buildPlainFallback(opts)
 	}
-	pio := New(opts.Stdin, opts.Stderr, opts.Width, opts.Mouse)
+	pio := New(opts.Stdin, opts.Stderr, opts.Width, opts.Mouse, opts.Profile)
 	proposalRenderer := func(proposal *llm.CommandProposal, notes []FollowUpNote, change *ask.CommandChange) string {
 		return RenderProposalPreview(opts.Width, opts.Request, proposal, opts.StdinCtx, notes, change)
 	}
