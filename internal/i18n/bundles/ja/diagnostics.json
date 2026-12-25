@@ -3,7 +3,7 @@
   "diagnostics.review": "審査",
   "diagnostics.answer": "回答",
   "diagnostics.transient": "一時的なエラーのため再試行",
-  "diagnostics.schema": "スキーマエラーのため再試行",
+  "diagnostics.schema": "応答形式エラーのため再試行",
   "diagnostics.fallback": "代替方式で再試行",
   "diagnostics.no_response": "HTTP 応答なし",
   "diagnostics.tokens": "%d トークン",
@@ -12,5 +12,8 @@
   "diagnostics.invalid_response": "モデルの応答を読み取れませんでした。",
   "diagnostics.schema_failure": "形式の修正を一度依頼しましたが、モデルの応答を検証できませんでした。",
   "diagnostics.missing": "不足している必須フィールド: %s",
-  "diagnostics.auth": "認証失敗 (HTTP %d)"
+  "diagnostics.auth": "認証失敗 (HTTP %d)",
+  "diagnostics.validated": "%s のモデル %s",
+  "diagnostics.unknown": "不明なプロバイダーエラー",
+  "diagnostics.timed_out": "タイムアウト"
 }

@@ -27,7 +27,7 @@ func RenderClassification(result classifier.Result) string {
 	}
 	if result.LLM != nil {
 		lines = append(lines,
-			Indent(i18n.T("ui.plain.classification.llm", strings.ToUpper(string(result.LLM.RiskLevel)), strings.ToUpper(string(result.LLM.Authorization)), strings.ToUpper(string(result.LLM.Outcome))), 2),
+			Indent(i18n.T("ui.plain.classification.llm", RiskLabel(result.LLM.RiskLevel), AuthorizationLabel(result.LLM.Authorization), OutcomeLabel(result.LLM.Outcome)), 2),
 			Indent(renderClassificationText(result.LLM.Rationale), 4),
 		)
 	} else {
@@ -102,7 +102,7 @@ func SummarizeSafety(result safety.SafetyCheckResult) string {
 }
 
 func renderFinding(f safety.SafetyFinding) string {
-	severity := "[" + strings.ToUpper(string(f.Severity)) + "]"
+	severity := "[" + i18n.T("ui.shared.risk."+string(f.Severity)) + "]"
 	return severity + " " + f.RuleID + " - " + f.Title + "\n" + f.Message
 }
 

@@ -158,7 +158,7 @@ func (a *OpenAICompatibleAdapter) ValidateConfig(ctx context.Context, cfg config
 	}
 	return llm.ModelValidationResult{
 		OK:      true,
-		Message: fmt.Sprintf("Validated %s model %s.", cfg.Provider, cfg.Model),
+		Message: i18n.T("diagnostics.validated", cfg.Provider, cfg.Model),
 	}, nil
 }
 

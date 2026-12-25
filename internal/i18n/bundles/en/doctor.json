@@ -4,7 +4,6 @@
   "doctor.section.connectivity": "Model connectivity",
   "doctor.section.safety": "Safety",
   "doctor.section.storage": "Storage",
-
   "doctor.check.version": "Version",
   "doctor.check.platform": "Platform",
   "doctor.check.config_file": "Config file",
@@ -18,7 +17,6 @@
   "doctor.check.native_smoke": "Smoke check",
   "doctor.check.history_path": "History file",
   "doctor.check.history_writable": "History directory",
-
   "doctor.detail.config_defaults": "defaults (no config file at %s)",
   "doctor.detail.config_invalid": "invalid — %s",
   "doctor.detail.classifier_model": "%s / %s (mandatory)",
@@ -33,7 +31,6 @@
   "doctor.detail.smoke": "git status → %s",
   "doctor.detail.unwritable": "not writable — %s",
   "doctor.detail.writable": "writable",
-
   "doctor.hint.config": "Next: run `neoask onboard` to create or repair config.",
   "doctor.hint.api_key": "Next: set %s, or run `neoask onboard` to set up a provider.",
   "doctor.hint.llm": "Next: run `neoask model` to reconfigure the provider.",

@@ -2,7 +2,6 @@
   "cli.root.short": "A terminal assistant that proposes, checks, confirms, executes, and records shell commands.",
   "cli.root.long": "neoask turns natural-language requests into shell commands, combines mandatory native and LLM classification, and executes only after explicit confirmation.",
   "cli.root.help_when_no_request": "Provide a request as arguments, or use a subcommand. Run with --help for details.",
-
   "cli.flag.command": "force command proposal mode",
   "cli.flag.answer": "force answer mode",
   "cli.flag.stdin": "read piped stdin when available",
@@ -18,7 +17,6 @@
   "cli.flag.limit": "max number of entries to list (default 20)",
   "cli.flag.since": "filter entries since RFC3339 or YYYY-MM-DD timestamp",
   "cli.flag.grep": "case-insensitive substring filter on the user prompt",
-
   "cli.cmd.ask.short": "Run the one-shot ask flow",
   "cli.cmd.onboard.short": "Configure neoask for first use or repair invalid config",
   "cli.cmd.model.short": "Configure LLM provider and model",
@@ -39,10 +37,6 @@
   "cli.cmd.safety.check.short": "Check one command for safety",
   "cli.cmd.doctor.short": "Run local diagnostics",
   "cli.cmd.version.short": "Print version",
-
-  "cli.arg.request": "natural-language request",
-  "cli.arg.id": "history entry ID",
-  "cli.arg.command": "command to check",
   "cli.help.usage": "Usage",
   "cli.help.aliases": "Aliases",
   "cli.help.examples": "Examples",

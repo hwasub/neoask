@@ -4,16 +4,13 @@
   "config.reset.removed": "Removed %s",
   "config.reset.no_file": "No config file at %s",
   "config.error.unknown_key": "Unknown config key: %s\n\nKnown keys: %s",
-  "config.error.read_only_key": "Config key cannot be set directly: %s",
   "config.error.invalid_value": "Invalid value for %s: %s",
   "config.error.provider_has_stored_key": "An API key for %s is stored in the config file, and it must not be sent to another provider. Run `neoask model` to switch providers and enter the new key.",
   "config.error.api_key_inline_forbidden": "Refusing to accept an API key as a command argument because shell history may expose it; run `neoask onboard` or `neoask model` instead.",
   "config.keys.header": "Settable config keys:",
-
   "shell.placeholder_prompt": "Value for %s",
   "shell.proposal.edited_explanation": "Edited command for %s.",
   "shell.proposal.detected_shell": "the detected shell",
   "shell.proposal.alternative_explanation": "Selected alternative command. It will be checked before execution.",
-
   "version.line": "neoask %s"
 }

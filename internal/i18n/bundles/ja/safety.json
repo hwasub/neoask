@@ -74,7 +74,7 @@
   "safety.native.rule.kill_9.title": "強制終了",
   "safety.native.rule.kill_9.message": "プロセスを強制終了します。",
   "safety.status.engine": "エンジン: %s",
-  "safety.status.native_rule_count": "ネイティブルール: %d",
+  "safety.status.native_rule_count": "内蔵ルール: %d",
   "safety.error.empty_command": "検査するコマンドを入力してください。",
   "safety.error.check_failed": "安全検査に失敗しました。\n\n理由: %s"
 }

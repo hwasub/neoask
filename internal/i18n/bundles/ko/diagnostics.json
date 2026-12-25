@@ -3,7 +3,7 @@
   "diagnostics.review": "검토",
   "diagnostics.answer": "답변",
   "diagnostics.transient": "일시적 오류로 재시도",
-  "diagnostics.schema": "스키마 오류로 재시도",
+  "diagnostics.schema": "응답 형식 오류로 재시도",
   "diagnostics.fallback": "대체 방식으로 재시도",
   "diagnostics.no_response": "HTTP 응답 없음",
   "diagnostics.tokens": "%d토큰",
@@ -12,5 +12,8 @@
   "diagnostics.invalid_response": "모델 응답을 읽지 못했습니다.",
   "diagnostics.schema_failure": "형식 수정을 한 번 요청했지만 모델 응답이 검증에 실패했습니다.",
   "diagnostics.missing": "누락된 필수 필드: %s",
-  "diagnostics.auth": "인증 실패 (HTTP %d)"
+  "diagnostics.auth": "인증 실패 (HTTP %d)",
+  "diagnostics.validated": "%s의 %s 모델",
+  "diagnostics.unknown": "알 수 없는 제공자 오류",
+  "diagnostics.timed_out": "시간 초과"
 }

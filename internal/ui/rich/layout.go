@@ -159,7 +159,7 @@ func renderDecisionHeader(width int, proposal *llm.CommandProposal, result *clas
 	badge := i18n.T("ui.plain.safety.verdict." + string(result.Verdict))
 	verdict := lipgloss.NewStyle().Foreground(verdictColor(string(result.Verdict))).Bold(true).Render(symbol + " " + badge + " " + headline)
 	if result.LLM != nil {
-		risk := " · " + i18n.T("ui.rich.label.llm_risk") + " " + strings.ToUpper(string(result.LLM.RiskLevel))
+		risk := " · " + i18n.T("ui.rich.label.llm_risk") + " " + plain.RiskLabel(result.LLM.RiskLevel)
 		if lipgloss.Width(verdict+risk) <= renderWidth(width) {
 			verdict += defaultStyles.Muted.Render(risk)
 		}
@@ -252,7 +252,7 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 	}
 	contentWidth := renderWidth(width)
 	detailWidth := max(20, contentWidth-4)
-	parts := []string{detailStatusLine(i18n.T("ui.rich.detail.native"), string(result.Native.Verdict))}
+	parts := []string{detailStatusLine(i18n.T("ui.rich.detail.native"), plain.VerdictLabel(result.Native.Verdict))}
 	if result.Native.Source != "" {
 		parts = append(parts, detailField(i18n.T("ui.rich.label.source"), defaultStyles.Muted.Render(result.Native.Source), detailWidth))
 	}
@@ -275,9 +275,9 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 		parts = append(parts, detailStatusLine(i18n.T("ui.rich.detail.llm"), i18n.T("ui.rich.label.unavailable")))
 	} else {
 		parts = append(parts,
-			detailStatusLine(i18n.T("ui.rich.detail.llm"), string(result.LLM.Outcome)),
-			detailField(i18n.T("ui.rich.label.risk"), strings.ToUpper(string(result.LLM.RiskLevel)), detailWidth),
-			detailField(i18n.T("ui.rich.label.authorization"), strings.ToUpper(string(result.LLM.Authorization)), detailWidth),
+			detailStatusLine(i18n.T("ui.rich.detail.llm"), plain.OutcomeLabel(result.LLM.Outcome)),
+			detailField(i18n.T("ui.rich.label.risk"), plain.RiskLabel(result.LLM.RiskLevel), detailWidth),
+			detailField(i18n.T("ui.rich.label.authorization"), plain.AuthorizationLabel(result.LLM.Authorization), detailWidth),
 			detailField(i18n.T("ui.rich.detail.reason"), detailText(result.LLM.Rationale), detailWidth),
 		)
 	}
@@ -288,7 +288,7 @@ func RenderClassificationDetails(width int, result *classifier.Result) string {
 		parts = append(parts, "  "+i18n.T("ui.rich.label.policy")+"  "+defaultStyles.Muted.Render(finding.Code))
 	}
 
-	parts = append(parts, "", detailStatusLine(i18n.T("ui.rich.detail.final_policy"), string(result.Verdict)))
+	parts = append(parts, "", detailStatusLine(i18n.T("ui.rich.detail.final_policy"), plain.VerdictLabel(result.Verdict)))
 	if nativeTakesPrecedence(result) {
 		parts = append(parts, "  "+defaultStyles.Muted.Render(i18n.T("ui.rich.policy.native_precedence")))
 	}
@@ -332,13 +332,13 @@ func RenderAnswer(width int, answer *llm.AnswerResponse) string {
 }
 
 func classificationSummary(result *classifier.Result) string {
-	parts := []string{strings.ToLower(i18n.T("ui.rich.label.native")) + " " + string(result.Native.Verdict)}
+	parts := []string{strings.ToLower(i18n.T("ui.rich.label.native")) + " " + strings.ToLower(plain.VerdictLabel(result.Native.Verdict))}
 	if result.LLM == nil {
 		parts = append(parts, strings.ToLower(i18n.T("ui.rich.label.llm"))+" "+strings.ToLower(i18n.T("ui.rich.label.unavailable")))
 	} else {
 		parts = append(parts,
-			strings.ToLower(i18n.T("ui.rich.label.llm"))+" "+string(result.LLM.Outcome),
-			strings.ToLower(i18n.T("ui.rich.label.auth_short"))+" "+string(result.LLM.Authorization),
+			strings.ToLower(i18n.T("ui.rich.label.llm"))+" "+strings.ToLower(plain.OutcomeLabel(result.LLM.Outcome)),
+			strings.ToLower(i18n.T("ui.rich.label.auth_short"))+" "+strings.ToLower(plain.AuthorizationLabel(result.LLM.Authorization)),
 		)
 	}
 	return strings.Join(parts, " · ")

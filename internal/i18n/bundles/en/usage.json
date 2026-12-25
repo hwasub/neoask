@@ -3,5 +3,11 @@
   "llm.prompt.probes.remaining": "Automatic inspections remaining: %d. Propose the command immediately when the request and supplied context suffice. Never run the requested command as an inspection or repeat an inspection. If denied, ask one clarifying question or use a placeholder.",
   "llm.prompt.probes.disabled": "Automatic inspections are unavailable. Do not return context_request. Ask one clarifying question or use a placeholder if needed.",
   "error.ask.context_unavailable": "The model repeated an unavailable inspection. Include the missing local details in your request.",
-  "cli.collecting_context": "Reading local context"
+  "cli.collecting_context": "Reading local context",
+  "error.cli.unknown_flag": "Unknown option: %s\n\nRun `%s --help` to see the available options.",
+  "error.cli.flag_value_required": "Option %s needs a value.",
+  "error.cli.flag_value_invalid": "Option %[2]s does not accept the value %[1]q.",
+  "error.cli.flag_invalid": "Option could not be read: %s",
+  "error.cli.arg_count": "`%s` needs %d argument(s), but got %d.\n\nUsage: %s",
+  "error.cli.arg_required": "`%s` needs at least one argument.\n\nUsage: %s"
 }

@@ -73,7 +73,6 @@
   "safety.native.rule.chown_recursive.message": "Changes ownership recursively.",
   "safety.native.rule.kill_9.title": "Force kill",
   "safety.native.rule.kill_9.message": "Forcibly terminates a process.",
-
   "safety.status.engine": "Engine: %s",
   "safety.status.native_rule_count": "Native rules: %d",
   "safety.error.empty_command": "Provide a command to check.",

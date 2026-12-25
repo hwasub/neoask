@@ -26,10 +26,10 @@
   "onboard.language.english": "English",
   "onboard.language.korean": "한국어",
   "onboard.language.japanese": "日本語",
-  "onboard.welcome": "neoask에 오신 것을 환영합니다. 명령 제안과 분류에 사용할 모델을 설정해 보겠습니다.",
+  "onboard.welcome": "neoask에 오신 것을 환영합니다. 명령 제안과 안전 검사에 사용할 모델을 설정해 보겠습니다.",
   "onboard.next.heading": "다음 단계",
   "onboard.next.flow": "모든 요청은 제안 → 안전 검사 → 확인 → 실행 → 기록 순서로 진행됩니다.",
   "onboard.next.history": "실행 기록은 %s에 저장됩니다.",
   "onboard.next.doctor": "설정을 확인하려면 `neoask doctor`를 실행하세요.",
-  "onboard.complete": "온보딩 완료. `neoask \"여기서 100MB보다 큰 파일 찾아줘\"`로 시작해 보세요."
+  "onboard.complete": "설정을 마쳤습니다. `neoask \"여기서 100MB보다 큰 파일 찾아줘\"`로 시작해 보세요."
 }

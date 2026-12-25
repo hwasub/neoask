@@ -26,13 +26,11 @@
   "error.cli.conflicting_flags": "Flags %s and %s cannot be used together.",
   "error.label.provider": "Provider: %s",
   "error.label.model": "Model: %s",
-
   "error.ask.proposal_failed": "Failed to generate command proposal.\n\nReason: %s",
   "error.ask.confirmation_failed": "Failed to create the confirmation challenge.\n\nReason: %s",
   "error.ask.context_probe_limit": "The model requested more than %d automatic context inspections. Ask the user for the missing information instead.",
   "error.ask.context_collection_failed": "Failed to collect runtime context.\n\nReason: %s",
   "error.ask.stdin_read_failed": "Failed to read stdin.\n\nReason: %s",
-  "error.ask.history_append_failed": "Failed to append history entry.\n\nReason: %s",
   "error.ask.execution_failed": "Command execution failed.\n\nReason: %s",
   "error.ask.unknown_response_kind": "LLM returned an unsupported response kind.",
   "error.ask.cwd_missing": "Working directory does not exist: %s",

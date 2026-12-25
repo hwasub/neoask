@@ -194,22 +194,22 @@ func errorStatus(err error) (int, bool) {
 // suitable for surfacing through ModelValidationResult.Message.
 func ValidationReason(err error) string {
 	if err == nil {
-		return "unknown provider error"
+		return i18n.T("diagnostics.unknown")
 	}
 	if status, ok := errorStatus(err); ok {
 		switch {
 		case status == http.StatusUnauthorized || status == http.StatusForbidden:
-			return fmt.Sprintf("authentication failed (HTTP %d)", status)
+			return i18n.T("diagnostics.auth", status)
 		case status == http.StatusRequestTimeout:
-			return "timeout"
+			return i18n.T("diagnostics.timed_out")
 		}
 	}
 	msg := redact.Text(err.Error())
 	if matchTimeout.MatchString(msg) {
-		return "timeout: " + msg
+		return i18n.T("diagnostics.timed_out") + ": " + msg
 	}
 	if msg == "" {
-		return "unknown provider error"
+		return i18n.T("diagnostics.unknown")
 	}
 	return msg
 }
