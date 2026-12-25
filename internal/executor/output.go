@@ -64,25 +64,23 @@ func (o *commandOutput) start() {
 	}()
 }
 
-// finish waits for the remaining output after the command has ended. It gives
-// up once the pipe has been quiet for a while, because a process left running
-// in the background may keep it open.
-func (o *commandOutput) finish() {
+// Both streams share the deadline since a background process can keep
+// writing to either pipe after the parent exits.
+func (o *commandOutput) finish(ended time.Time) {
 	if o.pipe == nil {
 		return
 	}
 	if o.stopResize != nil {
 		o.stopResize()
 	}
-	ended := time.Now()
-	poll := time.NewTicker(lingeringOutputWait / 10)
+	poll := time.NewTicker(outputIdleTimeout / 10)
 	defer poll.Stop()
 	for {
 		select {
 		case <-o.done:
 			return
 		case <-poll.C:
-			if o.capture.quietSince(ended) >= lingeringOutputWait {
+			if o.capture.stopDraining(ended) {
 				_ = o.pipe.Close()
 				return
 			}
@@ -127,7 +125,7 @@ type capturingWriter struct {
 	max       int
 	cap       []byte
 	overage   int
-	writing   bool
+	stopped   bool
 	lastWrite time.Time
 }
 
@@ -141,12 +139,12 @@ func newCapturingWriter(dst io.Writer, max int) *capturingWriter {
 // Write fans out to the destination and captures up to max bytes.
 func (w *capturingWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
-	w.writing = true
-	w.mu.Unlock()
-	n, err := w.dst.Write(p)
-	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.writing, w.lastWrite = false, time.Now()
+	if w.stopped {
+		return 0, io.ErrClosedPipe
+	}
+	n, err := w.dst.Write(p)
+	w.lastWrite = time.Now()
 	if len(w.cap)+n > w.max {
 		w.cap = dropRedrawn(w.cap)
 	}
@@ -156,18 +154,17 @@ func (w *capturingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// quietSince returns how long no output has arrived, counting from start at
-// the earliest. A write that is still blocked counts as activity.
-func (w *capturingWriter) quietSince(start time.Time) time.Duration {
+// Wait for any in-flight write before detaching the destination. A read
+// already in progress must not print into the next prompt.
+func (w *capturingWriter) stopDraining(ended time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.writing {
-		return 0
+	last := ended
+	if w.lastWrite.After(last) {
+		last = w.lastWrite
 	}
-	if w.lastWrite.After(start) {
-		start = w.lastWrite
-	}
-	return time.Since(start)
+	w.stopped = time.Since(last) >= outputIdleTimeout || time.Since(ended) >= outputDrainTimeout
+	return w.stopped
 }
 
 func (w *capturingWriter) captured() []byte {

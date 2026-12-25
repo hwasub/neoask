@@ -62,9 +62,8 @@ type Options struct {
 
 const (
 	defaultPreviewBytes = 8192
-	// lingeringOutputWait bounds how long a finished command's output stays
-	// open when a process it left behind still holds the pipe.
-	lingeringOutputWait = 500 * time.Millisecond
+	outputIdleTimeout   = 500 * time.Millisecond
+	outputDrainTimeout  = 2 * time.Second
 )
 
 // ExecuteCommand runs `proposal` as a subprocess and returns its result.
@@ -154,8 +153,9 @@ func ExecuteCommand(ctx context.Context, proposal *llm.CommandProposal, opts Opt
 	}
 
 	waitErr := cmd.Wait()
-	stdout.finish()
-	stderr.finish()
+	ended := time.Now()
+	stdout.finish(ended)
+	stderr.finish(ended)
 	close(doneCh)
 	if sigCh != nil {
 		signal.Stop(sigCh)

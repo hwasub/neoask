@@ -283,3 +283,17 @@ func TestShellArgumentsMatchShell(t *testing.T) {
 		assert.Equal(t, want, shellArguments(executable, "x"), executable)
 	}
 }
+
+func TestBackgroundOutputCannotKeepCommandOpen(t *testing.T) {
+	skipOnWindows(t)
+	var stdout, stderr bytes.Buffer
+	start := time.Now()
+	result, err := ExecuteCommand(t.Context(), shellCommand(
+		"echo ready; (i=0; while [ $i -lt 50 ]; do echo out; echo err >&2; sleep 0.1; i=$((i+1)); done) & true"),
+		Options{Stdout: &stdout, Stderr: &stderr, Shell: "/bin/sh"})
+	require.NoError(t, err)
+	require.Less(t, time.Since(start), 4*time.Second)
+	require.Contains(t, result.StdoutPreview, "ready")
+	require.Contains(t, stdout.String(), "out")
+	require.Contains(t, stderr.String(), "err")
+}
