@@ -59,10 +59,6 @@ func TestPromptPR4_RedactRuntimeContext(t *testing.T) {
 	input := llm.CommandGenerationInput{
 		UserPrompt:   "do thing",
 		ResponseMode: llm.ModeCommand,
-		Cwd:          "/tmp",
-		OS:           platform.OSLinux,
-		Arch:         platform.ArchX64,
-		Shell:        platform.ShellBash,
 		Context: llm.RuntimeContext{
 			Cwd:   "/tmp",
 			OS:    platform.OSLinux,
@@ -181,9 +177,6 @@ func TestBuildConversationMessages_UserMessageTruncated(t *testing.T) {
 	input := llm.ConversationInput{
 		SessionID:   "s1",
 		UserMessage: huge,
-		Cwd:         "/tmp",
-		OS:          platform.OSLinux,
-		Shell:       platform.ShellBash,
 		Context: llm.RuntimeContext{
 			Cwd: "/tmp", OS: platform.OSLinux, Arch: platform.ArchX64, Shell: platform.ShellBash,
 		},
@@ -239,9 +232,6 @@ func TestBuildConversationMessages_RedactsUserMessage(t *testing.T) {
 	input := llm.ConversationInput{
 		SessionID:   "s1",
 		UserMessage: "Use my key " + leaked,
-		Cwd:         "/tmp",
-		OS:          platform.OSLinux,
-		Shell:       platform.ShellBash,
 		Context: llm.RuntimeContext{
 			Cwd: "/tmp", OS: platform.OSLinux, Arch: platform.ArchX64, Shell: platform.ShellBash,
 		},
@@ -283,8 +273,7 @@ func TestBuildClassificationMessages_SeparatesInstructionsFromEvidence(t *testin
 func TestBuildConversationMessagesIncludesFreshRuntimeStdinAndExecution(t *testing.T) {
 	stdinText := "diagnostic input"
 	input := llm.ConversationInput{
-		SessionID: "s1", UserMessage: "why did it fail?", Cwd: "/tmp/work",
-		OS: platform.OSDarwin, Shell: platform.ShellZsh,
+		SessionID: "s1", UserMessage: "why did it fail?",
 		Context: llm.RuntimeContext{
 			CapturedAt: "2026-07-19T03:34:56Z", Timezone: "KST", TimezoneOffset: "+09:00",
 			Locale: "ko_KR.UTF-8", Language: "ko", Cwd: "/tmp/work",
@@ -333,10 +322,6 @@ func TestBuildPromptMessages_ContextIsJSON(t *testing.T) {
 	input := llm.CommandGenerationInput{
 		UserPrompt:   "list files",
 		ResponseMode: llm.ModeCommand,
-		Cwd:          "/tmp",
-		OS:           platform.OSLinux,
-		Arch:         platform.ArchX64,
-		Shell:        platform.ShellBash,
 		Context: llm.RuntimeContext{
 			Cwd: "/tmp", OS: platform.OSLinux, Arch: platform.ArchX64, Shell: platform.ShellBash,
 		},
@@ -351,4 +336,41 @@ func TestBuildPromptMessages_ContextIsJSON(t *testing.T) {
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal([]byte(body[start:end+1]), &parsed))
 	assert.Equal(t, "command", parsed["responseMode"])
+}
+
+func TestPromptContextIsCompactAndHasNoDuplicates(t *testing.T) {
+	proposal, err := llm.ValidateCommandProposal(minimalCommandProposal())
+	require.NoError(t, err)
+	content := llm.BuildConversationMessages(llm.ConversationInput{
+		UserMessage:  "again",
+		Context:      llm.RuntimeContext{Cwd: "/tmp/a&b", OS: platform.OSLinux},
+		LastProposal: &proposal,
+	})[1].Content
+	assert.Equal(t, 1, strings.Count(content, "/tmp/a&b"))
+	assert.NotContains(t, content, "\n ")
+	for _, absent := range []string{"stdin", "lastExecutionResult", "lastClassificationResult", "contextResults", "executionMode", "argv"} {
+		assert.NotContains(t, content, `"`+absent+`"`)
+	}
+
+	var payload struct {
+		LastProposal json.RawMessage `json:"lastProposal"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(content), &payload))
+	_, err = llm.ValidateCommandProposal(payload.LastProposal)
+	require.NoError(t, err, "the model may repeat what it is shown")
+}
+
+func TestPromptSecretPatternsStayInsideOneField(t *testing.T) {
+	content := llm.BuildPromptMessages(llm.CommandGenerationInput{
+		UserPrompt: "x",
+		Context: llm.RuntimeContext{Project: llm.ProjectContext{PackageScripts: map[string]string{
+			"db":     "mysql app",
+			"export": "API_TOKEN=abc123def456 node export.js",
+			"make":   "mkdir -p build",
+			"sync":   "mysql -phunter2 app",
+		}}},
+	})[1].Content
+	assert.Contains(t, content, "mkdir -p build")
+	assert.NotContains(t, content, "abc123def456")
+	assert.NotContains(t, content, "hunter2")
 }

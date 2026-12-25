@@ -186,7 +186,7 @@ func (a *OpenAICompatibleAdapter) requestOutput(ctx context.Context, messages []
 			return err
 		}
 		output, err = dispatchModelRequest(req, a.client, a.cfg, a.debug, toolName, func(resp *http.Response, event *llm.DebugEvent) (providerOutput, error) {
-			return a.decodeResponse(resp, toolName, event)
+			return a.decodeResponse(ctx, resp, toolName, event)
 		})
 		return err
 	})
@@ -212,9 +212,9 @@ func (a *OpenAICompatibleAdapter) buildHTTPRequest(ctx context.Context, body map
 	return req, nil
 }
 
-func (a *OpenAICompatibleAdapter) decodeResponse(resp *http.Response, toolName string, event *llm.DebugEvent) (providerOutput, error) {
+func (a *OpenAICompatibleAdapter) decodeResponse(ctx context.Context, resp *http.Response, toolName string, event *llm.DebugEvent) (providerOutput, error) {
 	if a.cfg.Capabilities.Streaming && isEventStream(resp) {
-		return readStreamingOutput(resp.Body, a.cfg.Capabilities.ToolUse && toolName != continueResponseTool, event)
+		return readStreamingOutput(resp.Body, a.cfg.Capabilities.ToolUse && toolName != continueResponseTool, event, llm.CommandObserver(ctx))
 	}
 
 	respBody, err := io.ReadAll(resp.Body)
@@ -453,7 +453,7 @@ func parseToolArguments(value any) (any, error) {
 // We use bufio.Reader.ReadBytes('\n') so the buffer can grow past the default
 // 64 KB (some providers emit single chunks > 64 KB). The reader's internal
 // buffer expands as needed; the only bound is process memory.
-func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent) (providerOutput, error) {
+func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent, onCommand func(string)) (providerOutput, error) {
 	reader := bufio.NewReader(body)
 	var (
 		eventBuf      bytes.Buffer
@@ -461,6 +461,7 @@ func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent) (p
 		toolArguments strings.Builder
 		droppedDeltas int
 		refused       bool
+		command       = commandScanner{notify: onCommand}
 	)
 
 	processEvent := func(rawEvent string) {
@@ -487,8 +488,15 @@ func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent) (p
 				event.Tokens = tokens
 			}
 			refused = refused || stringDelta(parsed, []any{"choices", 0, "delta", "refusal"}) != ""
-			text.WriteString(stringDelta(parsed, []any{"choices", 0, "delta", "content"}))
-			toolArguments.WriteString(stringDelta(parsed, []any{"choices", 0, "delta", "tool_calls", 0, "function", "arguments"}))
+			content := stringDelta(parsed, []any{"choices", 0, "delta", "content"})
+			arguments := stringDelta(parsed, []any{"choices", 0, "delta", "tool_calls", 0, "function", "arguments"})
+			text.WriteString(content)
+			toolArguments.WriteString(arguments)
+			if toolUse {
+				command.write(arguments)
+			} else {
+				command.write(content)
+			}
 		}
 	}
 

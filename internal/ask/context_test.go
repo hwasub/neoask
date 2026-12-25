@@ -34,7 +34,7 @@ func TestContinueWithContextRunsOnlyAllowedProbeAndReturnsCommand(t *testing.T) 
 
 	response, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{
 		UserMessage: h.runtime.Request, ResponseMode: string(llm.ModeCommand),
-	}, "asking")
+	}, nil, "asking")
 	require.NoError(t, err)
 	require.Equal(t, llm.KindCommand, response.Kind)
 	assert.Equal(t, 1, probeCalls)
@@ -62,7 +62,7 @@ func TestContinueWithContextDoesNotRunWarnProbe(t *testing.T) {
 		return nil, nil
 	}
 
-	response, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	response, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, nil, "asking")
 	require.NoError(t, err)
 	assert.Equal(t, llm.KindCommand, response.Kind)
 	require.Len(t, h.llm.conversationInputs, 2)
@@ -86,7 +86,7 @@ func TestContinueWithContextRejectsProbeOutsideReadOnlyList(t *testing.T) {
 		return nil, nil
 	}
 
-	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, nil, "asking")
 	require.NoError(t, err)
 	assert.Contains(t, h.llm.conversationInputs[1].ContextResults[0].DeniedReason, "known to read")
 	assert.Empty(t, h.llm.reviewInputs)
@@ -109,7 +109,7 @@ func TestContinueWithContextRejectsRepeatedProbe(t *testing.T) {
 		return &executor.ExecutionResult{Command: request.Command, ExitCode: &exitCode}, nil
 	}
 
-	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, nil, "asking")
 	require.NoError(t, err)
 	assert.Equal(t, 1, probeCalls)
 	require.Len(t, h.llm.conversationInputs, 3)
@@ -129,7 +129,7 @@ func TestContinueWithContextDoesNotAutoRunWhenDisabled(t *testing.T) {
 		return nil, nil
 	}
 
-	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, nil, "asking")
 	require.NoError(t, err)
 	result := h.llm.conversationInputs[1].ContextResults[0]
 	assert.False(t, result.Executed)
@@ -151,7 +151,7 @@ func TestContinueWithContextStopsAfterThreeProbes(t *testing.T) {
 		return &executor.ExecutionResult{Command: request.Command, ExitCode: &exitCode}, nil
 	}
 
-	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, nil, "asking")
 	require.Error(t, err)
 	assert.Equal(t, 3, probeCalls)
 }
@@ -170,7 +170,7 @@ func TestContextProbeHistoryRedactsRawPreview(t *testing.T) {
 		return &executor.ExecutionResult{Command: request.Command, ExitCode: &exitCode, StdoutPreview: secret}, nil
 	}
 
-	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, "asking")
+	_, err := ContinueWithContext(context.Background(), h.runtime, llm.ConversationInput{UserMessage: h.runtime.Request}, nil, "asking")
 	require.NoError(t, err)
 	require.Len(t, h.history, 1)
 	require.NotNil(t, h.history[0].Execution)
@@ -192,7 +192,7 @@ func TestDisabledProbesStopAfterOneDenial(t *testing.T) {
 	h := newHarness()
 	probe := contextResponse("pwd", "pwd", nil)
 	h.llm.queue = []llm.LLMResponse{probe, probe, probe}
-	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{}, "")
+	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{}, nil, "")
 	require.ErrorContains(t, err, "unavailable")
 	require.Len(t, h.llm.conversationInputs, 2)
 	require.Empty(t, h.llm.reviewInputs)
@@ -211,10 +211,10 @@ func TestProbeBudgetAndDuplicateDetectionSurviveFollowUps(t *testing.T) {
 		return &executor.ExecutionResult{Command: request.Command}, nil
 	}
 	for _, msg := range []string{"check", "check again"} {
-		_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: msg}, "")
+		_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: msg}, nil, "")
 		require.NoError(t, err)
 	}
-	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: "another question"}, "")
+	_, err := ContinueWithContext(t.Context(), h.runtime, llm.ConversationInput{UserMessage: "another question"}, nil, "")
 	require.ErrorContains(t, err, "more than 3")
 	require.Len(t, h.llm.reviewInputs, 2)
 	require.Len(t, h.llm.conversationInputs, 6)

@@ -19,7 +19,6 @@ import (
 
 func TestRenderProposalContainsCommandAndExplanation(t *testing.T) {
 	p := &llm.CommandProposal{
-		Intent:        "list files",
 		Command:       "ls -la",
 		ExecutionMode: "argv",
 		Explanation:   "shows files",
@@ -35,7 +34,7 @@ func TestRenderProposalContainsCommandAndExplanation(t *testing.T) {
 
 // UI3: warn classification verdict snapshot.
 func TestUI3WarnVerdict(t *testing.T) {
-	p := &llm.CommandProposal{Intent: "warn", Command: "rm x", ExecutionMode: "argv", Explanation: "warn case"}
+	p := &llm.CommandProposal{Command: "rm x", ExecutionMode: "argv", Explanation: "warn case"}
 	r := classificationResult(classifier.VerdictWarn, safety.SafetyCheckResult{Verdict: safety.VerdictWarn, Source: "stub", Findings: []safety.SafetyFinding{{
 		RuleID: "x", Severity: safety.SeverityMedium, Title: "T", Message: "M",
 	}}})
@@ -48,7 +47,7 @@ func TestUI3WarnVerdict(t *testing.T) {
 
 // UI4: block classification verdict snapshot includes notice and verdict.
 func TestUI4BlockVerdict(t *testing.T) {
-	p := &llm.CommandProposal{Intent: "block", Command: "rm -rf /", ExecutionMode: "shell", Explanation: "block case"}
+	p := &llm.CommandProposal{Command: "rm -rf /", ExecutionMode: "shell", Explanation: "block case"}
 	r := classificationResult(classifier.VerdictBlock, safety.SafetyCheckResult{Verdict: safety.VerdictBlock, Source: "stub", Findings: []safety.SafetyFinding{{
 		RuleID: "rm_rf_root", Severity: safety.SeverityCritical, Title: "T", Message: "M",
 	}}})
@@ -134,7 +133,7 @@ func goSourceFiles(t *testing.T, dir string) []string {
 
 // UI2: non-TTY fallback — RenderProposal works without any TTY context.
 func TestUI2RenderWithoutTTY(t *testing.T) {
-	p := &llm.CommandProposal{Intent: "i", Command: "ls", ExecutionMode: "argv", Explanation: "ex"}
+	p := &llm.CommandProposal{Command: "ls", ExecutionMode: "argv", Explanation: "ex"}
 	out := RenderProposal(p, nil, nil, nil)
 	// pending safety should appear when result is nil.
 	assert.Contains(t, out, i18n.T("ui.plain.proposal.pending_label"))

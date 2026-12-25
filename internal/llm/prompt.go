@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -42,23 +43,11 @@ func FindCommandGenerationSecrets(input CommandGenerationInput) []redact.Finding
 }
 
 func buildRawPromptMessages(input CommandGenerationInput) []PromptMessage {
-	stdinPayload := buildStdinPayload(input.Stdin)
-
 	contextPayload := map[string]any{
 		"responseMode":   string(input.ResponseMode),
-		"cwd":            input.Cwd,
-		"os":             input.OS,
-		"osVersion":      input.Context.OSVersion,
-		"arch":           input.Arch,
-		"shell":          input.Shell,
 		"runtimeContext": input.Context,
-		"stdin":          stdinPayload,
 	}
-
-	contextJSON, err := json.MarshalIndent(contextPayload, "", "  ")
-	if err != nil {
-		contextJSON = []byte("{}")
-	}
+	addStdin(contextPayload, input.Stdin)
 
 	system := BuildSystemInstruction(input.ResponseMode)
 
@@ -66,7 +55,7 @@ func buildRawPromptMessages(input CommandGenerationInput) []PromptMessage {
 
 	userBody := strings.Join([]string{
 		"Runtime context:",
-		string(contextJSON),
+		EncodePromptJSON(contextPayload),
 		"",
 		"User prompt:",
 		userPrompt,
@@ -110,27 +99,25 @@ func buildRawConversationMessages(input ConversationInput) []PromptMessage {
 	}
 
 	contextPayload := map[string]any{
-		"cwd":                      input.Cwd,
-		"os":                       input.OS,
-		"osVersion":                input.Context.OSVersion,
-		"arch":                     input.Context.Arch,
-		"shell":                    input.Shell,
-		"runtimeContext":           input.Context,
-		"stdin":                    buildStdinPayload(input.Stdin),
-		"lastProposal":             input.LastProposal,
-		"lastClassificationResult": input.LastClassificationResult,
-		"lastExecutionResult":      input.LastExecutionResult,
-		"contextResults":           input.ContextResults,
+		"runtimeContext": input.Context,
 	}
-
-	contextJSON, err := json.MarshalIndent(contextPayload, "", "  ")
-	if err != nil {
-		contextJSON = []byte("{}")
+	addStdin(contextPayload, input.Stdin)
+	if input.LastProposal != nil {
+		contextPayload["lastProposal"] = ProposalForPrompt(*input.LastProposal)
+	}
+	if input.LastClassificationResult != nil {
+		contextPayload["lastClassificationResult"] = input.LastClassificationResult
+	}
+	if input.LastExecutionResult != nil {
+		contextPayload["lastExecutionResult"] = input.LastExecutionResult
+	}
+	if len(input.ContextResults) > 0 {
+		contextPayload["contextResults"] = input.ContextResults
 	}
 
 	messages := []PromptMessage{
 		{Role: "system", Content: system},
-		{Role: "user", Content: string(contextJSON)},
+		{Role: "user", Content: EncodePromptJSON(contextPayload)},
 	}
 
 	for _, turn := range input.Turns {
@@ -217,15 +204,28 @@ func SchemaRepairInstruction() PromptMessage {
 	}
 }
 
-func buildStdinPayload(stdin *StdinContext) any {
+// EncodePromptJSON encodes value for a prompt with one field per line and no
+// indentation. The line breaks matter: some secret patterns run to the end of
+// a line, so they must not reach into the next field.
+func EncodePromptJSON(value any) string {
+	var compact, lines bytes.Buffer
+	encoder := json.NewEncoder(&compact)
+	encoder.SetEscapeHTML(false)
+	if encoder.Encode(value) != nil || json.Indent(&lines, compact.Bytes(), "", "") != nil {
+		return "{}"
+	}
+	return strings.TrimSpace(lines.String())
+}
+
+func addStdin(payload map[string]any, stdin *StdinContext) {
 	if stdin == nil || !stdin.Present {
-		return map[string]any{"present": false}
+		return
 	}
 	content := stdin.ContentPreview
 	if stdin.Content != nil {
 		content = *stdin.Content
 	}
-	return map[string]any{
+	payload["stdin"] = map[string]any{
 		"bytes":     stdin.Bytes,
 		"truncated": stdin.Truncated,
 		"content":   content,

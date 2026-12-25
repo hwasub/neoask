@@ -74,7 +74,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 	}
 
 	safetyEngine := safety.CreateSafetyEngine(safety.SafetyRegistryOptions{})
-	commandClassifier := classifier.NewEngine(safetyEngine, reviewerBackend)
+	prefetcher := classifier.NewPrefetcher(classifier.NewEngine(safetyEngine, reviewerBackend))
 
 	stdinTTY := isStdinTTY()
 	canPrompt := isStdoutTTY() && isStderrTTY() && !platform.IsCI(env)
@@ -161,9 +161,10 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		Stdin:        stdinCtx,
 		LLM:          backend,
 		Classifier: &statusCommandClassifier{
-			inner: commandClassifier, mode: uiMode,
+			inner: prefetcher, mode: uiMode,
 			stream: stderr, isTTY: animate,
 		},
+		Prefetcher: prefetcher,
 		Continue: func(ctx context.Context, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
 			return withStatus(ctx, uiMode, status, stderr, animate, func(ctx context.Context) (llm.LLMResponse, error) {
 				return backend.ContinueConversation(ctx, input)
@@ -192,8 +193,7 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 
 	if mode == llm.ModeAnswer {
 		input := llm.CommandGenerationInput{
-			UserPrompt: request, ResponseMode: mode, Cwd: cwd,
-			OS: rctx.OS, Arch: rctx.Arch, Shell: rctx.Shell, Context: rctx,
+			UserPrompt: request, ResponseMode: mode, Context: rctx,
 		}
 		if stdinCtx.Present {
 			input.Stdin = &stdinCtx
@@ -211,13 +211,12 @@ func runAsk(cmd *cobra.Command, args []string, stdout, stderr io.Writer) error {
 		return ask.RunAnswerMode(ctx, rt, ans)
 	}
 	conversation := llm.ConversationInput{
-		UserMessage: request, ResponseMode: string(llm.ModeCommand), Cwd: cwd,
-		OS: rctx.OS, Shell: rctx.Shell, Context: rctx,
+		UserMessage: request, ResponseMode: string(llm.ModeCommand), Context: rctx,
 	}
 	if stdinCtx.Present {
 		conversation.Stdin = &stdinCtx
 	}
-	response, err := ask.ContinueWithContext(ctx, rt, conversation, plain.AskingModelLabel())
+	response, err := ask.ContinueWithContext(ctx, rt, conversation, ask.RequestEvidence(request), plain.AskingModelLabel())
 	if err != nil {
 		return wrapAskLLMError(err)
 	}

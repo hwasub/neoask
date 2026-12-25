@@ -42,22 +42,40 @@ type CommandAlternative struct {
 
 // CommandProposal is the model's proposed command.
 //
+// ExecutionMode and Argv are planned locally from Command. They are not part
+// of the schema, so the model spends no output on values we would discard.
+//
 // IMPORTANT: this struct (and its schema) MUST NOT contain risk, allow, warn,
 // or block fields. That exclusion is part of the safety contract — see
 // AGENTS.md and the system prompt under the i18n key
 // `llm.prompt.system.preamble`.
 type CommandProposal struct {
-	Intent                string                `json:"intent"`
 	Command               string                `json:"command"`
 	ExecutionMode         string                `json:"executionMode"`
 	Argv                  *CommandArgv          `json:"argv"`
-	CwdRequired           bool                  `json:"cwdRequired"`
 	Explanation           string                `json:"explanation"`
 	Placeholders          []CommandPlaceholder  `json:"placeholders"`
 	Alternatives          []CommandAlternative  `json:"alternatives"`
 	RequiresClarification bool                  `json:"requiresClarification"`
 	ClarificationQuestion *string               `json:"clarificationQuestion"`
 	ClarificationOptions  []ClarificationOption `json:"clarificationOptions"`
+}
+
+// ProposalForPrompt returns the fields of p that the schema accepts. Showing
+// the model our local fields would invite it to repeat them.
+func ProposalForPrompt(p CommandProposal) any {
+	return struct {
+		Command               string                `json:"command"`
+		Explanation           string                `json:"explanation"`
+		Placeholders          []CommandPlaceholder  `json:"placeholders,omitempty"`
+		Alternatives          []CommandAlternative  `json:"alternatives,omitempty"`
+		RequiresClarification bool                  `json:"requiresClarification"`
+		ClarificationQuestion *string               `json:"clarificationQuestion"`
+		ClarificationOptions  []ClarificationOption `json:"clarificationOptions,omitempty"`
+	}{
+		p.Command, p.Explanation, p.Placeholders, p.Alternatives,
+		p.RequiresClarification, p.ClarificationQuestion, p.ClarificationOptions,
+	}
 }
 
 type AnswerResponse struct {
@@ -104,7 +122,7 @@ func (r LLMResponse) MarshalJSON() ([]byte, error) {
 		if r.Command == nil {
 			return nil, fmt.Errorf("llm: LLMResponse.Kind=command but Command is nil")
 		}
-		return marshalWithKind(r.Command, KindCommand)
+		return marshalWithKind(ProposalForPrompt(*r.Command), KindCommand)
 	case KindAnswer:
 		if r.Answer == nil {
 			return nil, fmt.Errorf("llm: LLMResponse.Kind=answer but Answer is nil")
@@ -142,15 +160,6 @@ func nullable(typeStr string) any {
 	return map[string]any{"type": []any{typeStr, "null"}}
 }
 
-func nullableObject(properties map[string]any, required []string) map[string]any {
-	return map[string]any{
-		"type":                 []any{"object", "null"},
-		"properties":           properties,
-		"additionalProperties": false,
-		"required":             required,
-	}
-}
-
 func placeholderSchema() map[string]any {
 	return map[string]any{
 		"type":                 "object",
@@ -182,16 +191,6 @@ func clarificationOptionSchema() map[string]any {
 	}
 }
 
-func argvSchema() map[string]any {
-	return nullableObject(
-		map[string]any{
-			"program": map[string]any{"type": "string", "minLength": 1},
-			"args":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		},
-		[]string{"program", "args"},
-	)
-}
-
 func alternativeSchema() map[string]any {
 	return map[string]any{
 		"type":                 "object",
@@ -209,14 +208,7 @@ func commandProposalSchemaMap() map[string]any {
 		"type":                 "object",
 		"additionalProperties": false,
 		"properties": map[string]any{
-			"intent":  map[string]any{"type": "string", "minLength": 1},
-			"command": map[string]any{"type": "string", "minLength": 1},
-			"executionMode": map[string]any{
-				"type": "string",
-				"enum": []any{"argv", "shell"},
-			},
-			"argv":        argvSchema(),
-			"cwdRequired": map[string]any{"type": "boolean"},
+			"command":     map[string]any{"type": "string", "minLength": 1},
 			"explanation": map[string]any{"type": "string", "minLength": 1},
 			"placeholders": map[string]any{
 				"type":     "array",
@@ -237,14 +229,10 @@ func commandProposalSchemaMap() map[string]any {
 			},
 		},
 		// `placeholders`, `alternatives`, `clarificationOptions` are optional;
-		// the rest (including the nullable `argv` and `clarificationQuestion`)
-		// are required.
+		// the rest (including the nullable `clarificationQuestion`) are
+		// required.
 		"required": []string{
-			"intent",
 			"command",
-			"executionMode",
-			"argv",
-			"cwdRequired",
 			"explanation",
 			"requiresClarification",
 			"clarificationQuestion",

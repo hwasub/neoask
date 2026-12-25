@@ -37,6 +37,8 @@ type Runtime struct {
 
 	LLM        llm.LLMBackend
 	Classifier classifier.CommandClassifier
+	// Prefetcher, when set, must be the source Classifier takes its results from.
+	Prefetcher *classifier.Prefetcher
 	Continue   func(ctx context.Context, input llm.ConversationInput, status string) (llm.LLMResponse, error)
 
 	Output      io.Writer

@@ -25,7 +25,7 @@ func TestDecisionPromptEchoesWarnDefaultLabel(t *testing.T) {
 	p := plain.New(in, &out)
 
 	proposal := &llm.CommandProposal{
-		Intent: "remove", Command: "rm -rf foo", ExecutionMode: "argv", Explanation: "x",
+		Command: "rm -rf foo", ExecutionMode: "argv", Explanation: "x",
 	}
 	result := &classifier.Result{Verdict: classifier.VerdictWarn}
 
@@ -69,7 +69,7 @@ func TestDecisionPromptEchoesAllowDefaultLabel(t *testing.T) {
 	p := plain.New(in, &out)
 
 	proposal := &llm.CommandProposal{
-		Intent: "list", Command: "ls", ExecutionMode: "argv", Explanation: "x",
+		Command: "ls", ExecutionMode: "argv", Explanation: "x",
 	}
 	result := &classifier.Result{Verdict: classifier.VerdictAllow}
 

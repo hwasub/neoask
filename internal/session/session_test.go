@@ -76,7 +76,6 @@ func TestRecordExecutionTruncatesPreview(t *testing.T) {
 func TestRecordProposalRedactsCommand(t *testing.T) {
 	s := CreateSession()
 	p := llm.CommandProposal{
-		Intent:        "i",
 		Command:       "echo sk-abcdefghijklmnop123",
 		ExecutionMode: "argv",
 		Explanation:   "ex sk-abcdefghijklmnop123",

@@ -20,7 +20,6 @@ import (
 
 func sampleProposal() *llm.CommandProposal {
 	return &llm.CommandProposal{
-		Intent:      "list files",
 		Command:     "ls -la | sort",
 		Explanation: "list everything",
 		Alternatives: []llm.CommandAlternative{

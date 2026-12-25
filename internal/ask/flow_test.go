@@ -274,7 +274,6 @@ func newHarness() *harness {
 
 func basicProposal(command string) llm.CommandProposal {
 	return llm.CommandProposal{
-		Intent:        "test",
 		Command:       command,
 		ExecutionMode: "argv",
 		Explanation:   "test",

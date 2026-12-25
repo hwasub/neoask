@@ -81,7 +81,7 @@ func (mode fixtureTransport) RoundTrip(req *http.Request) (*http.Response, error
 		if err != nil {
 			return nil, err
 		}
-		content = fmt.Sprintf(`{"intent":"test","command":"%[1]s fixture-failure","argv":{"program":"%[1]s","args":["fixture-failure"]},"executionMode":"argv","cwdRequired":false,"explanation":"Fixture proposal","requiresClarification":false,"clarificationQuestion":null}`, filepath.Base(exe))
+		content = fmt.Sprintf(`{"command":"%s fixture-failure","explanation":"Fixture proposal","requiresClarification":false,"clarificationQuestion":null}`, filepath.Base(exe))
 	}
 	body := fmt.Sprintf(`{"choices":[{"message":{"content":%q}}],"usage":{"total_tokens":317}}`, content)
 	return &http.Response{

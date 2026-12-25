@@ -74,7 +74,6 @@ func TestRedactsSecretsInPromptAndProposal(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "history.jsonl")
 	proposal := &llm.CommandProposal{
-		Intent:        "echo a token",
 		Command:       "echo sk-abcdefghijklmnop123",
 		ExecutionMode: "argv",
 		Explanation:   "echo a known token",

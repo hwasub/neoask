@@ -53,11 +53,8 @@ func checkProposalAndReview(t testing.TB) {
 		switch schemaName {
 		case "propose_command":
 			content = map[string]any{
-				"intent": "find large files", "command": "find . -type f -size +100M -print",
-				"executionMode": "argv", "argv": map[string]any{
-					"program": "find", "args": []string{".", "-type", "f", "-size", "+100M", "-print"},
-				},
-				"cwdRequired": false, "explanation": "Find large files recursively.",
+				"command":      "find . -type f -size +100M -print",
+				"explanation":  "Find large files recursively.",
 				"placeholders": []any{}, "alternatives": []any{},
 				"requiresClarification": false, "clarificationQuestion": nil,
 				"clarificationOptions": []any{},
@@ -97,8 +94,7 @@ func checkProposalAndReview(t testing.TB) {
 
 	request := "find files larger than 100MB here and all subdirectories"
 	proposal, err := backend.GenerateCommandProposal(context.Background(), llm.CommandGenerationInput{
-		UserPrompt: request, ResponseMode: llm.ModeCommand, Cwd: "/tmp/work",
-		OS: platform.OSLinux, Shell: platform.ShellBash,
+		UserPrompt: request, ResponseMode: llm.ModeCommand,
 	})
 	require.NoError(t, err)
 

@@ -5,8 +5,6 @@
 package session
 
 import (
-	"encoding/json"
-
 	"github.com/google/uuid"
 
 	"github.com/hwasub/neoask/internal/classifier"
@@ -73,7 +71,7 @@ type SummarizeAssistantTurnInput struct {
 func SummarizeAssistantTurn(values SummarizeAssistantTurnInput) llm.ConversationTurn {
 	payload := map[string]any{}
 	if values.Proposal != nil {
-		payload["proposal"] = values.Proposal
+		payload["proposal"] = llm.ProposalForPrompt(*values.Proposal)
 	}
 	if values.Classification != nil {
 		payload["classification"] = values.Classification
@@ -84,13 +82,9 @@ func SummarizeAssistantTurn(values SummarizeAssistantTurnInput) llm.Conversation
 	if values.Answer != nil {
 		payload["answer"] = values.Answer
 	}
-	encoded, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
-		encoded = []byte("{}")
-	}
 	return llm.ConversationTurn{
 		Role:    "assistant",
-		Content: redact.Text(redact.TruncateUTF8(string(encoded), turnContentTruncationBytes)),
+		Content: redact.Text(redact.TruncateUTF8(llm.EncodePromptJSON(payload), turnContentTruncationBytes)),
 	}
 }
 
@@ -112,7 +106,6 @@ func sanitizeExecution(e executor.ExecutionResult) executor.ExecutionResult {
 func redactProposal(p llm.CommandProposal) llm.CommandProposal {
 	out := p
 	out.Command = redact.Text(p.Command)
-	out.Intent = redact.Text(p.Intent)
 	out.Explanation = redact.Text(p.Explanation)
 	if p.ClarificationQuestion != nil {
 		q := redact.Text(*p.ClarificationQuestion)
