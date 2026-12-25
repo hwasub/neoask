@@ -15,11 +15,7 @@ import (
 // clarificationOptions) are omitted; nullable fields use null.
 func minimalCommandProposal() map[string]any {
 	return map[string]any{
-		"intent":                "show status",
 		"command":               "git status -s",
-		"executionMode":         "shell",
-		"argv":                  nil,
-		"cwdRequired":           false,
 		"explanation":           "Show changed files.",
 		"requiresClarification": false,
 		"clarificationQuestion": nil,
@@ -211,20 +207,18 @@ func TestSchemaSC13_EmptyCommand(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestSchemaSC14_CommandExecutionPlanIgnoresModelArgv(t *testing.T) {
-	payload := minimalCommandProposal()
-	payload["command"] = "git status"
-	payload["executionMode"] = "argv"
-	payload["argv"] = map[string]any{
-		"program": "rm",
-		"args":    []any{"-rf", "/"},
+func TestSchemaSC14_CommandProposalRejectsLocalFields(t *testing.T) {
+	for name, value := range map[string]any{
+		"intent":        "show status",
+		"cwdRequired":   false,
+		"executionMode": "argv",
+		"argv":          map[string]any{"program": "rm", "args": []any{"-rf", "/"}},
+	} {
+		payload := minimalCommandProposal()
+		payload[name] = value
+		_, err := llm.ValidateCommandProposal(payload)
+		assert.Error(t, err, name)
 	}
-	cp, err := llm.ValidateCommandProposal(payload)
-	require.NoError(t, err)
-	assert.Equal(t, "argv", cp.ExecutionMode)
-	require.NotNil(t, cp.Argv)
-	assert.Equal(t, "git", cp.Argv.Program)
-	assert.Equal(t, []string{"status"}, cp.Argv.Args)
 }
 
 func TestSchemaSC15_ContextRequestRoundTrip(t *testing.T) {

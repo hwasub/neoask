@@ -124,10 +124,6 @@ type ContextProbeResult struct {
 type CommandGenerationInput struct {
 	UserPrompt                 string             `json:"userPrompt"`
 	ResponseMode               ResponseMode       `json:"responseMode"`
-	Cwd                        string             `json:"cwd"`
-	OS                         platform.OS        `json:"os"`
-	Arch                       platform.Arch      `json:"arch"`
-	Shell                      platform.Shell     `json:"shell"`
 	Context                    RuntimeContext     `json:"context"`
 	Stdin                      *StdinContext      `json:"stdin,omitempty"`
 	Conversation               []ConversationTurn `json:"conversation,omitempty"`
@@ -141,9 +137,6 @@ type ConversationInput struct {
 	SessionID                  string               `json:"sessionId"`
 	UserMessage                string               `json:"userMessage"`
 	ResponseMode               string               `json:"responseMode,omitempty"`
-	Cwd                        string               `json:"cwd"`
-	OS                         platform.OS          `json:"os"`
-	Shell                      platform.Shell       `json:"shell"`
 	Context                    RuntimeContext       `json:"context"`
 	Stdin                      *StdinContext        `json:"stdin,omitempty"`
 	Turns                      []ConversationTurn   `json:"turns"`

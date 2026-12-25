@@ -21,7 +21,9 @@ const (
 	contextProbeTimeout = 5 * time.Second
 )
 
-func ContinueWithContext(ctx context.Context, runtime *Runtime, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
+// ContinueWithContext asks the model for the next response. evidence is what a
+// review of the resulting command will be based on.
+func ContinueWithContext(ctx context.Context, runtime *Runtime, input llm.ConversationInput, evidence []classifier.UserEvidence, status string) (llm.LLMResponse, error) {
 	if runtime.seenProbes == nil {
 		runtime.seenProbes = make(map[string]struct{})
 	}
@@ -37,7 +39,7 @@ func ContinueWithContext(ctx context.Context, runtime *Runtime, input llm.Conver
 			}
 			input = prepared
 		}
-		response, err := callContinuation(ctx, runtime, input, status)
+		response, err := callContinuation(ctx, runtime, input, evidence, status)
 		if err != nil {
 			return llm.LLMResponse{}, wrapFlowLLMError(err)
 		}
@@ -64,11 +66,27 @@ func ContinueWithContext(ctx context.Context, runtime *Runtime, input llm.Conver
 	}
 }
 
-func callContinuation(ctx context.Context, runtime *Runtime, input llm.ConversationInput, status string) (llm.LLMResponse, error) {
-	if runtime.Continue != nil {
-		return runtime.Continue(ctx, input, status)
+func callContinuation(ctx context.Context, runtime *Runtime, input llm.ConversationInput, evidence []classifier.UserEvidence, status string) (llm.LLMResponse, error) {
+	next := func(ctx context.Context) (llm.LLMResponse, error) {
+		if runtime.Continue != nil {
+			return runtime.Continue(ctx, input, status)
+		}
+		return runtime.LLM.ContinueConversation(ctx, input)
 	}
-	return runtime.LLM.ContinueConversation(ctx, input)
+	if runtime.Prefetcher == nil {
+		return next(ctx)
+	}
+	response, err := next(llm.WithCommandObserver(ctx, func(command string) {
+		if len(shell.PlaceholderNamesInCommand(command)) > 0 {
+			return
+		}
+		proposal := NormalizeProposalExecution(llm.CommandProposal{Command: command})
+		runtime.Prefetcher.Start(ctx, commandReviewInput(runtime, proposal, evidence))
+	}))
+	if err != nil || response.Kind != llm.KindCommand || response.Command == nil || response.Command.RequiresClarification {
+		runtime.Prefetcher.Cancel()
+	}
+	return response, err
 }
 
 func handleContextRequest(
@@ -189,7 +207,7 @@ func contextRequestAllowed(result classifier.Result) bool {
 
 func appendContextProbeHistory(runtime *Runtime, request llm.ContextRequest, classification *classifier.Result, execution *executor.ExecutionResult, decision history.Decision) error {
 	proposal := llm.CommandProposal{
-		Intent: request.Reason, Command: request.Command, ExecutionMode: request.ExecutionMode,
+		Command: request.Command, ExecutionMode: request.ExecutionMode,
 		Argv:        &llm.CommandArgv{Program: request.Argv.Program, Args: append([]string(nil), request.Argv.Args...)},
 		Explanation: request.Reason,
 	}

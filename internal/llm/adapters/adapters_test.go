@@ -54,11 +54,7 @@ func newSSEResponse(events []string) *http.Response {
 // through llm.ValidateCommandProposal cleanly.
 func validCommandProposalJSON() string {
 	payload := map[string]any{
-		"intent":                "list",
 		"command":               "ls -la",
-		"executionMode":         "shell",
-		"argv":                  nil,
-		"cwdRequired":           false,
 		"explanation":           "List long format.",
 		"requiresClarification": false,
 		"clarificationQuestion": nil,
@@ -316,7 +312,6 @@ func TestAdapterAD4_OpenAICompatibleLargeSSEChunk(t *testing.T) {
 	_, err = adapter.ContinueConversation(context.Background(), llm.ConversationInput{
 		SessionID:   "s",
 		UserMessage: "x",
-		Cwd:         "/tmp",
 		Context:     llm.RuntimeContext{},
 	})
 	// We expect the validate step to fail (200 KB of "x" is not valid JSON);

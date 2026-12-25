@@ -59,7 +59,7 @@ func RunCommandMode(ctx context.Context, runtime *Runtime, initial llm.CommandPr
 			session.AddTurn(session.CreateSession(), llm.ConversationTurn{Role: "user", Content: runtime.Request}),
 			initial,
 		),
-		userEvidence: []classifier.UserEvidence{{Source: classifier.EvidencePrompt, Content: runtime.Request}},
+		userEvidence: RequestEvidence(runtime.Request),
 	}
 	for {
 		// Clarification path.
@@ -110,6 +110,11 @@ func RunCommandMode(ctx context.Context, runtime *Runtime, initial llm.CommandPr
 	}
 }
 
+// RequestEvidence is the user evidence behind the first proposal.
+func RequestEvidence(request string) []classifier.UserEvidence {
+	return []classifier.UserEvidence{{Source: classifier.EvidencePrompt, Content: request}}
+}
+
 // RunAnswerMode is the entrypoint for answer-mode ask flows.
 func RunAnswerMode(ctx context.Context, runtime *Runtime, answer llm.AnswerResponse) error {
 	if runtime == nil {
@@ -143,7 +148,8 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 	}
 	convInput.ResponseMode = string(llm.ModeCommand)
 	convInput.Turns = sessionWithQuestion.Turns
-	response, err := ContinueWithContext(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
+	evidence := appendEvidence(state.userEvidence, classifier.EvidenceClarification, clarification)
+	response, err := ContinueWithContext(ctx, runtime, convInput, evidence, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
 		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
@@ -155,7 +161,7 @@ func handleClarification(ctx context.Context, runtime *Runtime, state commandFlo
 		fmt.Fprintln(runtime.Output, runtime.Renderer(&state.proposal, nil, append(append([]FollowUpNote{}, state.followUpNotes...), handled.note)))
 		return finishCommand(state, nil)
 	}
-	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceClarification, clarification)
+	state.userEvidence = evidence
 	return stepResult{state: resetForNewProposal(state, handled.proposal, handled.session)}, nil
 }
 
@@ -214,7 +220,7 @@ func ensureClassification(ctx context.Context, runtime *Runtime, state commandFl
 	if runtime.Classifier == nil {
 		return state, apperrors.Safety("error.ask.proposal_failed", "command classifier is not configured")
 	}
-	input := classificationInput(runtime, state)
+	input := commandReviewInput(runtime, state.proposal, state.userEvidence)
 	actionKey := classifier.ActionKey(input)
 	if state.activeClassification != nil && state.activeActionKey == actionKey && state.activeClassification.Matches(input) {
 		return state, nil
@@ -482,7 +488,8 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
 	convInput := llm.BuildSaferAlternativeConversationInput(base, state.proposal, *classification)
-	response, err := ContinueWithContext(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_safer_alternative"))
+	evidence := appendEvidence(state.userEvidence, classifier.EvidenceSaferAlternative, i18n.T("ui.plain.followup.safer_alternative_label"))
+	response, err := ContinueWithContext(ctx, runtime, convInput, evidence, i18n.T("ui.plain.status.asking_safer_alternative"))
 	if err != nil {
 		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
@@ -490,7 +497,7 @@ func handleSaferAlternativeDecision(ctx context.Context, runtime *Runtime, state
 	if err != nil {
 		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
-	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceSaferAlternative, i18n.T("ui.plain.followup.safer_alternative_label"))
+	state.userEvidence = evidence
 	return stepResult{state: applyContinuation(state, handled, "alternative")}, nil
 }
 
@@ -516,7 +523,8 @@ func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state command
 	if classification != nil {
 		convInput.LastClassificationResult = classification
 	}
-	response, err := ContinueWithContext(ctx, runtime, convInput, i18n.T("ui.plain.status.asking_model"))
+	evidence := appendEvidence(state.userEvidence, classifier.EvidenceFollowUp, followUp)
+	response, err := ContinueWithContext(ctx, runtime, convInput, evidence, i18n.T("ui.plain.status.asking_model"))
 	if err != nil {
 		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
@@ -524,7 +532,7 @@ func handleFollowUpDecision(ctx context.Context, runtime *Runtime, state command
 	if err != nil {
 		return keepCommandAfterModelError(ctx, runtime, state, err)
 	}
-	state.userEvidence = appendEvidence(state.userEvidence, classifier.EvidenceFollowUp, followUp)
+	state.userEvidence = evidence
 	return stepResult{state: applyContinuation(state, handled, "")}, nil
 }
 
@@ -635,7 +643,6 @@ func buildConversationInput(ctx context.Context, runtime *Runtime, state command
 	}
 	input := llm.ConversationInput{
 		SessionID: state.session.ID, UserMessage: userMessage,
-		Cwd: runtime.Cwd, OS: runtime.Context.OS, Shell: runtime.Context.Shell,
 		Context: runtime.Context, Turns: state.session.Turns, LastProposal: &state.proposal,
 		LastClassificationResult: state.activeClassification,
 	}
@@ -696,20 +703,20 @@ func joinPlaceholderNames(values map[string]string) string {
 	return out
 }
 
-func classificationInput(runtime *Runtime, state commandFlowState) classifier.ReviewInput {
+func commandReviewInput(runtime *Runtime, proposal llm.CommandProposal, evidence []classifier.UserEvidence) classifier.ReviewInput {
 	action := classifier.Action{
-		Command:       state.proposal.Command,
-		ExecutionMode: state.proposal.ExecutionMode,
+		Command:       proposal.Command,
+		ExecutionMode: proposal.ExecutionMode,
 		CWD:           runtime.Cwd,
 		OS:            string(runtime.Context.OS),
 		Shell:         string(runtime.Context.Shell),
 	}
-	if state.proposal.Argv != nil {
-		action.Program = state.proposal.Argv.Program
-		action.Args = append([]string(nil), state.proposal.Argv.Args...)
+	if proposal.Argv != nil {
+		action.Program = proposal.Argv.Program
+		action.Args = append([]string(nil), proposal.Argv.Args...)
 	}
 	return classifier.ReviewInput{
-		UserEvidence: append([]classifier.UserEvidence(nil), state.userEvidence...),
+		UserEvidence: append([]classifier.UserEvidence(nil), evidence...),
 		Action:       action,
 	}
 }
