@@ -13,12 +13,28 @@ $BaseUrl = "https://github.com/$Repo/releases"
 $DownloadUrl = if ($Version -eq "latest") { "$BaseUrl/latest/download" } else { "$BaseUrl/download/$Version" }
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $TempDir | Out-Null
+# Drawing the progress bar slows downloads down considerably in PowerShell 5.
+$PreviousProgress = $ProgressPreference
+$ProgressPreference = "SilentlyContinue"
 
 try {
   $ChecksumPath = Join-Path $TempDir "checksums.txt"
   $BinaryPath = Join-Path $TempDir $Artifact
   Invoke-WebRequest -Uri "$DownloadUrl/checksums.txt" -OutFile $ChecksumPath
-  Invoke-WebRequest -Uri "$DownloadUrl/$Artifact" -OutFile $BinaryPath
+  # Releases before 0.6.1 have no compressed binaries.
+  if (Get-Content $ChecksumPath | Where-Object { $_ -match "\s\s$([regex]::Escape("$Artifact.gz"))$" }) {
+    Invoke-WebRequest -Uri "$DownloadUrl/$Artifact.gz" -OutFile "$BinaryPath.gz"
+    $Compressed = [System.IO.File]::OpenRead("$BinaryPath.gz")
+    try {
+      $Gzip = New-Object System.IO.Compression.GZipStream($Compressed, [System.IO.Compression.CompressionMode]::Decompress)
+      $Binary = [System.IO.File]::Create($BinaryPath)
+      try { $Gzip.CopyTo($Binary) } finally { $Binary.Dispose() }
+    } finally {
+      $Compressed.Dispose()
+    }
+  } else {
+    Invoke-WebRequest -Uri "$DownloadUrl/$Artifact" -OutFile $BinaryPath
+  }
 
   $Expected = (Get-Content $ChecksumPath | Where-Object { $_ -match "\s\s$([regex]::Escape($Artifact))$" } | Select-Object -First 1) -split "\s+" | Select-Object -First 1
   if (-not $Expected) {
@@ -34,5 +50,6 @@ try {
   Copy-Item $BinaryPath (Join-Path $InstallDir "neoask.exe") -Force
   Write-Output "Installed neoask to $(Join-Path $InstallDir 'neoask.exe')"
 } finally {
+  $ProgressPreference = $PreviousProgress
   Remove-Item $TempDir -Recurse -Force -ErrorAction SilentlyContinue
 }

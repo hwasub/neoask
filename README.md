@@ -92,8 +92,9 @@ Before any prompt or probe output is sent to an LLM, neoask detects known creden
 
 neoask ships as a single static binary — no runtime needed. Pre-built binaries
 for Linux, macOS, and Windows are published on each GitHub release. The
-`install.sh` / `install.ps1` scripts download and verify the SHA-256 against
-`checksums.txt` before placing the binary in your PATH.
+`install.sh` / `install.ps1` scripts download a compressed copy (about 6 MB),
+unpack it and verify the SHA-256 against `checksums.txt` before placing the
+binary in your PATH.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hwasub/neoask/main/install.sh | sh
@@ -127,7 +128,9 @@ panel can be clicked or scrolled. A WARN or BLOCK Run needs a second click
 before the unchanged numeric confirmation gate opens. Set `ui.mouse=off` to
 prefer native terminal text selection and inline prompts, or choose
 `ui.mouse=auto|on`. Runtime language is controlled by
-`ui.language=auto|en|ko|ja`; `auto` checks `LC_ALL`, `LC_MESSAGES`, then `LANG`.
+`ui.language=auto|en|ko|ja`; `auto` checks `LC_ALL`, `LC_MESSAGES`, then `LANG`,
+and uses the display language on Windows when none is set. Hotkeys also work
+while a Korean keyboard layout is active.
 
 The approval menu puts the command and verdict first. Press `d` for details.
 Wait for the prompt before pressing Enter. Terminal input queued during review
@@ -139,6 +142,11 @@ you ask a follow-up, neoask shows the error and returns to the same command.
 
 Editors, pagers, REPLs and similar programs run directly in your terminal, so
 their output is not saved to history.
+
+Other commands keep their colors and layout on Linux and macOS: they write to a
+terminal of the same size while neoask saves a plain-text preview. Pagers such
+as the one `git log` opens are turned off. With `ui.color=never` or `NO_COLOR`,
+and on Windows, commands write to a pipe instead.
 
 ## Preview commands and inspect logs
 
@@ -165,7 +173,9 @@ Use `neoask config set classifier.model MODEL_ID` to choose a reviewer and
 `neoask config set classifier.timeoutMs 10000` to set its per-request timeout
 in milliseconds. Set the model to `""` or the timeout to `0` to inherit the
 corresponding proposal setting. Check the effective model with
-`neoask config get classifier.model`.
+`neoask config get classifier.model`. Every command waits for its review, so a
+small, fast reviewer model shortens each request. With a streaming provider the
+review starts as soon as the command text has arrived.
 
 `neoask config set llm.provider NAME` also loads that provider's default model,
 key variable and base URL, and clears `classifier.model`. If the config stores an
@@ -183,7 +193,7 @@ neoask is written in Go (1.26+). Clone and run:
 
 ```sh
 make build         # host binary at dist/neoask
-make build-all     # all six release artifacts
+make build-all     # all six release binaries
 make test          # go test ./... -race
 ```
 
