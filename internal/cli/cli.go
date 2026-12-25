@@ -11,6 +11,7 @@ import (
 	"github.com/hwasub/neoask/internal/config"
 	"github.com/hwasub/neoask/internal/i18n"
 	_ "github.com/hwasub/neoask/internal/llm/adapters" // registers built-in adapters
+	"github.com/hwasub/neoask/internal/platform"
 	"github.com/hwasub/neoask/internal/version"
 )
 
@@ -21,7 +22,7 @@ func Execute() error {
 	if cfg, err := config.Load(""); err == nil {
 		language = cfg.UI.Language
 	}
-	if err := i18n.Load(i18n.ResolveLocale(language, envMap())); err != nil {
+	if err := i18n.Load(i18n.ResolveLocale(language, platform.DetectLocale(envMap()))); err != nil {
 		_ = i18n.Load(i18n.DefaultLocale)
 	}
 	root := buildRoot(os.Stdout, os.Stderr)

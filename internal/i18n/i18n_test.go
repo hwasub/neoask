@@ -43,24 +43,21 @@ func TestLoadUnknownLocaleErrors(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestResolveLocaleUsesConfiguredLanguage(t *testing.T) {
-	assert.Equal(t, "ja", ResolveLocale("ja", map[string]string{"LANG": "ko_KR.UTF-8"}))
+func TestResolveLocale(t *testing.T) {
+	assert.Equal(t, "ja", ResolveLocale("ja", "ko_KR.UTF-8"))
+	assert.Equal(t, "ko", ResolveLocale("auto", "ko_KR.UTF-8"))
+	assert.Equal(t, "ko", ResolveLocale("", "ko-KR"))
+	assert.Equal(t, "en", ResolveLocale("auto", "fr_FR.UTF-8"))
+	assert.Equal(t, "en", ResolveLocale("auto", ""))
 }
 
-func TestResolveLocaleUsesEnvironmentPrecedence(t *testing.T) {
-	env := map[string]string{
-		"LC_ALL":      "ko_KR.UTF-8",
-		"LC_MESSAGES": "ja_JP.UTF-8",
-		"LANG":        "en_US.UTF-8",
-	}
-	assert.Equal(t, "ko", ResolveLocale("auto", env))
-	delete(env, "LC_ALL")
-	assert.Equal(t, "ja", ResolveLocale("auto", env))
-}
-
-func TestResolveLocaleFallsBackToEnglish(t *testing.T) {
-	assert.Equal(t, "en", ResolveLocale("auto", map[string]string{"LANG": "fr_FR.UTF-8"}))
-	assert.Equal(t, "en", ResolveLocale("auto", nil))
+func TestLoadKeepsTheDefaultBundleForMissingKeys(t *testing.T) {
+	tr := &Translator{}
+	require.NoError(t, tr.Load("ko"))
+	assert.True(t, tr.Has("llm.prompt.system.preamble"), "prompts exist only in the default locale")
+	korean := tr.T("cli.root.short")
+	require.NoError(t, tr.Load("en"))
+	assert.NotEqual(t, korean, tr.T("cli.root.short"))
 }
 
 func TestLoadBundleDetectsDuplicateKeyAcrossFiles(t *testing.T) {

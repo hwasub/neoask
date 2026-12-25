@@ -2,6 +2,7 @@ package runctx
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -281,4 +282,32 @@ func TestDisabledContextOmitsUnverifiedWritabilityAndGit(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, rc.CwdWritable)
 	require.Empty(t, rc.Project.Markers)
+}
+
+func TestCollectingContextLeavesTheFolderUntouched(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory modification times are coarse on Windows")
+	}
+	dir := t.TempDir()
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(dir, old, old))
+	exec := &fakeExec{}
+	rc, err := CollectRuntimeContext(t.Context(), config.Default().Context, CollectOptions{Cwd: dir, ExecCommand: exec.run})
+	require.NoError(t, err)
+	assert.Equal(t, new(true), rc.CwdWritable)
+	info, err := os.Stat(dir)
+	require.NoError(t, err)
+	assert.True(t, info.ModTime().Equal(old), "collecting context must not create files")
+}
+
+func TestGitStatusDoesNotTakeLocks(t *testing.T) {
+	responses := map[string]string{
+		"git rev-parse --is-inside-work-tree":    "true\n",
+		"git --no-optional-locks status --short": " M main.go\n",
+	}
+	dir := t.TempDir()
+	run := func(_ context.Context, _, name string, args ...string) ([]byte, int, error) {
+		return []byte(responses[name+" "+strings.Join(args, " ")]), 0, nil
+	}
+	assert.Equal(t, " M main.go\n", collectGitContext(t.Context(), dir, run).StatusShort)
 }

@@ -33,14 +33,18 @@ func init() {
 	}
 }
 
+var defaultBundle = sync.OnceValues(func() (bundle, error) { return loadBundle(DefaultLocale) })
+
 func (t *Translator) Load(locale string) error {
-	primary, err := loadBundle(locale)
+	fb, err := defaultBundle()
 	if err != nil {
 		return err
 	}
-	fb, err := loadBundle(DefaultLocale)
-	if err != nil {
-		return err
+	primary := fb
+	if locale != DefaultLocale {
+		if primary, err = loadBundle(locale); err != nil {
+			return err
+		}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -87,18 +91,11 @@ func Locale() string                   { return global.Locale() }
 func T(key string, args ...any) string { return global.T(key, args...) }
 func Has(key string) bool              { return global.Has(key) }
 
-func ResolveLocale(setting string, env map[string]string) string {
+func ResolveLocale(setting, detected string) string {
 	if setting != "" && setting != "auto" {
 		return normalizeLocale(setting)
 	}
-	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		value := env[key]
-		if strings.TrimSpace(value) == "" {
-			continue
-		}
-		return normalizeLocale(value)
-	}
-	return DefaultLocale
+	return normalizeLocale(detected)
 }
 
 func normalizeLocale(value string) string {
