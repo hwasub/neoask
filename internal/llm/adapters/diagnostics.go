@@ -60,6 +60,9 @@ func dispatchModelRequest[T any](
 		}
 		return zero, llm.WithProviderModel(llm.NewLLMError("diagnostics.invalid_response"), string(cfg.Provider), cfg.Model).WithCause(err)
 	}
+	// The connection is only reused for the next request, usually the review,
+	// once this response has been read to the end.
+	_, _ = io.CopyN(io.Discard, resp.Body, 4<<10)
 	return value, nil
 }
 

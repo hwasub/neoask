@@ -2,6 +2,8 @@ package runctx
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,12 +25,10 @@ type fakeExec struct {
 		out  string
 		code int
 	}
-	calls []string
 }
 
 func (f *fakeExec) run(ctx context.Context, cwd, name string, args ...string) ([]byte, int, error) {
 	key := name + " " + strings.Join(args, " ")
-	f.calls = append(f.calls, key)
 	if r, ok := f.responses[key]; ok {
 		return []byte(r.out), r.code, nil
 	}
@@ -310,4 +310,39 @@ func TestGitStatusDoesNotTakeLocks(t *testing.T) {
 		return []byte(responses[name+" "+strings.Join(args, " ")]), 0, nil
 	}
 	assert.Equal(t, " M main.go\n", collectGitContext(t.Context(), dir, run).StatusShort)
+}
+
+func TestGitDetailsNeedAWorkTree(t *testing.T) {
+	repository := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(repository, ".git"), 0o755))
+	nested := filepath.Join(repository, "a", "b")
+	require.NoError(t, os.MkdirAll(nested, 0o755))
+	for _, dir := range []string{nested, t.TempDir()} {
+		for _, inside := range []string{"true\n", "false\n"} {
+			run := func(_ context.Context, _, _ string, args ...string) ([]byte, int, error) {
+				if args[0] == "rev-parse" {
+					return []byte(inside), 0, nil
+				}
+				return []byte("main\n"), 0, nil
+			}
+			git := detectGitContext(t.Context(), dir, run)
+			assert.Equal(t, inside == "true\n", git.IsRepository)
+			assert.Equal(t, inside == "true\n", git.Branch == "main")
+		}
+	}
+}
+
+func TestPackageScriptsAreChosenInOrder(t *testing.T) {
+	scripts := map[string]string{}
+	for i := range 40 {
+		scripts[fmt.Sprintf("script%02d", i)] = "run"
+	}
+	data, err := json.Marshal(map[string]any{"scripts": scripts})
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "package.json")
+	require.NoError(t, writeFile(path, string(data)))
+	got := readBoundedPackageScripts(path)
+	assert.Len(t, got, 20)
+	assert.Contains(t, got, "script00")
+	assert.Contains(t, got, "script19")
 }

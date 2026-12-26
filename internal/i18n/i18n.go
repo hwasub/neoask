@@ -18,39 +18,31 @@ const DefaultLocale = "en"
 
 type bundle map[string]string
 
+// Translator looks keys up in the chosen locale and then in the default one,
+// which is read only when it is needed.
 type Translator struct {
-	mu       sync.RWMutex
-	locale   string
-	primary  bundle
-	fallback bundle
+	mu      sync.RWMutex
+	locale  string
+	primary bundle
 }
 
-var global = &Translator{}
-
-func init() {
-	if err := global.Load(DefaultLocale); err != nil {
-		panic(fmt.Sprintf("i18n: failed to load default locale %q: %v", DefaultLocale, err))
-	}
-}
+var global = &Translator{locale: DefaultLocale}
 
 var defaultBundle = sync.OnceValues(func() (bundle, error) { return loadBundle(DefaultLocale) })
 
 func (t *Translator) Load(locale string) error {
-	fb, err := defaultBundle()
+	load := defaultBundle
+	if locale != DefaultLocale {
+		load = func() (bundle, error) { return loadBundle(locale) }
+	}
+	primary, err := load()
 	if err != nil {
 		return err
-	}
-	primary := fb
-	if locale != DefaultLocale {
-		if primary, err = loadBundle(locale); err != nil {
-			return err
-		}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.locale = locale
 	t.primary = primary
-	t.fallback = fb
 	return nil
 }
 
@@ -60,13 +52,23 @@ func (t *Translator) Locale() string {
 	return t.locale
 }
 
-func (t *Translator) T(key string, args ...any) string {
+func (t *Translator) lookup(key string) (string, bool) {
 	t.mu.RLock()
 	pattern, ok := t.primary[key]
-	if !ok {
-		pattern, ok = t.fallback[key]
-	}
 	t.mu.RUnlock()
+	if ok {
+		return pattern, true
+	}
+	fallback, err := defaultBundle()
+	if err != nil {
+		panic(fmt.Sprintf("i18n: failed to load default locale %q: %v", DefaultLocale, err))
+	}
+	pattern, ok = fallback[key]
+	return pattern, ok
+}
+
+func (t *Translator) T(key string, args ...any) string {
+	pattern, ok := t.lookup(key)
 	if !ok {
 		return key
 	}
@@ -77,12 +79,7 @@ func (t *Translator) T(key string, args ...any) string {
 }
 
 func (t *Translator) Has(key string) bool {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	if _, ok := t.primary[key]; ok {
-		return true
-	}
-	_, ok := t.fallback[key]
+	_, ok := t.lookup(key)
 	return ok
 }
 

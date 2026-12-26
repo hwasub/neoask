@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,15 +89,13 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 		ex = realExec
 	}
 
-	isRepo := false
+	osVersion := make(chan string, 1)
+	go func() { osVersion <- collectOSVersion(ctx, ex) }()
+
 	var gitCtx llm.GitContext
 	if cfg.Enabled && cfg.IncludeGit && cwdExists {
-		isRepo = isGitRepository(ctx, cwd, ex)
-		if isRepo {
-			gitCtx = collectGitContext(ctx, cwd, ex)
-		}
+		gitCtx = detectGitContext(ctx, cwd, ex)
 	}
-	gitCtx.IsRepository = isRepo
 
 	var packageScripts map[string]string
 	if shouldReadPackageScripts(cfg, opts.UserPrompt, markers) {
@@ -126,7 +126,7 @@ func CollectRuntimeContext(ctx context.Context, cfg config.ContextConfig, opts C
 		Language:        languageFromLocale(locale),
 		Cwd:             cwd,
 		OS:              osName,
-		OSVersion:       collectOSVersion(ctx, ex),
+		OSVersion:       <-osVersion,
 		Arch:            platform.DetectArch(),
 		Shell:           platform.DetectShell(env, osName),
 		ShellExecutable: shellExecutable,
@@ -208,6 +208,39 @@ func detectProjectMarkers(cwd string) []string {
 		}
 	}
 	return out
+}
+
+// detectGitContext asks git whether cwd is in a work tree. When a parent folder
+// has a .git entry the answer is almost certainly yes, so the details are
+// collected at the same time.
+func detectGitContext(ctx context.Context, cwd string, ex ExecFunc) llm.GitContext {
+	if !hasGitEntry(cwd) {
+		if !isGitRepository(ctx, cwd, ex) {
+			return llm.GitContext{}
+		}
+		return collectGitContext(ctx, cwd, ex)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	details := make(chan llm.GitContext, 1)
+	go func() { details <- collectGitContext(ctx, cwd, ex) }()
+	if !isGitRepository(ctx, cwd, ex) {
+		return llm.GitContext{}
+	}
+	return <-details
+}
+
+func hasGitEntry(dir string) bool {
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
 
 func isGitRepository(ctx context.Context, cwd string, ex ExecFunc) bool {
@@ -297,7 +330,7 @@ func shouldReadPackageScripts(cfg config.ContextConfig, userPrompt string, marke
 	if !cfg.Enabled || !cfg.IncludePackageScripts {
 		return false
 	}
-	if !sliceContains(markers, "package.json") {
+	if !slices.Contains(markers, "package.json") {
 		return false
 	}
 	if userPrompt == "" {
@@ -330,14 +363,12 @@ func readBoundedPackageScripts(path string) map[string]string {
 	if err := json.Unmarshal(scriptsRaw, &scripts); err != nil {
 		return nil
 	}
-	out := make(map[string]string, len(scripts))
-	count := 0
-	for k, v := range scripts {
-		if count >= 20 {
-			break
-		}
-		out[k] = redact.TruncateUTF8(v, 200)
-		count++
+	// The same project must give the same prompt every time.
+	names := slices.Sorted(maps.Keys(scripts))
+	names = names[:min(len(names), 20)]
+	out := make(map[string]string, len(names))
+	for _, name := range names {
+		out[name] = redact.TruncateUTF8(scripts[name], 200)
 	}
 	return out
 }
@@ -380,13 +411,4 @@ func dirExists(path string) bool {
 		return false
 	}
 	return info.IsDir()
-}
-
-func sliceContains(xs []string, target string) bool {
-	for _, x := range xs {
-		if x == target {
-			return true
-		}
-	}
-	return false
 }

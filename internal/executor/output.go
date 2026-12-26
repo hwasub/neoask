@@ -124,7 +124,7 @@ type capturingWriter struct {
 	dst       io.Writer
 	max       int
 	cap       []byte
-	overage   int
+	overflow  bool
 	stopped   bool
 	lastWrite time.Time
 }
@@ -145,12 +145,18 @@ func (w *capturingWriter) Write(p []byte) (int, error) {
 	}
 	n, err := w.dst.Write(p)
 	w.lastWrite = time.Now()
-	if len(w.cap)+n > w.max {
-		w.cap = dropRedrawn(w.cap)
+	// Nothing may follow the first lost byte, or the preview would join lines
+	// that were never next to each other.
+	if !w.overflow {
+		w.cap = append(w.cap, p[:n]...)
+		if len(w.cap) > w.max {
+			w.cap = dropRedrawn(w.cap)
+		}
+		if len(w.cap) > w.max {
+			w.cap = w.cap[:w.max]
+			w.overflow = true
+		}
 	}
-	kept := min(n, w.max-len(w.cap))
-	w.cap = append(w.cap, p[:kept]...)
-	w.overage += n - kept
 	return n, err
 }
 
@@ -176,5 +182,5 @@ func (w *capturingWriter) captured() []byte {
 func (w *capturingWriter) truncated() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.overage > 0
+	return w.overflow
 }

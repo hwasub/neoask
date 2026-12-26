@@ -456,7 +456,6 @@ func parseToolArguments(value any) (any, error) {
 func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent, onCommand func(string)) (providerOutput, error) {
 	reader := bufio.NewReader(body)
 	var (
-		eventBuf      bytes.Buffer
 		text          strings.Builder
 		toolArguments strings.Builder
 		droppedDeltas int
@@ -464,70 +463,49 @@ func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent, on
 		command       = commandScanner{notify: onCommand}
 	)
 
-	processEvent := func(rawEvent string) {
-		for _, line := range strings.Split(rawEvent, "\n") {
-			line = strings.TrimRight(line, "\r")
-			if !strings.HasPrefix(line, "data:") {
-				continue
-			}
-			data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-			if data == "" || data == "[DONE]" {
-				continue
-			}
-			var parsed any
-			if err := json.Unmarshal([]byte(data), &parsed); err != nil {
-				// Malformed delta in the middle of the stream — keep prior
-				// accumulated content; the caller will surface a schema error
-				// after assembly. We don't abort here, but we do track the
-				// drop count so the schema-repair path can distinguish
-				// "model emitted invalid JSON" from "stream was corrupted".
-				droppedDeltas++
-				continue
-			}
-			if tokens := reportedTokens(getPath(parsed, []any{"usage"})); tokens != nil {
-				event.Tokens = tokens
-			}
-			refused = refused || stringDelta(parsed, []any{"choices", 0, "delta", "refusal"}) != ""
-			content := stringDelta(parsed, []any{"choices", 0, "delta", "content"})
-			arguments := stringDelta(parsed, []any{"choices", 0, "delta", "tool_calls", 0, "function", "arguments"})
-			text.WriteString(content)
-			toolArguments.WriteString(arguments)
-			if toolUse {
-				command.write(arguments)
-			} else {
-				command.write(content)
-			}
+	// Every `data:` line of these APIs is a complete JSON value, so lines are
+	// handled as they arrive without waiting for the end of their event.
+	processLine := func(line []byte) {
+		data, ok := bytes.CutPrefix(line, []byte("data:"))
+		if !ok {
+			return
+		}
+		data = bytes.TrimSpace(data)
+		if len(data) == 0 || string(data) == "[DONE]" {
+			return
+		}
+		var parsed any
+		if err := json.Unmarshal(data, &parsed); err != nil {
+			// Keep what has arrived. The count lets the final schema error tell a
+			// corrupted stream from a model that wrote invalid JSON.
+			droppedDeltas++
+			return
+		}
+		if tokens := reportedTokens(getPath(parsed, []any{"usage"})); tokens != nil {
+			event.Tokens = tokens
+		}
+		refused = refused || stringDelta(parsed, []any{"choices", 0, "delta", "refusal"}) != ""
+		content := stringDelta(parsed, []any{"choices", 0, "delta", "content"})
+		arguments := stringDelta(parsed, []any{"choices", 0, "delta", "tool_calls", 0, "function", "arguments"})
+		text.WriteString(content)
+		toolArguments.WriteString(arguments)
+		if toolUse {
+			command.write(arguments)
+		} else {
+			command.write(content)
 		}
 	}
 
 	for {
 		// ReadBytes never truncates: it grows its internal slice as needed.
 		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			eventBuf.Write(line)
-			// Event boundary is a blank line ("\n\n" or "\r\n\r\n").
-			for {
-				raw := eventBuf.Bytes()
-				idx := indexEventBoundary(raw)
-				if idx < 0 {
-					break
-				}
-				event := string(raw[:idx])
-				processEvent(event)
-				// Discard the consumed event including its boundary newlines.
-				eventBuf.Next(idx + boundaryLen(raw, idx))
-			}
+		processLine(line)
+		if errors.Is(err, io.EOF) {
+			break
 		}
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
 			return providerOutput{}, fmt.Errorf("read SSE stream: %w", err)
 		}
-	}
-	// Flush any trailing event without a boundary terminator.
-	if eventBuf.Len() > 0 {
-		processEvent(strings.TrimSpace(eventBuf.String()))
 	}
 
 	if refused {
@@ -542,22 +520,6 @@ func readStreamingOutput(body io.Reader, toolUse bool, event *llm.DebugEvent, on
 		return providerOutput{Kind: "tool", Tool: toolArguments.String(), Dropped: droppedDeltas}, nil
 	}
 	return providerOutput{Kind: "tool", Tool: parsed, Dropped: droppedDeltas}, nil
-}
-
-// indexEventBoundary returns the index of the first event-boundary newline
-// pair ("\n\n" or "\r\n\r\n") in buf, or -1 if none.
-func indexEventBoundary(buf []byte) int {
-	if i := bytes.Index(buf, []byte("\r\n\r\n")); i >= 0 {
-		return i
-	}
-	return bytes.Index(buf, []byte("\n\n"))
-}
-
-func boundaryLen(buf []byte, idx int) int {
-	if idx+4 <= len(buf) && bytes.Equal(buf[idx:idx+4], []byte("\r\n\r\n")) {
-		return 4
-	}
-	return 2
 }
 
 // resolveOpenAICompatibleBaseURL returns cfg.BaseURL when set, falling back

@@ -42,27 +42,6 @@ const markerPrefix = "[REDACTED_SECRET:"
 
 var markerPattern = regexp.MustCompile(`\[REDACTED_SECRET:fp_[0-9a-f]{8}\]`)
 
-// secretRules match a secret in its first participating group, or as a whole
-// when the pattern has no group. The text around the group stays readable.
-var secretRules = []*regexp.Regexp{
-	regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)`),
-	regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{12,}\b`),
-	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{12,}\b`),
-	regexp.MustCompile(`\b(?:opai|or|oaik)-[A-Za-z0-9_-]{12,}\b`),
-	regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`),
-	regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,})`),
-	regexp.MustCompile(`\b(?:xox[abeoprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,})`),
-	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`),
-	regexp.MustCompile(`(?i)\bBearer\s+([A-Za-z0-9._~+/=-]{12,})`),
-	regexp.MustCompile(`(?i)\bauthorization\\?["']?\s*[:=]\s*\\?["']?basic\s+([A-Za-z0-9+/=]{4,})`),
-	regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"']*:([^\s/@"']+)@`),
-	regexp.MustCompile(`\bcurl\b[^\n|;]*?\s(?:-u|--user)[\s=]*["']?[^\s:"']+:([^\s"']+)`),
-	regexp.MustCompile(`\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^\n|;]*?\s-p["']?([^\s"']+)`),
-	regexp.MustCompile(`\b(?:sshpass\s+-p|redis-cli\b[^\n|;]*?\s-a)\s*["']?([^\s"']+)`),
-	regexp.MustCompile(`(?i)\b[a-z0-9_.-]*(?:api[_-]?key|access[_-]?key(?:[_-]?id)?|private[_-]?key|secret[_-]?key|token|secret|password|passwd|passphrase)` +
-		`(?:\\?["'])?\s*(?::=|==?|:)\s*(?:\\"((?:[^"\\]|\\[^"])+)\\"|"((?:[^"\\]|\\.)+)"|'([^']+)'|([^"'\\,\s}]+))`),
-}
-
 // notSecret matches values that only refer to a secret: variables,
 // placeholders, code expressions, type names and plain words after "bearer".
 var notSecret = regexp.MustCompile(`^(?:\$\w+|\$\{[^}]*\}?|\$\(.*|%\w+%|<[^>]*>?|\{\{.*|\*+` +
@@ -70,7 +49,9 @@ var notSecret = regexp.MustCompile(`^(?:\$\w+|\$\{[^}]*\}?|\$\(.*|%\w+%|<[^>]*>?
 	`|(?i:string|str|number|int|bool|boolean|null|nil|none|undefined|true|false|any|unknown|required|optional|authentication|authorization)[;,)|?]*)$`)
 
 var envSensitiveKey = regexp.MustCompile(`(?i)(?:API_KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE)`)
-var entropyCandidate = regexp.MustCompile(`[A-Za-z0-9_+/=.-]{24,}`)
+
+const entropyCandidateLength = 24
+
 var entropyAssignmentPrefix = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,31}$`)
 var hexValue = regexp.MustCompile(`(?i)^[0-9a-f]+$`)
 var uuidValue = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -135,24 +116,42 @@ func ScanWithEnv(input string, env Env) ScanResult {
 }
 
 func scanFindings(input string, env Env) []Finding {
-	findings := knownFindings(input)
-	findings = append(findings, environmentFindings(input, env, findings)...)
-	findings = append(findings, entropyFindings(input, findings)...)
+	var found coverage
+	findings := knownFindings(input, &found)
+	findings = append(findings, environmentFindings(input, env, &found)...)
+	findings = append(findings, entropyFindings(input, &found)...)
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].Start == findings[j].Start {
 			return findings[i].End > findings[j].End
 		}
 		return findings[i].Start < findings[j].Start
 	})
-	findings = removeOverlaps(findings)
 	return findings
 }
 
-func knownFindings(input string) []Finding {
-	var findings []Finding
+// coverage marks the bytes that belong to a finding. Checking it stays cheap
+// for inputs with thousands of findings.
+type coverage []bool
+
+func (c coverage) overlaps(start, end int) bool {
+	return c != nil && slices.Contains(c[start:end], true)
+}
+
+func (c *coverage) add(input string, start, end int) {
+	if *c == nil {
+		*c = make(coverage, len(input))
+	}
+	for i := start; i < end; i++ {
+		(*c)[i] = true
+	}
+}
+
+func knownFindings(input string, found *coverage) []Finding {
+	findings := []Finding{}
 	markers := markerPattern.FindAllStringIndex(input, -1)
+	scanned := newScannedText(input)
 	for _, rule := range secretRules {
-		for _, loc := range rule.FindAllStringSubmatchIndex(input, -1) {
+		for _, loc := range rule.find(scanned) {
 			start, end := loc[0], loc[1]
 			for group := 2; group < len(loc); group += 2 {
 				if loc[group] >= 0 {
@@ -161,24 +160,26 @@ func knownFindings(input string) []Finding {
 				}
 			}
 			value := input[start:end]
-			if overlapsAny(start, end, findings) || notSecret.MatchString(value) || slices.ContainsFunc(markers, func(marker []int) bool {
+			if found.overlaps(start, end) || notSecret.MatchString(value) || slices.ContainsFunc(markers, func(marker []int) bool {
 				return start < marker[1] && end > marker[0]
 			}) {
 				continue
 			}
+			found.add(input, start, end)
 			findings = append(findings, newFinding(FindingKnownPattern, "high", start, end, value))
 		}
 	}
 	return findings
 }
 
-func environmentFindings(input string, env Env, existing []Finding) []Finding {
+func environmentFindings(input string, env Env, found *coverage) []Finding {
 	if env == nil {
 		return nil
 	}
 	var findings []Finding
 	env.Each(func(key, value string) {
-		if len(value) < 8 || !envSensitiveKey.MatchString(key) {
+		// Few values occur in the input, so the key is only looked at for those.
+		if len(value) < 8 || !strings.Contains(input, value) || !envSensitiveKey.MatchString(key) {
 			return
 		}
 		start := 0
@@ -189,7 +190,8 @@ func environmentFindings(input string, env Env, existing []Finding) []Finding {
 			}
 			from := start + index
 			to := from + len(value)
-			if !overlapsAny(from, to, existing) && !overlapsAny(from, to, findings) {
+			if !found.overlaps(from, to) {
+				found.add(input, from, to)
 				findings = append(findings, newFinding(FindingEnvironment, "high", from, to, value))
 			}
 			start = to
@@ -198,23 +200,30 @@ func environmentFindings(input string, env Env, existing []Finding) []Finding {
 	return findings
 }
 
-func entropyFindings(input string, existing []Finding) []Finding {
+func entropyFindings(input string, found *coverage) []Finding {
 	var findings []Finding
-	for _, loc := range entropyCandidate.FindAllStringIndex(input, -1) {
-		if overlapsAny(loc[0], loc[1], existing) {
+	for start, end := 0, 0; start < len(input); start = end + 1 {
+		for end = start; end < len(input) && isEntropyCharacter(input[end]); {
+			end++
+		}
+		if end-start < entropyCandidateLength || found.overlaps(start, end) {
 			continue
 		}
-		value := input[loc[0]:loc[1]]
-		if index := strings.IndexByte(value, '='); index > 0 && len(value)-index-1 >= 24 && entropyAssignmentPrefix.MatchString(value[:index]) {
-			loc[0] += index + 1
-			value = input[loc[0]:loc[1]]
+		value := input[start:end]
+		if index := strings.IndexByte(value, '='); index > 0 && len(value)-index-1 >= entropyCandidateLength && entropyAssignmentPrefix.MatchString(value[:index]) {
+			start += index + 1
+			value = input[start:end]
 		}
 		if entropyExempt(value) || shannonEntropy(value) < 4.0 {
 			continue
 		}
-		findings = append(findings, newFinding(FindingHighEntropy, "medium", loc[0], loc[1], value))
+		findings = append(findings, newFinding(FindingHighEntropy, "medium", start, end, value))
 	}
 	return findings
+}
+
+func isEntropyCharacter(c byte) bool {
+	return isWordCharacter(c) || c == '+' || c == '/' || c == '=' || c == '.' || c == '-'
 }
 
 func entropyExempt(value string) bool {
@@ -309,16 +318,16 @@ func characterClass(c byte) character {
 }
 
 func shannonEntropy(value string) float64 {
-	if value == "" {
-		return 0
-	}
-	counts := make(map[byte]int)
+	var counts [256]int
 	for index := 0; index < len(value); index++ {
 		counts[value[index]]++
 	}
 	total := float64(len(value))
 	entropy := 0.0
 	for _, count := range counts {
+		if count == 0 {
+			continue
+		}
 		probability := float64(count) / total
 		entropy -= probability * math.Log2(probability)
 	}
@@ -346,26 +355,6 @@ func mask(value string) string {
 		return strings.Repeat("*", len(value))
 	}
 	return value[:4] + "…" + value[len(value)-4:] + " (" + strconv.Itoa(len(value)) + ")"
-}
-
-func overlapsAny(start, end int, findings []Finding) bool {
-	for _, finding := range findings {
-		if start < finding.End && end > finding.Start {
-			return true
-		}
-	}
-	return false
-}
-
-func removeOverlaps(findings []Finding) []Finding {
-	out := make([]Finding, 0, len(findings))
-	for _, finding := range findings {
-		if overlapsAny(finding.Start, finding.End, out) {
-			continue
-		}
-		out = append(out, finding)
-	}
-	return out
 }
 
 func applyFindings(input string, findings []Finding, approved map[string]struct{}) string {

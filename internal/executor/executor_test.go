@@ -3,6 +3,8 @@ package executor
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -296,4 +298,19 @@ func TestBackgroundOutputCannotKeepCommandOpen(t *testing.T) {
 	require.Contains(t, result.StdoutPreview, "ready")
 	require.Contains(t, stdout.String(), "out")
 	require.Contains(t, stderr.String(), "err")
+}
+
+func TestPreviewEndsWhereOutputWasLost(t *testing.T) {
+	capture := newCapturingWriter(io.Discard, 300)
+	var all strings.Builder
+	for i := range 200 {
+		lines := fmt.Sprintf("\x1b[32mline %da\x1b[0m\n\x1b[32mline %db\x1b[0m\n\x1b[32mline %dc\x1b[0m\n", i, i, i)
+		all.WriteString(lines)
+		_, err := capture.Write([]byte(lines))
+		require.NoError(t, err)
+	}
+	preview := plainPreview(string(capture.captured()))
+	assert.True(t, strings.HasPrefix(plainPreview(all.String()), preview), "%q", preview)
+	assert.Greater(t, len(preview), 250)
+	assert.True(t, capture.truncated())
 }

@@ -115,10 +115,10 @@ func RunDoctor(ctx context.Context, opts DoctorOptions, stdout, _ io.Writer) (Do
 				return llm.CreateLLMBackend(c, llm.RegistryOptions{Env: llm.OSEnv()})
 			}
 		}
-		connectivity.Checks = append(connectivity.Checks,
-			probeCheck(ctx, i18n.T("doctor.check.llm_probe"), builder, cfg.LLM),
-			probeCheck(ctx, i18n.T("doctor.check.classifier_probe"), builder, classifierModel),
-		)
+		proposal := make(chan ui.Check, 1)
+		go func() { proposal <- probeCheck(ctx, i18n.T("doctor.check.llm_probe"), builder, cfg.LLM) }()
+		review := probeCheck(ctx, i18n.T("doctor.check.classifier_probe"), builder, classifierModel)
+		connectivity.Checks = append(connectivity.Checks, <-proposal, review)
 	}
 
 	engine := safety.NewNativeSafetyEngine()

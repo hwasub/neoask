@@ -321,116 +321,57 @@ func cloneMap(m map[string]any) map[string]any {
 	return out
 }
 
+// contract is one JSON Schema. Its text is needed for every request but its
+// validator only for a response of that shape, so each is built on first use.
+type contract struct {
+	json      func() []byte
+	validator func() *jsv.Schema
+}
+
+func newContract(build func() map[string]any) contract {
+	encoded := sync.OnceValue(func() []byte {
+		out, err := json.Marshal(build())
+		if err != nil {
+			panic(fmt.Sprintf("llm: marshal schema: %v", err))
+		}
+		return out
+	})
+	return contract{json: encoded, validator: sync.OnceValue(func() *jsv.Schema {
+		schema, err := compileSchema(encoded())
+		if err != nil {
+			panic(fmt.Sprintf("llm: compile schema: %v", err))
+		}
+		return schema
+	})}
+}
+
+var (
+	commandContract = newContract(commandProposalSchemaMap)
+	answerContract  = newContract(answerResponseSchemaMap)
+	contextContract = newContract(contextRequestSchemaMap)
+	unionContract   = newContract(func() map[string]any {
+		return map[string]any{"oneOf": []any{
+			withKindMap(commandProposalSchemaMap(), string(KindCommand)),
+			withKindMap(answerResponseSchemaMap(), string(KindAnswer)),
+			withKindMap(contextRequestSchemaMap(), string(KindContextRequest)),
+		}}
+	})
+)
+
 // CommandProposalJSONSchema returns the JSON Schema bytes for CommandProposal.
 //
 // This is the schema we hand to providers as the structured-output target; it
 // is also the schema we use for runtime validation via santhosh-tekuri.
-func CommandProposalJSONSchema() []byte {
-	if err := ensureSchemas(); err != nil {
-		panic(err)
-	}
-	return commandProposalSchemaBytes
-}
+func CommandProposalJSONSchema() []byte { return commandContract.json() }
 
 // AnswerResponseJSONSchema returns the JSON Schema bytes for AnswerResponse.
-func AnswerResponseJSONSchema() []byte {
-	if err := ensureSchemas(); err != nil {
-		panic(err)
-	}
-	return answerResponseSchemaBytes
-}
+func AnswerResponseJSONSchema() []byte { return answerContract.json() }
 
-func ContextRequestJSONSchema() []byte {
-	if err := ensureSchemas(); err != nil {
-		panic(err)
-	}
-	return contextRequestSchemaBytes
-}
+func ContextRequestJSONSchema() []byte { return contextContract.json() }
 
 // LLMResponseJSONSchema returns the JSON Schema bytes for the discriminated
 // union (used when a provider supports oneOf-style structured outputs).
-func LLMResponseJSONSchema() []byte {
-	if err := ensureSchemas(); err != nil {
-		panic(err)
-	}
-	return llmResponseSchemaBytes
-}
-
-var (
-	commandProposalSchemaBytes []byte
-	answerResponseSchemaBytes  []byte
-	contextRequestSchemaBytes  []byte
-	llmResponseSchemaBytes     []byte
-
-	commandValidator *jsv.Schema
-	answerValidator  *jsv.Schema
-	contextValidator *jsv.Schema
-	unionValidator   *jsv.Schema
-
-	schemaInitOnce sync.Once
-	schemaInitErr  error
-)
-
-func ensureSchemas() error {
-	schemaInitOnce.Do(func() { schemaInitErr = initSchemas() })
-	return schemaInitErr
-}
-
-func initSchemas() error {
-	cmd := commandProposalSchemaMap()
-	ans := answerResponseSchemaMap()
-	ctx := contextRequestSchemaMap()
-	cmdK := withKindMap(cmd, string(KindCommand))
-	ansK := withKindMap(ans, string(KindAnswer))
-	ctxK := withKindMap(ctx, string(KindContextRequest))
-	union := map[string]any{
-		"oneOf": []any{cmdK, ansK, ctxK},
-	}
-
-	cmdBytes, err := json.Marshal(cmd)
-	if err != nil {
-		return fmt.Errorf("llm: marshal CommandProposal schema: %w", err)
-	}
-	ansBytes, err := json.Marshal(ans)
-	if err != nil {
-		return fmt.Errorf("llm: marshal AnswerResponse schema: %w", err)
-	}
-	ctxBytes, err := json.Marshal(ctx)
-	if err != nil {
-		return fmt.Errorf("llm: marshal ContextRequest schema: %w", err)
-	}
-	unionBytes, err := json.Marshal(union)
-	if err != nil {
-		return fmt.Errorf("llm: marshal LLMResponse schema: %w", err)
-	}
-
-	commandProposalSchemaBytes = cmdBytes
-	answerResponseSchemaBytes = ansBytes
-	contextRequestSchemaBytes = ctxBytes
-	llmResponseSchemaBytes = unionBytes
-
-	cv, err := compileSchema(cmdBytes)
-	if err != nil {
-		return fmt.Errorf("llm: compile CommandProposal validator: %w", err)
-	}
-	av, err := compileSchema(ansBytes)
-	if err != nil {
-		return fmt.Errorf("llm: compile AnswerResponse validator: %w", err)
-	}
-	cxv, err := compileSchema(ctxBytes)
-	if err != nil {
-		return fmt.Errorf("llm: compile ContextRequest validator: %w", err)
-	}
-	uv, err := compileSchema(unionBytes)
-	if err != nil {
-		return fmt.Errorf("llm: compile LLMResponse validator: %w", err)
-	}
-	commandValidator = cv
-	answerValidator = av
-	contextValidator = cxv
-	unionValidator = uv
-	return nil
-}
+func LLMResponseJSONSchema() []byte { return unionContract.json() }
 
 func compileSchema(schemaBytes []byte) (*jsv.Schema, error) {
 	c := jsv.NewCompiler()
@@ -449,14 +390,11 @@ func compileSchema(schemaBytes []byte) (*jsv.Schema, error) {
 //
 // `value` may be []byte, json.RawMessage, string, or an already-decoded any.
 func ValidateCommandProposal(value any) (CommandProposal, error) {
-	if err := ensureSchemas(); err != nil {
-		return CommandProposal{}, err
-	}
 	v, err := normalizeValidationInput(value)
 	if err != nil {
 		return CommandProposal{}, err
 	}
-	if err := commandValidator.Validate(v); err != nil {
+	if err := commandContract.validator().Validate(v); err != nil {
 		return CommandProposal{}, err
 	}
 	var out CommandProposal
@@ -470,14 +408,11 @@ func ValidateCommandProposal(value any) (CommandProposal, error) {
 // ValidateAnswerResponse validates a JSON value against the AnswerResponse
 // schema and returns a typed value.
 func ValidateAnswerResponse(value any) (AnswerResponse, error) {
-	if err := ensureSchemas(); err != nil {
-		return AnswerResponse{}, err
-	}
 	v, err := normalizeValidationInput(value)
 	if err != nil {
 		return AnswerResponse{}, err
 	}
-	if err := answerValidator.Validate(v); err != nil {
+	if err := answerContract.validator().Validate(v); err != nil {
 		return AnswerResponse{}, err
 	}
 	var out AnswerResponse
@@ -489,14 +424,11 @@ func ValidateAnswerResponse(value any) (AnswerResponse, error) {
 }
 
 func ValidateContextRequest(value any) (ContextRequest, error) {
-	if err := ensureSchemas(); err != nil {
-		return ContextRequest{}, err
-	}
 	v, err := normalizeValidationInput(value)
 	if err != nil {
 		return ContextRequest{}, err
 	}
-	if err := contextValidator.Validate(v); err != nil {
+	if err := contextContract.validator().Validate(v); err != nil {
 		return ContextRequest{}, err
 	}
 	var out ContextRequest
@@ -592,10 +524,6 @@ func decodeStrict(value any, target any) error {
 // JSON value (map[string]any/etc.). Adapters that have parsed tool-call
 // arguments directly from an SDK envelope should call this.
 func ParseLLMResponseValue(value any) (LLMResponse, error) {
-	if err := ensureSchemas(); err != nil {
-		return LLMResponse{}, err
-	}
-
 	if cmd, err := ValidateCommandProposal(value); err == nil {
 		return LLMResponse{Kind: KindCommand, Command: &cmd}, nil
 	}
@@ -612,7 +540,7 @@ func ParseLLMResponseValue(value any) (LLMResponse, error) {
 	if err != nil {
 		return LLMResponse{}, fmt.Errorf("llm: payload could not be normalized: %w", err)
 	}
-	if err := unionValidator.Validate(normalized); err != nil {
+	if err := unionContract.validator().Validate(normalized); err != nil {
 		return LLMResponse{}, fmt.Errorf("llm: payload did not match LLMResponse union: %w", err)
 	}
 	tag := struct {
